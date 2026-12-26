@@ -23,6 +23,10 @@ a{color:inherit;text-underline-offset:3px}
 img,svg{max-width:100%;display:block}img{height:auto}
 .band{padding-block:clamp(52px,7vw,104px);padding-inline:max(5vw,16px)}
 .in{max-width:1180px;margin:auto}
+main .band,footer{position:relative;overflow:clip}main .in,footer .in{position:relative;z-index:1}
+.deep{position:absolute;inset:0;pointer-events:none;color:light-dark(#1c9a6d,#3fcf97)}
+.deep svg{position:absolute;left:var(--x);top:var(--y);width:var(--w);max-width:none;overflow:visible;opacity:var(--o,.2)}
+footer .deep{color:#7fe0b6}
 .lead{color:var(--soft);font-size:18px;margin-top:16px}
 .btn{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:24px;font-weight:650;text-decoration:none;background:#fff;color:#0a3b2a}
 .btn.solid{background:var(--go);color:light-dark(#fff,#06231a)}.btn.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 1.5px #ffffff80}
@@ -86,12 +90,14 @@ footer{background:var(--sea);color:#e3f5ec}
 footer .in{display:flex;flex-wrap:wrap;gap:20px 40px;align-items:center}
 footer img{width:64px}footer p{flex:1 1 320px;font-size:15px}
 @media(max-width:820px){.list{grid-template-columns:repeat(2,minmax(0,1fr))}.two,.try{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:820px){.deep svg{--w:calc(var(--s)*.6)!important;opacity:calc(var(--o,.2)*.6)}}
 @media(max-width:620px){.hero{grid-template-columns:minmax(0,1fr)}.hero div{padding-bottom:0}.walrus{width:92%;justify-self:center}.list{grid-template-columns:minmax(0,1fr)}nav a.x{display:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 @media(prefers-reduced-motion:no-preference){
 .sea path{animation:drift 13s linear infinite}.sea .mid{--by:400px;animation-duration:19s;animation-direction:reverse}.sea .near{animation-duration:9s}
 .walrus svg{animation:float 5s ease-in-out infinite alternate}
 .eyes{transform-box:fill-box;transform-origin:center;animation:blink 5.2s 1s infinite}
+.deep .swim{animation:swim 7s ease-in-out infinite alternate}.deep .sway{transform-box:fill-box;transform-origin:50% 100%;animation:sway 5s ease-in-out infinite alternate}
 .bubble{transform-box:fill-box;transform-origin:20% 100%;animation:pop .5s .3s cubic-bezier(.2,1.3,.4,1) backwards}
 .ticks{animation:read .4s 1.9s backwards}
 header.still *{animation-play-state:paused}
@@ -102,6 +108,8 @@ header.still *{animation-play-state:paused}
 .win .sent{animation:pop .35s cubic-bezier(.2,1.3,.4,1);transform-origin:100% 100%}
 }
 @keyframes drift{to{transform:translateX(var(--by,300px))}}
+@keyframes swim{to{transform:translate(26px,-7px)}}
+@keyframes sway{from{transform:skewX(-5deg)}to{transform:skewX(5deg)}}
 @keyframes float{to{transform:translateY(9px)}}
 @keyframes blink{0%,94%,100%{transform:none}97%{transform:scaleY(.08)}}
 @keyframes pop{from{transform:scale(.8);opacity:0}}
@@ -109,6 +117,11 @@ header.still *{animation-play-state:paused}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="b" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17.5" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="2.5"/><path d="M10 18a10.500 10.500 0 0 1 7-8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="f" viewBox="0 0 120 60"><path d="M4 30C22 4 62 2 86 26l26-18c-6 14-6 30 0 44L86 34C62 58 22 56 4 30Z" fill="currentColor"/><circle cx="26" cy="25" r="4" fill="var(--bg)"/><path d="M44 14c7 10 7 22 0 32" fill="none" stroke="var(--bg)" stroke-width="3"/></symbol>
+  <symbol id="k" viewBox="0 0 120 300" preserveAspectRatio="xMidYMax meet"><g fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round"><path d="M60 300c-30-50 26-90 0-140s22-84 2-150"/><path d="M28 300c-22-40 14-66-4-104s10-52 0-84"/><path d="M94 300c22-34-16-62 4-96s-10-42 2-70"/></g></symbol>
+</defs></svg>
 <header>
   <nav><b>Walrust</b><a class="x" href="#fitur" data-t="nav1">Fitur</a><a class="x" href="#tema" data-t="nav2">Tema</a><a class="x" href="#privasi" data-t="nav3">Privasi</a><a href="https://github.com/bahyra26/walrust">GitHub</a><span class="set"><button id="lang" aria-label="Switch to English">EN</button><button id="night" aria-pressed="false" data-t="night">Mode malam</button></span></nav>
   <div class="hero">
@@ -147,60 +160,60 @@ header.still *{animation-play-state:paused}
 </header>
 <div class="shot"><img id="shot" src="light.png" width="1350" height="900" alt="Jendela Walrust: daftar chat di kiri, percakapan grup Keluarga di kanan"><p data-t="shot">Chat di gambar ini cuma contoh. Mau lihat-lihat dulu tanpa akun? Jalankan <code>walrust.exe --demo</code>.</p></div>
 <main>
-<section class="band"><div class="in">
+<section class="band"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-120" style="--x:4%;--y:18%;--s:34px;--w:34px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-260" style="--x:47%;--y:8%;--s:70px;--w:70px;--o:0.16"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-90" style="--x:91%;--y:62%;--s:26px;--w:26px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-380" style="--x:70%;--y:80%;--s:110px;--w:110px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-170" style="--x:76%;--y:16%;--s:96px;--w:96px;--o:0.16"><g class="swim"><use href="#f"/></g></svg></div><div class="in">
   <h2 data-t="mem">RAM-mu bisa dipakai buat yang lain</h2>
-  <div class="bars" id="bars">
+  <div class="bars" id="bars" data-p="-22">
     <div class="us"><span>Walrust</span><b><!--ours-->11,4 MB</b><i style="width:1.6%"></i></div>
     <div><span>WhatsApp Desktop</span><b><!--theirs-->714,5 MB</b><i style="width:100%"></i></div>
   </div>
-  <p class="times" data-t="times">Puluhan kali lebih hemat. Sisanya buat tab browser, game, atau kerjaanmu.</p>
-  <p class="note" data-t="how">Memori saat dibiarkan terbuka, di PC yang sama. Walrust memakai chat contoh. <a href="https://github.com/bahyra26/walrust#memory">Cara mengukurnya</a>.</p>
+  <p class="times" data-p="-40" data-t="times">Puluhan kali lebih hemat. Sisanya buat tab browser, game, atau kerjaanmu.</p>
+  <p class="note" data-p="-52" data-t="how">Memori saat dibiarkan terbuka, di PC yang sama. Walrust memakai chat contoh. <a href="https://github.com/bahyra26/walrust#memory">Cara mengukurnya</a>.</p>
 </div></section>
-<section class="band ice" id="fitur"><div class="in">
+<section class="band ice" id="fitur"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-240" style="--x:2%;--y:60%;--s:60px;--w:60px;--o:0.18"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-150" style="--x:95%;--y:14%;--s:44px;--w:44px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-90" style="--x:50%;--y:88%;--s:24px;--w:24px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-320" style="--x:84%;--y:80%;--s:130px;--w:130px;--o:0.17"><g class="swim"><use href="#f"/></g></svg><svg viewBox="0 0 40 40" data-p="-360" style="--x:38%;--y:6%;--s:90px;--w:90px;--o:0.12"><g><use href="#b"/></g></svg></div><div class="in">
   <h2 data-t="f">Yang biasa kamu pakai, ada di sini</h2>
   <div class="list">
-    <div><h3 data-t="f1">Chat dan grup</h3><p data-t="f1p">Riwayat dari HP ikut masuk. Balas, beri reaksi, sebut nama, teruskan, edit, sampai hapus untuk semua.</p></div>
-    <div><h3 data-t="f2">Foto, file, pesan suara</h3><p data-t="f2p">Seret file ke chat atau tempel langsung. Media, dokumen, dan link setiap chat terkumpul di satu halaman.</p></div>
-    <div><h3 data-t="f3">Status dan saluran</h3><p data-t="f3p">Tonton dan balas status teman, bikin status sendiri, ikuti saluran.</p></div>
-    <div><h3 data-t="f4">Kunci dengan kata sandi</h3><p data-t="f4p">Ditinggal sebentar? Tekan Ctrl+L. Notifikasi ikut menyembunyikan isi pesannya.</p></div>
-    <div><h3 data-t="f5">Terjemahkan dan rangkum</h3><p data-t="f5p">Grup sudah ratusan pesan? Minta rangkumannya. Pakai API key Google Gemini milikmu.</p></div>
-    <div><h3 data-t="f6">Kontak dan bahasa</h3><p data-t="f6p">Simpan nomor baru dan muncul juga di HP. Tampilannya bisa Indonesia, Inggris, atau Spanyol.</p></div>
+    <div data-p="-20"><h3 data-t="f1">Chat dan grup</h3><p data-t="f1p">Riwayat dari HP ikut masuk. Balas, beri reaksi, sebut nama, teruskan, edit, sampai hapus untuk semua.</p></div>
+    <div data-p="-60"><h3 data-t="f2">Foto, file, pesan suara</h3><p data-t="f2p">Seret file ke chat atau tempel langsung. Media, dokumen, dan link setiap chat terkumpul di satu halaman.</p></div>
+    <div data-p="-100"><h3 data-t="f3">Status dan saluran</h3><p data-t="f3p">Tonton dan balas status teman, bikin status sendiri, ikuti saluran.</p></div>
+    <div data-p="-20"><h3 data-t="f4">Kunci dengan kata sandi</h3><p data-t="f4p">Ditinggal sebentar? Tekan Ctrl+L. Notifikasi ikut menyembunyikan isi pesannya.</p></div>
+    <div data-p="-60"><h3 data-t="f5">Terjemahkan dan rangkum</h3><p data-t="f5p">Grup sudah ratusan pesan? Minta rangkumannya. Pakai API key Google Gemini milikmu.</p></div>
+    <div data-p="-100"><h3 data-t="f6">Kontak dan bahasa</h3><p data-t="f6p">Simpan nomor baru dan muncul juga di HP. Tampilannya bisa Indonesia, Inggris, atau Spanyol.</p></div>
   </div>
-  <p class="no" data-t="no"><b>Masih percobaan:</b> telepon suara, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> video call, komunitas, acara, dan kirim lokasi.</p>
+  <p class="no" data-p="-70" data-t="no"><b>Masih percobaan:</b> telepon suara, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> video call, komunitas, acara, dan kirim lokasi.</p>
 </div></section>
-<section class="band" id="tema"><div class="in try">
+<section class="band" id="tema"><div class="deep" aria-hidden="true"><svg viewBox="0 0 120 60" data-p="-260" style="--x:4%;--y:84%;--s:110px;--w:110px;--o:0.16"><g class="swim"><use href="#f"/></g></svg><svg viewBox="0 0 40 40" data-p="-190" style="--x:46%;--y:20%;--s:50px;--w:50px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-110" style="--x:52%;--y:70%;--s:26px;--w:26px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-400" style="--x:93%;--y:6%;--s:100px;--w:100px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 300" data-p="-60" style="--x:-3%;--y:46%;--s:150px;--w:150px;--o:0.12"><g class="sway"><use href="#k"/></g></svg></div><div class="in try">
   <div>
     <h2 data-t="th">Bikin sesuai seleramu</h2>
     <p class="lead" data-t="thp">Klik warnanya, lihat hasilnya. Suka? Salin kodenya, tempel di Pengaturan, bagian Tampilan, atau kirim ke teman.</p>
     <div class="dots" role="group" aria-label="Warna" id="dots"></div>
     <div class="row"><code id="code">walrust-1DAA61-1-0-1</code><button id="copy" data-t="copy">Salin kode</button><button id="mode" aria-pressed="false">Gelap</button></div>
   </div>
-  <div class="win" id="win">
+  <div class="win" id="win" data-p="-130">
     <div class="top"><span>D</span><div><b>Dina</b><small>online</small></div></div>
     <div class="talk"><p data-t="c1">Besok jadi kumpul jam 7?</p><p class="me" id="mine" data-t="c2">Jadi, aku bawa kabel sama spidol ya</p><p data-t="c3">See you at the community hall!<small>Sampai ketemu di balai warga!</small></p></div>
     <div class="low"><span data-t="c4">Tulis pesan</span><svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5.5M6 11l6-6 6 6"/></svg></div>
   </div>
 </div></section>
-<section class="band ice" id="privasi"><div class="in two">
+<section class="band ice" id="privasi"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-380" style="--x:34%;--y:66%;--s:120px;--w:120px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-170" style="--x:6%;--y:76%;--s:40px;--w:40px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-110" style="--x:24%;--y:86%;--s:22px;--w:22px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-140" style="--x:96%;--y:30%;--s:34px;--w:34px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-220" style="--x:3%;--y:48%;--s:84px;--w:84px;--o:0.16"><g class="swim"><use href="#f"/></g></svg></div><div class="in two">
   <div><h2 data-t="p">Chatmu bukan urusan kami</h2></div>
-  <dl>
+  <dl data-p="-90">
     <dt data-t="p1">Tidak ada server Walrust</dt><dd data-t="p1d">PC-mu terhubung langsung ke WhatsApp. Tidak ada akun tambahan, iklan, atau pelacak.</dd>
     <dt data-t="p2">Semua tersimpan di PC-mu</dt><dd data-t="p2d">Pesan dan file ada di <code>%LOCALAPPDATA%\Walrust</code>, tanpa enkripsi dari Walrust. Jadi siapa pun yang bisa masuk ke akun Windows-mu bisa membukanya. Kunci kata sandi hanya menutup layar. Keluar dari akun menghapus semuanya.</dd>
     <dt data-t="p3">AI cuma jalan kalau kamu minta</dt><dd data-t="p3d">Saat kamu menekan Terjemahkan atau Rangkum, teksnya dikirim ke Google. Nama pengirim diganti P1, P2, dan seterusnya.</dd>
     <dt data-t="p4">Ini aplikasi tidak resmi</dt><dd data-t="p4d">WhatsApp bisa membatasi atau memblokir akun yang memakainya. Coba dulu dengan nomor cadangan.</dd>
   </dl>
 </div></section>
-<section class="band" id="coba"><div class="in two">
+<section class="band" id="coba"><div class="deep" aria-hidden="true"><svg viewBox="0 0 120 300" data-p="-70" style="--x:92%;--y:28%;--s:190px;--w:190px;--o:0.16"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 120 300" data-p="-150" style="--x:80%;--y:52%;--s:120px;--w:120px;--o:0.12"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 40 40" data-p="-130" style="--x:44%;--y:14%;--s:30px;--w:30px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-320" style="--x:40%;--y:78%;--s:84px;--w:84px;--o:0.13"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-240" style="--x:58%;--y:82%;--s:100px;--w:100px;--o:0.17"><g class="swim"><use href="#f"/></g></svg></div><div class="in two">
   <div><h2 data-t="g">Pasang dalam semenit</h2>
     <p class="lead" data-t="gp">Unduh, ekstrak, buka <code>walrust.exe</code>, lalu scan kode QR dengan HP. Windows mungkin memberi peringatan karena aplikasi ini belum punya tanda tangan digital: klik Info selengkapnya, lalu Tetap jalankan.</p>
     <p class="go" style="margin-top:26px"><a class="btn solid" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip" data-t="get">Unduh untuk Windows</a></p></div>
-  <div><p class="lead" style="margin:0 0 16px" data-t="dev">Suka ngoprek? Bangun sendiri dengan <a href="https://rustup.rs">Rust</a>, lalu <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md">bantu bikin lebih bagus</a>.</p>
+  <div data-p="-90"><p class="lead" style="margin:0 0 16px" data-t="dev">Suka ngoprek? Bangun sendiri dengan <a href="https://rustup.rs">Rust</a>, lalu <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md">bantu bikin lebih bagus</a>.</p>
   <pre><code>git clone https://github.com/bahyra26/walrust
 cd walrust
 cargo run --profile quick -- --demo</code></pre></div>
 </div></section>
 </main>
-<footer class="band"><div class="in"><img src="logo.png" alt=""><p data-t="foot">Walrust berlisensi GPL-3.0. Tidak dibuat oleh dan tidak berafiliasi dengan WhatsApp atau Meta. WhatsApp adalah merek dagang pemiliknya.</p><a href="https://github.com/bahyra26/walrust">github.com/bahyra26/walrust</a></div></footer>
+<footer class="band"><div class="deep" aria-hidden="true"><svg viewBox="0 0 120 300" data-p="-60" style="--x:86%;--y:10%;--s:170px;--w:170px;--o:0.2"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 40 40" data-p="-150" style="--x:62%;--y:30%;--s:40px;--w:40px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-90" style="--x:70%;--y:64%;--s:22px;--w:22px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 300" data-p="-120" style="--x:74%;--y:40%;--s:110px;--w:110px;--o:0.14"><g class="sway"><use href="#k"/></g></svg></div><div class="in"><img src="logo.png" alt=""><p data-t="foot">Walrust berlisensi GPL-3.0. Tidak dibuat oleh dan tidak berafiliasi dengan WhatsApp atau Meta. WhatsApp adalah merek dagang pemiliknya.</p><a href="https://github.com/bahyra26/walrust">github.com/bahyra26/walrust</a></div></footer>
 <script>
 {
 // The same sums as src/look.rs.
@@ -278,10 +291,27 @@ $('night').onclick=()=>{const on=root.dataset.night!='1';keep('night',on?1:0);ni
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 const layers=[['.sea path:nth-child(1)',-.16,14],['.sea .mid',-.08,26],['.sea .near',0,44],['.walrus',.1,-10],['.hero>div:first-child',.22,0],['.shot img',-.05,0]].map(([q,down,side])=>[document.querySelector(q),down,side]);
 let px=0,due=0;
-const move=()=>{due=0;const y=Math.min(scrollY,innerHeight*1.4);for(const [e,down,side] of layers)e.style.translate=calm.matches?'':`${(px*side).toFixed(1)}px ${(y*down).toFixed(1)}px`};
+// Everything else moves around its usual place, which it has in the middle of the window.
+const parts=[...document.querySelectorAll('main .band,footer')].map(s=>[s,[...s.querySelectorAll('[data-p]')].map(e=>[e,+e.dataset.p,!!e.closest('.deep')])]);
+const narrow=matchMedia('(max-width:820px)');
+function swim(){
+  for(const [s,list] of parts){
+    const box=s.getBoundingClientRect();
+    if(box.bottom<-200||box.top>innerHeight+200)continue;
+    // -1 when it is about to leave at the top, 1 when it comes in from below.
+    const at=Math.max(-1,Math.min(1,(box.top+box.height/2-innerHeight/2)/((box.height+innerHeight)/2)));
+    for(const [e,far,behind] of list){
+      // In one column the texts stand above each other and must keep their distance.
+      // Going out at the top, a text would run into the heading above it, so it slows down.
+      if(calm.matches||narrow.matches&&!behind){e.style.translate='';continue}
+      e.style.translate=`${behind?(px*far*-.12).toFixed(1):0}px ${(-at*far*(behind||at>0?1:.25)).toFixed(1)}px`;
+    }
+  }
+}
+const move=()=>{due=0;swim();const y=Math.min(scrollY,innerHeight*1.4);for(const [e,down,side] of layers)e.style.translate=calm.matches?'':`${(px*side).toFixed(1)}px ${(y*down).toFixed(1)}px`};
 const soon=()=>{due||=requestAnimationFrame(move)};
-addEventListener('scroll',soon,{passive:true});addEventListener('pointermove',e=>{px=e.clientX/innerWidth-.5;if(scrollY<innerHeight)soon()},{passive:true});
-calm.addEventListener('change',soon);
+addEventListener('scroll',soon,{passive:true});addEventListener('pointermove',e=>{px=e.clientX/innerWidth-.5;soon()},{passive:true});
+calm.addEventListener('change',soon);addEventListener('resize',soon);soon();
 
 // The drawing stays where there is no WebGL.
 const him=$('walrus');
