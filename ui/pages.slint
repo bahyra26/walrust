@@ -1,0 +1,394 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme, IconButton, TextButton, Avatar, Field } from "theme.slint";
+import { Bridge } from "bridge.slint";
+
+component Sheet inherits Rectangle {
+    in property <string> title;
+    // False if something inside takes the keys instead.
+    in property <bool> takes-focus: true;
+    callback closed();
+    background: #000000.with-alpha(0.5);
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    TouchArea { clicked => { root.closed(); } }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { root.closed(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(440px, parent.width - 24px);
+            height: min(720px, parent.height - 32px);
+            border-radius: 16px;
+            background: Theme.panel;
+            clip: true;
+            TouchArea { }
+            VerticalLayout {
+                HorizontalLayout {
+                    padding: 14px;
+                    padding-left: 24px;
+                    Text { horizontal-stretch: 1; text: root.title; color: Theme.ink; font-size: 19px; font-weight: 700; vertical-alignment: center; }
+                    IconButton { label: "Tutup"; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { root.closed(); } init => { if root.takes-focus { self.focus(); } } }
+                }
+                @children
+            }
+        }
+    }
+}
+
+component Line inherits Rectangle {
+    in property <string> name;
+    in property <string> detail;
+    in property <string> chat;
+    in property <string> initials;
+    in property <int> tint;
+    height: 54px;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Avatar { width: 38px; height: 38px; border-radius: 12px; chat: root.chat; initials: root.initials; tint: root.tint; } }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.name; color: Theme.ink; font-size: 14.5px; overflow: elide; }
+            if root.detail != "": Text { text: root.detail; color: Theme.muted; font-size: 12.5px; overflow: elide; }
+        }
+    }
+}
+
+// Who or what the open chat is.
+export component InfoPage inherits Sheet {
+    callback ask-leave();
+    title: Bridge.info-members.length > 0 ? "Info grup" : "Info kontak";
+    closed => { Bridge.close-info(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-bottom: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                Avatar {
+                    width: 72px; height: 72px; border-radius: 22px;
+                    chat: Bridge.current-id; initials: Bridge.current-initials; tint: Bridge.current-tint;
+                    TouchArea { mouse-cursor: pointer; clicked => { Bridge.view-avatar(); } }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: Bridge.current-name; color: Theme.ink; font-size: 18px; font-weight: 600; wrap: word-wrap; }
+                if Bridge.info-members.length > 0: Text { text: Bridge.info-members.length + " anggota"; color: Theme.muted; font-size: 13.5px; }
+            }
+        }
+        if Bridge.info-about != "": Rectangle {
+            height: min(about.preferred-height, 120px) + 6px;
+            clip: true;
+            about := Text { x: 14px; y: 0px; width: parent.width - 28px; text: Bridge.info-about; color: Theme.ink; font-size: 14px; wrap: word-wrap; }
+        }
+        if !Bridge.read-only: VerticalLayout {
+            padding-left: 14px;
+            spacing: 6px;
+            Text { text: "Pesan sementara"; color: Theme.muted; font-size: 13px; font-weight: 600; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                for t in [{ name: "Mati", s: 0 }, { name: "24 jam", s: 86400 }, { name: "7 hari", s: 604800 }, { name: "90 hari", s: 7776000 }]: TextButton {
+                    height: 32px;
+                    label: t.name;
+                    fill: Bridge.info-timer == t.s ? Theme.accent : Theme.field;
+                    ink: Bridge.info-timer == t.s ? Theme.on-accent : Theme.ink;
+                    clicked => { Bridge.set-timer(t.s); }
+                }
+            }
+        }
+        if Bridge.info-admin: HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 6px;
+            name := Field { horizontal-stretch: 1; hint: "Nama grup"; text: Bridge.current-name; accepted => { Bridge.rename(self.text); } }
+            TextButton { label: "Ganti nama"; clicked => { Bridge.rename(name.text); } }
+        }
+        HorizontalLayout {
+            padding-left: 14px;
+            alignment: start;
+            spacing: 6px;
+            if !Bridge.read-only: TextButton { height: 34px; label: "File"; accessible-label: "Media dan dokumen"; clicked => { Bridge.open-shared(); } }
+            if Bridge.info-admin: TextButton { height: 34px; label: "Tambah anggota"; clicked => { Bridge.open-pick(false); } }
+            if Bridge.info-admin: TextButton { height: 34px; label: "Salin link"; clicked => { Bridge.copy-invite(); } }
+        }
+        if Bridge.info-members.length > 0 || Bridge.read-only: HorizontalLayout {
+            padding-left: 14px;
+            alignment: start;
+            TextButton { height: 34px; label: Bridge.read-only ? "Berhenti mengikuti" : "Keluar dari grup"; ink: Theme.danger; clicked => { root.ask-leave(); } }
+        }
+        if Bridge.info-members.length > 0: ListView {
+            vertical-stretch: 1;
+            accessible-label: "Anggota";
+            for m in Bridge.info-members: Line {
+                name: m.name;
+                detail: m.admin ? "Admin" : "";
+                chat: m.id;
+                initials: m.initials;
+                tint: m.tint;
+                if !m.me: actions := ContextMenuArea {
+                    x: parent.width - 46px;
+                    width: 36px;
+                    height: 36px;
+                    enabled: false;
+                    Menu {
+                        MenuItem { title: "Chat"; activated => { Bridge.member-action(m.id, "chat"); } }
+                        if Bridge.info-admin && !m.admin: MenuItem { title: "Jadikan admin"; activated => { Bridge.member-action(m.id, "promote"); } }
+                        if Bridge.info-admin && m.admin: MenuItem { title: "Cabut admin"; activated => { Bridge.member-action(m.id, "demote"); } }
+                        if Bridge.info-admin: MenuItem { title: "Keluarkan dari grup"; activated => { Bridge.member-action(m.id, "remove"); } }
+                    }
+                    IconButton { label: "Pilihan untuk " + m.name; icon: "M 12 6 V 6.2 M 12 12 V 12.2 M 12 18 V 18.2"; clicked => { parent.show({ x: 0px, y: self.height }); } }
+                }
+            }
+        }
+        if Bridge.info-members.length == 0 && Bridge.read-only: Rectangle { vertical-stretch: 1; }
+        if Bridge.info-members.length == 0 && !Bridge.read-only: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
+            padding-left: 14px;
+            HorizontalLayout {
+                alignment: start;
+                TextButton {
+                    label: Bridge.info-blocked ? "Buka blokir" : "Blokir";
+                    clicked => { Bridge.chat-action(Bridge.current-id, Bridge.info-blocked ? "unblock" : "block"); }
+                }
+            }
+        }
+    }
+}
+
+// Starts a chat with a contact or a phone number.
+export component StartPage inherits Sheet {
+    title: "Chat baru";
+    takes-focus: false;
+    closed => { Bridge.close-start(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-bottom: 14px;
+        spacing: 8px;
+        Rectangle {
+            height: 40px;
+            Rectangle {
+                x: 14px;
+                width: parent.width - 28px;
+                border-radius: 10px;
+                background: Theme.field;
+                border-width: field.has-focus ? 2px : 0px;
+                border-color: Theme.accent;
+                Text { x: 12px; text: "Nama kontak, nomor HP, atau link undangan"; color: Theme.muted; font-size: 14px; visible: field.text == ""; accessible-role: none; }
+                field := TextInput {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    single-line: true;
+                    color: Theme.ink;
+                    selection-background-color: Theme.accent;
+                    selection-foreground-color: Theme.on-accent;
+                    font-size: 14px;
+                    accessible-label: "Nama kontak atau nomor HP";
+                    init => { self.focus(); }
+                    edited => { Bridge.start-query(self.text); }
+                    accepted => { Bridge.start-first(self.text); }
+                }
+            }
+        }
+        if Bridge.people.length == 0: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
+            padding: 14px;
+            spacing: 12px;
+            Text { text: field.text == "" ? "Kontak dari HP belum masuk. Kamu tetap bisa menulis nomornya." : "Tidak ada di kontak. Kalau ini nomor HP, chat bisa langsung dimulai."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+            if field.text != "": HorizontalLayout {
+                alignment: start;
+                TextButton { label: Bridge.is-link(field.text) ? "Buka link" : "Chat ke " + field.text; fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.start-chat(field.text); } }
+            }
+        }
+        if Bridge.people.length > 0: ListView {
+            vertical-stretch: 1;
+            accessible-label: "Kontak";
+            for p in Bridge.people: Line {
+                name: p.name;
+                detail: p.number;
+                chat: p.id;
+                initials: p.initials;
+                tint: p.tint;
+                border-radius: 10px;
+                background: touch.has-hover ? Theme.hover : transparent;
+                accessible-role: list-item;
+                accessible-label: p.name;
+                accessible-action-default => { Bridge.start-chat(p.id); }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { Bridge.start-chat(p.id); } }
+            }
+        }
+    }
+}
+
+// Photos, videos and documents of the open chat.
+export component SharedPage inherits Sheet {
+    title: "Media dan dokumen";
+    closed => { Bridge.close-shared(); }
+    if Bridge.shared.length == 0: Text { vertical-stretch: 1; text: "Belum ada file di chat ini."; color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+    if Bridge.shared.length > 0: ListView {
+        vertical-stretch: 1;
+        accessible-label: "File di chat ini";
+        for r[i] in Bridge.shared: Rectangle {
+            height: 48px;
+            background: hit.has-hover ? Theme.hover : transparent;
+            accessible-role: list-item;
+            accessible-label: r.preview;
+            accessible-action-default => { Bridge.open-shared-item(i); }
+            hit := TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-shared-item(i); } }
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 12px;
+                Text { horizontal-stretch: 1; text: r.preview; color: Theme.ink; font-size: 14px; overflow: elide; vertical-alignment: center; }
+                Text { text: r.time; color: Theme.muted; font-size: 12.5px; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
+component Check inherits Rectangle {
+    in property <bool> on;
+    in property <bool> round;
+    width: 22px;
+    height: 22px;
+    border-radius: root.round ? 11px : 7px;
+    border-width: root.on ? 0px : 1.5px;
+    border-color: Theme.muted;
+    background: root.on ? Theme.accent : transparent;
+    if root.on: Path { width: 12px; height: 9px; viewbox-width: 12; viewbox-height: 9; stroke: Theme.on-accent; stroke-width: 2px; commands: "M 1 4.5 L 4.5 8 L 11 1"; }
+}
+
+// Chooses people for a group.
+export component PickPage inherits Sheet {
+    title: Bridge.pick-naming ? "Grup baru" : "Tambah anggota";
+    takes-focus: false;
+    closed => { Bridge.close-pick(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: 14px;
+        padding-top: 0px;
+        spacing: 8px;
+        if Bridge.pick-naming: name := Field { hint: "Nama grup"; edited(t) => { root.name = t; } init => { self.take-focus(); } }
+        find := Field { hint: "Cari kontak"; edited(t) => { Bridge.pick-query(t); } init => { if !Bridge.pick-naming { self.take-focus(); } } }
+        if Bridge.pick-people.length == 0: Text { vertical-stretch: 1; text: "Tidak ada kontak yang cocok."; color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+        if Bridge.pick-people.length > 0: ListView {
+            vertical-stretch: 1;
+            accessible-label: "Kontak";
+            for p in Bridge.pick-people: Line {
+                name: p.name;
+                chat: p.id;
+                initials: p.initials;
+                tint: p.tint;
+                border-radius: 10px;
+                background: touch.has-hover ? Theme.hover : transparent;
+                accessible-role: checkbox;
+                accessible-label: p.name;
+                accessible-checkable: true;
+                accessible-checked: p.picked;
+                accessible-action-default => { Bridge.pick-toggle(p.id); }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { Bridge.pick-toggle(p.id); } }
+                Check { x: parent.width - 38px; on: p.picked; }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            if Bridge.pick-count > 0 && (!Bridge.pick-naming || root.name != ""): TextButton {
+                label: Bridge.pick-naming ? "Buat grup (" + Bridge.pick-count + ")" : "Tambah (" + Bridge.pick-count + ")";
+                fill: Theme.accent;
+                ink: Theme.on-accent;
+                clicked => { Bridge.pick-done(root.name); }
+            }
+        }
+    }
+    property <string> name;
+}
+
+export component PollPage inherits Sheet {
+    title: "Polling baru";
+    takes-focus: false;
+    closed => { Bridge.making-poll = false; }
+    property <bool> many;
+    VerticalLayout {
+        vertical-stretch: 1;
+        alignment: start;
+        padding: 24px;
+        padding-top: 0px;
+        spacing: 12px;
+        question := Field { hint: "Pertanyaan"; init => { self.take-focus(); } }
+        options := Field { hint: "Pilihan, satu per baris"; multi-line: true; height: 180px; }
+        choice := TouchArea {
+            height: 34px;
+            mouse-cursor: pointer;
+            accessible-role: checkbox;
+            accessible-label: "Boleh pilih lebih dari satu";
+            accessible-checkable: true;
+            accessible-checked: root.many;
+            accessible-action-default => { root.many = !root.many; }
+            clicked => { root.many = !root.many; }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout { alignment: center; Check { on: root.many; } }
+                Text { horizontal-stretch: 1; text: "Boleh pilih lebih dari satu"; color: Theme.ink; font-size: 14px; vertical-alignment: center; }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            TextButton { label: "Kirim polling"; fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.make-poll(question.text, options.text, root.many); } }
+        }
+    }
+}
+
+export component VotePage inherits Sheet {
+    title: Bridge.vote-question;
+    closed => { Bridge.close-vote(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: 14px;
+        padding-top: 0px;
+        spacing: 8px;
+        ListView {
+            vertical-stretch: 1;
+            accessible-label: "Pilihan";
+            for o[i] in Bridge.vote-options: Rectangle {
+                height: 46px;
+                border-radius: 10px;
+                background: touch.has-hover ? Theme.hover : transparent;
+                accessible-role: checkbox;
+                accessible-label: o.name + ", " + o.votes + " suara";
+                accessible-checkable: true;
+                accessible-checked: o.picked;
+                accessible-action-default => { Bridge.toggle-vote(i); }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { Bridge.toggle-vote(i); } }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    VerticalLayout { alignment: center; Check { on: o.picked; round: !Bridge.vote-many; } }
+                    Text { horizontal-stretch: 1; text: o.name; color: Theme.ink; font-size: 14.5px; overflow: elide; vertical-alignment: center; }
+                    Text { text: o.votes; color: Theme.muted; font-size: 13.5px; vertical-alignment: center; }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            TextButton { label: "Kirim suara"; fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.send-vote(); } }
+        }
+    }
+}

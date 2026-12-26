@@ -1,0 +1,643 @@
+//! Fake data, no network: for UI work, tests, benchmarks and screenshots.
+use super::{Backend, Updates, handle_local};
+use crate::model::{
+    Audience, ChatAction, Command, Connection, Info, Kind, Media, Member, Mention, MessageKey,
+    NewMessage, Picture, PrivacyItem, STATUS, Status, UiUpdate,
+};
+use crate::store::Store;
+use rusqlite::Result;
+use std::path::Path;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+const CHATS: [(&str, bool); 8] = [
+    ("Keluarga", true),
+    ("Dina", false),
+    ("Panitia Acara", true),
+    ("Bagas", false),
+    ("Kelas Pagi", true),
+    ("Sari", false),
+    ("Tim Futsal", true),
+    ("Pak Joko", false),
+];
+const LINES: [&str; 6] = [
+    "Oke 👍",
+    "Besok jadi kumpul jam 7?",
+    "Jangan lupa bawa laptop sama charger ya 😂",
+    "Aku baru sampai, tadi hujannya deras banget jadi neduh dulu di dekat stasiun. Kalian mulai saja duluan.",
+    "Daftarnya:\n1. Air minum\n2. Kabel\n3. Spidol",
+    "Siap, *makasih* ya! Lokasinya di https://example.com/peta",
+];
+const PEOPLE: [&str; 4] = ["Rani", "Bagas", "Dina", "Yoga"];
+/// Fixed so that screenshots and benchmarks are repeatable (2026-01-01 UTC).
+const EPOCH: i64 = 1_767_225_600;
+
+/// A made-up landscape, so the demo needs no photos of anyone.
+fn landscape(row: i64, width: u32, height: u32) -> Picture {
+    let mut rgb = Vec::with_capacity((width * height * 3) as usize);
+    let (w, h) = (width as f32, height as f32);
+    for y in 0..height {
+        for x in 0..width {
+            let (u, v) = (x as f32 / w, y as f32 / h);
+            let hills = |base: f32, size: f32, waves: f32| base + size * (u * waves).sin();
+            let sun = ((u - 0.72) * w / h).hypot(v - 0.3) < 0.09;
+            let color = if v > hills(0.8, 0.05, 9.) {
+                [38, 70, 83]
+            } else if v > hills(0.64, 0.09, 5.) {
+                [42, 111, 118]
+            } else if sun {
+                [255, 236, 179]
+            } else {
+                [244, (150. + 70. * v) as u8, (97. + 60. * v) as u8]
+            };
+            rgb.extend(color);
+        }
+    }
+    Picture {
+        row,
+        width,
+        height,
+        rgb,
+        alpha: false,
+        preview: false,
+        full: false,
+    }
+}
+
+/// Groups have several senders; a direct chat only its peer.
+fn person(chat: usize, is_group: bool, i: i64) -> String {
+    if is_group {
+        format!("demo-person-{}", i % 4)
+    } else {
+        format!("demo-peer-{chat}")
+    }
+}
+
+pub struct DemoBackend {
+    store: Store,
+    clock: i64,
+}
+
+impl DemoBackend {
+    pub fn new(messages_per_chat: i64) -> Result<Self> {
+        let mut store = Store::in_memory()?;
+        store.batch(|s| {
+            for (i, name) in PEOPLE.iter().enumerate() {
+                s.set_person(&format!("demo-person-{i}"), name)?;
+            }
+            for (i, name) in ["Ayu", "Bima", "Citra"].iter().enumerate() {
+                s.set_person(&format!("62800000{i}00@s.whatsapp.net"), name)?;
+            }
+            for (c, (name, is_group)) in CHATS.iter().enumerate() {
+                let chat = format!("demo-{c}");
+                s.upsert_chat(&chat, name, *is_group)?;
+                s.set_person(&format!("demo-peer-{c}"), name)?;
+                for i in 0..messages_per_chat {
+                    let mine = i % 3 == 0;
+                    s.insert_message(&NewMessage {
+                        key: MessageKey {
+                            chat: chat.clone(),
+                            sender: if mine {
+                                String::new()
+                            } else {
+                                person(c, *is_group, i)
+                            },
+                            id: i.to_string(),
+                        },
+                        timestamp: EPOCH - (messages_per_chat - i) * 60 - c as i64 * 3600,
+                        kind: Kind::Text,
+                        body: LINES[(i as usize + c) % LINES.len()].into(),
+                        quoted_id: (i % 11 == 5).then(|| (i - 1).to_string()),
+                        status: Status::Read,
+                        address: String::new(),
+                        mentions: vec![],
+                        forwarded: false,
+                        expires_at: None,
+                        media: None,
+                    })?;
+                }
+                let last = messages_per_chat - 2;
+                let sender = if last % 3 == 0 {
+                    String::new()
+                } else {
+                    person(c, *is_group, last)
+                };
+                let target = MessageKey {
+                    chat: chat.clone(),
+                    sender,
+                    id: last.to_string(),
+                };
+                let file = |i, body: &str, kind, media| NewMessage {
+                    key: MessageKey {
+                        chat: chat.clone(),
+                        sender: person(c, *is_group, 1),
+                        id: format!("file-{i}"),
+                    },
+                    timestamp: EPOCH - 200 - c as i64 * 3600 + i,
+                    kind,
+                    body: body.into(),
+                    quoted_id: None,
+                    status: Status::Read,
+                    address: String::new(),
+                    mentions: vec![],
+                    forwarded: false,
+                    expires_at: None,
+                    media: Some(media),
+                };
+                let photo = Media {
+                    width: 1600,
+                    height: 1000,
+                    size: 240_000,
+                    ..Media::default()
+                };
+                let document = Media {
+                    name: "Susunan acara.pdf".into(),
+                    size: 1_240_000,
+                    ..Media::default()
+                };
+                s.insert_message(&file(0, "Tempatnya kayak gini", Kind::Image, photo))?;
+                s.insert_message(&file(1, &document.name.clone(), Kind::Document, document))?;
+                let of = |mime: &str, seconds, width, height| Media {
+                    mime: mime.into(),
+                    size: 3_400_000,
+                    seconds,
+                    width,
+                    height,
+                    ..Media::default()
+                };
+                // In one chat only: the others stay short.
+                if c == 2 {
+                    let video = of("video/mp4", 83, 1280, 720);
+                    let voice = of("audio/ogg", 14, 0, 0);
+                    let sticker = of("image/webp", 0, 512, 512);
+                    s.insert_message(&file(2, "Gladi bersih kemarin", Kind::Video, video))?;
+                    s.insert_message(&file(3, "", Kind::Audio, voice))?;
+                    s.insert_message(&file(4, "", Kind::Sticker, sticker))?;
+                    let place = "Lokasi Balai Warga\nJl. Melati 5\nhttps://example.com/peta";
+                    let mut place = file(5, place, Kind::Card, Media::default());
+                    place.media = None;
+                    s.insert_message(&place)?;
+                    let mut poll = file(6, "Kumpul di mana?", Kind::Poll, Media::default());
+                    poll.media = None;
+                    s.insert_message(&poll)?;
+                    let options = ["Balai warga", "Rumah Rani", "Kafe dekat stasiun"];
+                    let options = options.map(String::from);
+                    s.add_poll(&poll.key, &options, false, b"demo")?;
+                    s.vote(&poll.key, "demo-person-0", &options[1..2], 1)?;
+                    s.vote(&poll.key, "demo-person-2", &options[..1], 1)?;
+                    s.vote(&poll.key, "demo-person-3", &options[..1], 1)?;
+                    s.set_pinned_message(&chat, "file-1")?;
+                }
+                s.react(&target, "demo-person-0", "👍")?;
+                s.react(&target, "demo-person-1", "👍")?;
+                s.set_unread(&chat, if c % 3 == 0 { c as u32 + 2 } else { 0 })?;
+            }
+            s.upsert_chat(STATUS, "Status", true)?;
+            for (i, text) in ["Akhirnya libur!", "Ada yang jual sepeda bekas?"]
+                .iter()
+                .enumerate()
+            {
+                s.insert_message(&NewMessage {
+                    key: MessageKey {
+                        chat: STATUS.into(),
+                        sender: format!("demo-person-{i}"),
+                        id: format!("status-{i}"),
+                    },
+                    timestamp: EPOCH - 900 + i as i64,
+                    kind: Kind::Text,
+                    body: (*text).into(),
+                    quoted_id: None,
+                    status: Status::Read,
+                    address: String::new(),
+                    mentions: vec![],
+                    forwarded: false,
+                    expires_at: None,
+                    media: None,
+                })?;
+            }
+            s.upsert_chat("demo@newsletter", "Info Cuaca", true)?;
+            s.set_pinned("demo-0", 1)?;
+            s.set_muted("demo-6", i64::MAX)?;
+            s.set_archived("demo-7", true)
+        })?;
+        Ok(Self {
+            store,
+            clock: EPOCH,
+        })
+    }
+
+    fn send(
+        &mut self,
+        chat: &str,
+        body: String,
+        quoted_id: Option<String>,
+        forwarded: bool,
+        file: Option<(Kind, Media)>,
+    ) -> Result<()> {
+        let (kind, media) = file.map_or((Kind::Text, None), |(kind, media)| (kind, Some(media)));
+        self.clock += 1;
+        self.store.insert_message(&NewMessage {
+            key: MessageKey {
+                chat: chat.into(),
+                sender: String::new(),
+                id: format!("sent-{}", self.clock),
+            },
+            timestamp: self.clock,
+            kind,
+            body,
+            quoted_id,
+            status: Status::Sent,
+            address: String::new(),
+            mentions: vec![],
+            forwarded,
+            expires_at: None,
+            media,
+        })?;
+        Ok(())
+    }
+
+    fn handle(&mut self, command: Command, updates: &Updates) -> Result<()> {
+        if handle_local(&self.store, &command, updates)? {
+            return Ok(());
+        }
+        let chat = match command {
+            Command::SendText {
+                chat, text, quoted, ..
+            } => {
+                self.send(&chat, text, quoted.map(|q| q.id), false, None)?;
+                updates(UiUpdate::Typing {
+                    chat: chat.clone(),
+                    names: vec![],
+                });
+                chat
+            }
+            Command::Forward { source, chats } => {
+                if let Some(m) = self.store.message(&source)? {
+                    for chat in &chats {
+                        let media = self.store.media(m.cursor.row)?.map(|f| (m.kind, f));
+                        self.send(chat, m.body.clone(), None, true, media)?;
+                    }
+                }
+                updates(UiUpdate::ChatsChanged(chats));
+                return Ok(());
+            }
+            Command::LoadMembers { chat } => {
+                let members = PEOPLE.iter().enumerate().map(|(i, name)| Mention {
+                    address: format!("demo-person-{i}"),
+                    name: (*name).into(),
+                });
+                updates(UiUpdate::Members {
+                    chat,
+                    members: members.collect(),
+                });
+                return Ok(());
+            }
+            // Someone answers at the same time, to show what that looks like.
+            Command::Typing { chat } => {
+                updates(UiUpdate::Typing {
+                    chat,
+                    names: vec![PEOPLE[0].into()],
+                });
+                return Ok(());
+            }
+            // `file` is the original's own path here: nothing is copied or deleted.
+            Command::SendFiles {
+                chat,
+                files,
+                kind,
+                mut caption,
+                ..
+            } => {
+                for file in files {
+                    let size = std::fs::metadata(&file).map_or(0, |m| m.len());
+                    let shown = crate::media::load(0, &file, 1600).filter(|_| kind == Kind::Image);
+                    let name = match kind {
+                        Kind::Document => crate::media::file_name(&file),
+                        _ => String::new(),
+                    };
+                    let caption = std::mem::take(&mut caption);
+                    let body = match (name.as_str(), caption.as_str()) {
+                        ("", _) => caption,
+                        (_, "") => name.clone(),
+                        _ => format!("{name}\n{caption}"),
+                    };
+                    let media = Media {
+                        name,
+                        size,
+                        width: shown.as_ref().map_or(0, |p| p.width),
+                        height: shown.as_ref().map_or(0, |p| p.height),
+                        file: file.display().to_string(),
+                        ..Media::default()
+                    };
+                    self.send(&chat, body, None, false, Some((kind, media)))?;
+                }
+                chat
+            }
+            Command::LoadPicture { row, side, full } => {
+                let Some(media) = self.store.media(row)? else {
+                    updates(UiUpdate::PictureFailed(row));
+                    return Ok(());
+                };
+                let picture = if media.mime.starts_with("video/") && !media.file.is_empty() {
+                    Some(crate::media::dark(row))
+                } else if media.file.is_empty() {
+                    Some(landscape(
+                        row,
+                        side,
+                        side * media.height / media.width.max(1),
+                    ))
+                } else {
+                    crate::media::load(row, Path::new(&media.file), side)
+                };
+                updates(match picture {
+                    Some(p) => UiUpdate::Picture(Picture { full, ..p }),
+                    None => UiUpdate::PictureFailed(row),
+                });
+                return Ok(());
+            }
+            Command::LoadAvatar { id } => {
+                // Some have a photo, the others show their initials.
+                let has = ["demo-0", "demo-2", "demo-5", "demo-me"].contains(&id.as_str());
+                let picture = has.then(|| landscape(0, 96, 96));
+                updates(UiUpdate::Avatar { id, picture });
+                return Ok(());
+            }
+            Command::ViewAvatar { id, side } => {
+                let picture = Some(landscape(0, side.min(640), side.min(640)));
+                updates(UiUpdate::AvatarFull { id, picture });
+                return Ok(());
+            }
+            Command::SendVoice { chat, voice, .. } => {
+                let media = Media {
+                    mime: "audio/ogg".into(),
+                    seconds: voice.seconds,
+                    ..Media::default()
+                };
+                self.send(
+                    &chat,
+                    String::new(),
+                    None,
+                    false,
+                    Some((Kind::Audio, media)),
+                )?;
+                chat
+            }
+            Command::Chat { chat, action } => {
+                match action {
+                    ChatAction::Pin(on) => {
+                        self.store.set_pinned(&chat, i64::from(on) * self.clock)?
+                    }
+                    ChatAction::Archive(on) => self.store.set_archived(&chat, on)?,
+                    ChatAction::Mute(until) => self.store.set_muted(&chat, until)?,
+                    ChatAction::Unread(on) => {
+                        self.store.set_marked(&chat, on)?;
+                    }
+                    ChatAction::Block(blocked) => updates(UiUpdate::Blocked {
+                        id: chat.clone(),
+                        blocked,
+                    }),
+                    ChatAction::Delete => self.store.delete_chat(&chat)?,
+                    ChatAction::Timer(seconds) => self.store.set_expiration(&chat, seconds)?,
+                    ChatAction::Rename(name) => self.store.upsert_chat(&chat, &name, true)?,
+                    ChatAction::Leave
+                    | ChatAction::Add(_)
+                    | ChatAction::Remove(_)
+                    | ChatAction::Admin(..) => {
+                        updates(UiUpdate::Error("Anggota di mode demo cuma contoh.".into()));
+                    }
+                }
+                chat
+            }
+            Command::Star { target, on } => {
+                self.store.set_starred(&target, on)?;
+                target.chat
+            }
+            Command::DeleteForMe { target } => {
+                self.store.delete_message(&target)?;
+                target.chat
+            }
+            Command::LoadInfo { id } => {
+                let is_group = CHATS
+                    .iter()
+                    .enumerate()
+                    .any(|(i, c)| c.1 && id == format!("demo-{i}"));
+                let members = PEOPLE.iter().enumerate();
+                let members = members.map(|(i, name)| Member {
+                    id: format!("demo-person-{i}"),
+                    name: (*name).into(),
+                    admin: i == 0,
+                    me: false,
+                });
+                let me = Member {
+                    id: "demo-me".into(),
+                    name: "Kamu".into(),
+                    admin: true,
+                    me: true,
+                };
+                let members = members.chain([me]);
+                let timer = self.store.expiration(&id)?;
+                updates(UiUpdate::Info(Info {
+                    about: if is_group {
+                        "Info kegiatan warga. Tolong tidak kirim iklan.".into()
+                    } else {
+                        "Sibuk, chat dulu ya".into()
+                    },
+                    members: members.filter(|_| is_group).collect(),
+                    timer,
+                    id,
+                    blocked: false,
+                }));
+                return Ok(());
+            }
+            Command::CreatePoll {
+                chat,
+                question,
+                options,
+                many,
+            } => {
+                self.send(&chat, question, None, false, None)?;
+                let id = format!("sent-{}", self.clock);
+                self.store.make_poll(&chat, &id)?;
+                let sender = String::new();
+                let key = MessageKey {
+                    chat: chat.clone(),
+                    sender,
+                    id,
+                };
+                self.store.add_poll(&key, &options, many, b"demo")?;
+                chat
+            }
+            Command::Vote { target, options } => {
+                self.store.vote(&target, "", &options, i64::MAX)?;
+                target.chat
+            }
+            Command::Pin { target, on } => {
+                let id = if on { target.id.as_str() } else { "" };
+                self.store.set_pinned_message(&target.chat, id)?;
+                target.chat
+            }
+            Command::CreateGroup { name, .. } => {
+                let id = format!("demo-group-{}", self.clock);
+                self.store.upsert_chat(&id, &name, true)?;
+                updates(UiUpdate::Started(id.clone()));
+                id
+            }
+            Command::LoadInvite { .. } => {
+                updates(UiUpdate::Invite("https://chat.whatsapp.com/contoh".into()));
+                return Ok(());
+            }
+            Command::LoadPrivacy | Command::SetPrivacy(..) => {
+                let shown = |item| match item {
+                    PrivacyItem::LastSeen => Audience::Contacts,
+                    PrivacyItem::Photo => Audience::Except,
+                    _ => Audience::Everyone,
+                };
+                updates(UiUpdate::Privacy {
+                    about: "Sibuk, chat dulu ya".into(),
+                    items: PrivacyItem::ALL.map(|i| (i, shown(i))).into(),
+                    blocked: vec![Mention {
+                        address: "6280000@s.whatsapp.net".into(),
+                        name: "Penjual pulsa".into(),
+                    }],
+                });
+                return Ok(());
+            }
+            Command::SaveName(name) => {
+                let id = "demo-me".into();
+                updates(UiUpdate::Me { id, name });
+                return Ok(());
+            }
+            Command::SaveAbout(_) | Command::SavePhoto(_) | Command::LoadChannels => return Ok(()),
+            Command::StartChat { who } => {
+                let id = if who.contains('@') {
+                    who
+                } else {
+                    format!("{who}@s.whatsapp.net")
+                };
+                self.store.start_chat(&id)?;
+                updates(UiUpdate::Started(id.clone()));
+                id
+            }
+            Command::PlayFile { .. } | Command::OpenFile { .. } | Command::SaveFile { .. } => {
+                updates(UiUpdate::Error("File di mode demo cuma contoh.".into()));
+                return Ok(());
+            }
+            Command::Focus(_) | Command::NewQr | Command::Retry { .. } => return Ok(()),
+            Command::MarkRead { chat } => {
+                self.store.set_unread(&chat, 0)?;
+                chat
+            }
+            Command::React { target, emoji } => {
+                self.store.react(&target, "", &emoji)?;
+                target.chat
+            }
+            Command::Edit { target, text, .. } if target.from_me() => {
+                self.store.edit_message(&target, &text, &[])?;
+                target.chat
+            }
+            Command::Revoke { target } if target.from_me() => {
+                self.store.revoke_message(&target)?;
+                target.chat
+            }
+            Command::LogOut => {
+                self.store.wipe()?;
+                updates(UiUpdate::Connection(Connection::LoggedOut));
+                return Ok(());
+            }
+            _ => {
+                updates(UiUpdate::Error(
+                    "Hanya pesan sendiri yang bisa diubah.".into(),
+                ));
+                return Ok(());
+            }
+        };
+        updates(UiUpdate::ChatsChanged(vec![chat]));
+        Ok(())
+    }
+}
+
+impl Backend for DemoBackend {
+    fn run(mut self: Box<Self>, mut commands: UnboundedReceiver<Command>, updates: Updates) {
+        updates(UiUpdate::Connection(Connection::Online));
+        updates(UiUpdate::Me {
+            id: "demo-me".into(),
+            name: "Akun contoh".into(),
+        });
+        while let Some(command) = commands.blocking_recv() {
+            if let Err(e) = self.handle(command, &updates) {
+                updates(UiUpdate::Error(format!("Database error: {e}")));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    /// Sends commands through the real thread boundary and collects every update.
+    fn drive(commands: Vec<Command>) -> Vec<UiUpdate> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let (out, updates) = mpsc::channel();
+        let backend = Box::new(DemoBackend::new(250).unwrap());
+        let thread = std::thread::spawn(move || {
+            backend.run(rx, Box::new(move |u| out.send(u).unwrap()));
+        });
+        for c in commands {
+            tx.send(c).unwrap();
+        }
+        drop(tx);
+        thread.join().unwrap();
+        // Always the same: connected, and whose account it is.
+        updates.into_iter().skip(2).collect()
+    }
+
+    #[test]
+    fn sent_text_is_echoed_and_leads_the_chat_list() {
+        let updates = drive(vec![
+            Command::SendText {
+                chat: "demo-5".into(),
+                text: "tes".into(),
+                quoted: None,
+                mentions: vec![],
+            },
+            Command::LoadChats,
+            Command::LoadMessages {
+                chat: "demo-5".into(),
+                before: None,
+            },
+        ]);
+        assert_eq!(updates[1], UiUpdate::ChatsChanged(vec!["demo-5".into()]));
+        let UiUpdate::Chats(chats) = &updates[2] else {
+            panic!("{:?}", updates[2])
+        };
+        // Below the one that is pinned.
+        assert_eq!((chats.len(), chats[1].last_body.as_str()), (10, "tes"));
+        let UiUpdate::Messages { messages, .. } = &updates[3] else {
+            panic!("{:?}", updates[3])
+        };
+        assert_eq!((messages.len(), messages[99].body.as_str()), (100, "tes"));
+    }
+
+    #[test]
+    fn cannot_edit_someone_elses_message() {
+        let target = MessageKey {
+            chat: "demo-0".into(),
+            sender: "demo-person-1".into(),
+            id: "1".into(),
+        };
+        let updates = drive(vec![Command::Edit {
+            target,
+            text: "x".into(),
+            mentions: vec![],
+        }]);
+        assert!(matches!(updates[0], UiUpdate::Error(_)));
+    }
+
+    #[test]
+    fn logout_wipes_everything() {
+        let updates = drive(vec![Command::LogOut, Command::LoadChats]);
+        assert_eq!(updates[0], UiUpdate::Connection(Connection::LoggedOut));
+        assert_eq!(updates[1], UiUpdate::Chats(vec![]));
+    }
+}

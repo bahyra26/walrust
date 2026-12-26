@@ -1,0 +1,158 @@
+//! Messages without a file that are told in words, and polls.
+use whatsapp_rust::waproto::whatsapp as wa;
+
+fn lines(parts: &[&str]) -> String {
+    let filled: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
+    filled.join("\n")
+}
+
+fn map(latitude: Option<f64>, longitude: Option<f64>) -> String {
+    match (latitude, longitude) {
+        (Some(y), Some(x)) => format!("https://www.google.com/maps?q={y:.6},{x:.6}"),
+        _ => String::new(),
+    }
+}
+
+/// Phone numbers in a vCard.
+fn numbers(vcard: &str) -> Vec<&str> {
+    let is_number = |line: &&str| {
+        let field = line.split([':', ';']).next().unwrap_or_default();
+        // Apps write "item1.TEL" too.
+        field
+            .rsplit('.')
+            .next()
+            .is_some_and(|f| f.eq_ignore_ascii_case("TEL"))
+    };
+    let value = |line: &'_ str| line.rfind(':').map(|i| i + 1);
+    vcard
+        .lines()
+        .filter(is_number)
+        .filter_map(|line| value(line).map(|i| line[i..].trim()))
+        .filter(|n| !n.is_empty())
+        .take(5)
+        .collect()
+}
+
+fn contact(c: &wa::message::ContactMessage) -> String {
+    let name = c.display_name.as_deref().unwrap_or("Tanpa nama");
+    let numbers = numbers(c.vcard.as_deref().unwrap_or_default()).join("\n");
+    lines(&[&format!("Kontak: {name}"), &numbers])
+}
+
+pub fn poll(m: &wa::Message) -> Option<&wa::message::PollCreationMessage> {
+    let polls = [
+        &m.poll_creation_message,
+        &m.poll_creation_message_v2,
+        &m.poll_creation_message_v3,
+        &m.poll_creation_message_v5,
+        &m.poll_creation_message_v6,
+    ];
+    polls.into_iter().find_map(|p| p.as_option())
+}
+
+/// The options of a poll, and whether more than one can be chosen.
+pub fn poll_options(p: &wa::message::PollCreationMessage) -> (Vec<String>, bool) {
+    let names = p.options.iter().filter_map(|o| o.option_name.clone());
+    (names.collect(), p.selectable_options_count != Some(1))
+}
+
+/// The message in words, if it is one of these.
+pub fn card(m: &wa::Message) -> Option<String> {
+    if let Some(l) = m.location_message.as_option() {
+        let link = map(l.degrees_latitude, l.degrees_longitude);
+        let name = l.name.as_deref().unwrap_or_default();
+        let title = format!("Lokasi {name}");
+        let address = l.address.as_deref().unwrap_or_default();
+        return Some(lines(&[title.trim(), address, &link]));
+    }
+    if let Some(l) = m.live_location_message.as_option() {
+        let link = map(l.degrees_latitude, l.degrees_longitude);
+        let caption = l.caption.as_deref().unwrap_or_default();
+        let title = "Lokasi terkini (tidak diperbarui di sini)";
+        return Some(lines(&[title, caption, &link]));
+    }
+    if let Some(c) = m.contact_message.as_option() {
+        return Some(contact(c));
+    }
+    if let Some(c) = m.contacts_array_message.as_option() {
+        let all: Vec<String> = c.contacts.iter().take(20).map(contact).collect();
+        return Some(all.join("\n"));
+    }
+    if let Some(e) = m.event_message.as_option() {
+        let name = e.name.as_deref().unwrap_or_default();
+        let title = match e.is_canceled {
+            Some(true) => format!("Acara dibatalkan: {name}"),
+            _ => format!("Acara: {name}"),
+        };
+        let time = e
+            .start_time
+            .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+            .map(|t| t.with_timezone(&chrono::Local).format("%d/%m/%Y %H.%M"))
+            .map_or(String::new(), |t| t.to_string());
+        let place = e.location.as_option().and_then(|l| l.name.as_deref());
+        return Some(lines(&[
+            &title,
+            &time,
+            place.unwrap_or_default(),
+            e.description.as_deref().unwrap_or_default(),
+            e.join_link.as_deref().unwrap_or_default(),
+        ]));
+    }
+    let g = m.group_invite_message.as_option()?;
+    let name = g.group_name.as_deref().unwrap_or_default();
+    let caption = g.caption.as_deref().unwrap_or_default();
+    let how = "Untuk bergabung, buka di HP.";
+    Some(lines(&[&format!("Undangan grup: {name}"), caption, how]))
+}
+
+/// The words of messages from businesses, such as codes and receipts. Their buttons work
+/// only on the phone.
+pub fn business_text(m: &wa::Message) -> Option<&str> {
+    let interactive = m.interactive_message.as_option();
+    let template = m.template_message.as_option();
+    let hydrated = template.and_then(|t| t.hydrated_template.as_option());
+    let buttons = m.buttons_message.as_option();
+    let list = m.list_message.as_option();
+    let found = interactive
+        .and_then(|i| i.body.as_option()?.text.as_deref())
+        .or_else(|| hydrated?.hydrated_content_text.as_deref())
+        .or_else(|| buttons?.content_text.as_deref())
+        .or_else(|| list?.description.as_deref());
+    found.filter(|t| !t.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use whatsapp_rust::prelude::MessageBuilderExt;
+    use whatsapp_rust::waproto::protobuf::MessageField;
+
+    #[test]
+    fn places_contacts_and_polls_are_read() {
+        let mut m = wa::Message::default();
+        let mut l = wa::message::LocationMessage::default();
+        l.degrees_latitude = Some(-6.2);
+        l.degrees_longitude = Some(106.8);
+        l.name = Some("Monas".into());
+        m.location_message = MessageField::some(l);
+        let link = "https://www.google.com/maps?q=-6.200000,106.800000";
+        assert_eq!(card(&m).unwrap(), format!("Lokasi Monas\n{link}"));
+
+        let mut m = wa::Message::default();
+        let mut c = wa::message::ContactMessage::default();
+        c.display_name = Some("Dina".into());
+        c.vcard = Some("BEGIN:VCARD\nFN:Dina\nitem1.TEL;waid=62811:+62 811\nEND:VCARD".into());
+        m.contact_message = MessageField::some(c);
+        assert_eq!(card(&m).unwrap(), "Kontak: Dina\n+62 811");
+
+        let mut m = wa::Message::default();
+        let mut p = wa::message::PollCreationMessage::default();
+        p.name = Some("Makan?".into());
+        let mut o = wa::message::poll_creation_message::Option::default();
+        o.option_name = Some("Soto".into());
+        p.options = vec![o];
+        m.poll_creation_message_v3 = MessageField::some(p);
+        assert_eq!(poll_options(poll(&m).unwrap()), (vec!["Soto".into()], true));
+        assert!(card(&wa::Message::text("hai")).is_none());
+    }
+}

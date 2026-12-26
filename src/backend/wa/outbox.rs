@@ -1,0 +1,329 @@
+//! Everything we send, one at a time so messages keep their order.
+use super::{Client, From, files, status};
+use crate::model::{Kind, Media, MessageKey, Quote};
+use std::{sync::Arc, time::Duration};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use whatsapp_rust::PinDuration;
+use whatsapp_rust::prelude::*;
+use whatsapp_rust::wacore::types::message::AddressingMode;
+use whatsapp_rust::waproto::{protobuf::MessageField, whatsapp as wa};
+
+/// A reply's target as WhatsApp addresses it.
+#[derive(Debug, PartialEq)]
+pub struct Quoted {
+    pub id: String,
+    /// It is a status, and this an answer to it.
+    pub status: bool,
+    /// `None` when we wrote it.
+    pub author: Option<Jid>,
+    pub quote: Quote,
+}
+
+pub enum Job {
+    Text {
+        id: String,
+        chat: Jid,
+        body: String,
+        mentions: Vec<String>,
+        quoted: Option<Quoted>,
+        forwarded: bool,
+        expiration: u32,
+        /// Already uploaded; `body` is then its caption.
+        media: Option<Media>,
+    },
+    Change {
+        chat: Jid,
+        /// `None` for our own message.
+        author: Option<Jid>,
+        target: MessageKey,
+        change: Change,
+    },
+    Read {
+        chat: String,
+        jid: Jid,
+        count: u32,
+        by_sender: Vec<(Jid, Vec<String>)>,
+    },
+    Typing {
+        chat: Jid,
+        active: bool,
+    },
+    /// To our own status.
+    Status {
+        id: String,
+        body: String,
+        media: Option<Media>,
+        people: status::People,
+    },
+    Online(bool),
+    /// Ask to be told when this person is typing.
+    Watch(Jid),
+}
+
+/// A change to an existing message; stored only once WhatsApp has accepted it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    React(String),
+    Edit { body: String, mentions: Vec<String> },
+    Revoke,
+    Pin(bool),
+}
+
+const TIMEOUT: Duration = Duration::from_secs(90);
+
+pub async fn run(
+    client: Arc<Client>,
+    mut jobs: UnboundedReceiver<Job>,
+    inbox: UnboundedSender<From>,
+) {
+    while let Some(job) = jobs.recv().await {
+        let failed_id = match &job {
+            Job::Text { id, .. } | Job::Status { id, .. } => Some(id.clone()),
+            _ => None,
+        };
+        let result = tokio::time::timeout(TIMEOUT, send(&client, job)).await;
+        let answer = match (result, failed_id) {
+            (Ok(Ok(answer)), _) => answer,
+            // Errors can quote message content, so only the fact is reported.
+            (_, Some(id)) => Some(From::SendFailed(id)),
+            (Ok(Err(e)), None) => e.map(|e| From::Problem(e.into())),
+            (Err(_), None) => Some(From::Problem("WhatsApp tidak menjawab. Coba lagi.".into())),
+        };
+        if let Some(answer) = answer
+            && inbox.send(answer).is_err()
+        {
+            return;
+        }
+    }
+}
+
+/// `Err(None)` is a failure not worth telling the user about.
+async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static str>> {
+    let ok = |sent: bool, problem| if sent { Ok(None) } else { Err(problem) };
+    match job {
+        Job::Text {
+            id,
+            chat,
+            body,
+            mentions,
+            quoted,
+            forwarded,
+            expiration,
+            media,
+        } => {
+            let own = match &quoted {
+                Some(q) if q.author.is_none() => own_address(client, &chat).await,
+                _ => None,
+            };
+            let mut message = match media {
+                None => text_message(body, mentions, quoted, own),
+                Some(m) => files::message(&m, body, context(mentions, quoted, own)).ok_or(None)?,
+            };
+            if forwarded {
+                message = message.prepare_for_forward();
+            }
+            let mut options =
+                SendOptions::default().with_message_id(MessageId::new(id).map_err(|_| None)?);
+            options.ephemeral_expiration = (expiration > 0).then_some(expiration);
+            // Success is reported by the server's acknowledgement, not here.
+            let sent = client
+                .send(SendRequest::new(&chat, message).with_options(options))
+                .await;
+            ok(sent.is_ok(), None)
+        }
+        Job::Change {
+            chat,
+            author,
+            target,
+            change,
+        } => {
+            let id = MessageId::new(&target.id).map_err(|_| None)?;
+            let to = MessageRef::new(&chat, id, author.as_ref(), author.is_none())
+                .map_err(|_| Some("Pesan ini tidak bisa diubah."))?;
+            let (sent, problem) = match &change {
+                Change::React(emoji) => (
+                    client.send_reaction(&to, emoji).await.is_ok(),
+                    "Reaksi gagal dikirim. Coba lagi.",
+                ),
+                Change::Edit { body, mentions } => {
+                    let new = text_message(body.clone(), mentions.clone(), None, None);
+                    (
+                        client.edit_message(EditRequest::new(to, new)).await.is_ok(),
+                        "Pesan gagal diedit. WhatsApp hanya mengizinkannya dalam 15 menit setelah terkirim.",
+                    )
+                }
+                Change::Pin(on) => {
+                    let sent = match on {
+                        true => client.pin_message(&to, PinDuration::Days30).await,
+                        false => client.unpin_message(&to).await,
+                    };
+                    let problem = "Sematan gagal diubah. Di grup, mungkin hanya admin yang boleh.";
+                    (sent.is_ok(), problem)
+                }
+                Change::Revoke => (
+                    client.revoke_message(&to).await.is_ok(),
+                    "Pesan gagal dihapus untuk semua orang.",
+                ),
+            };
+            if sent {
+                Ok(Some(From::Changed(target, change)))
+            } else {
+                Err(Some(problem))
+            }
+        }
+        Job::Read {
+            chat,
+            jid,
+            count,
+            by_sender,
+        } => {
+            let is_group = jid.server == Server::Group;
+            for (sender, ids) in &by_sender {
+                let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+                // A direct receipt goes to the address the messages came from.
+                let (to, participant) = if is_group {
+                    (&jid, Some(sender))
+                } else {
+                    (sender, None)
+                };
+                client
+                    .mark_as_read(to, participant, &ids)
+                    .await
+                    .map_err(|_| None)?;
+            }
+            Ok(Some(From::ReadsSent(chat, count)))
+        }
+        Job::Typing { chat, active } => {
+            let state = client.chatstate();
+            let sent = if active {
+                state.send_composing(&chat).await
+            } else {
+                state.send_paused(&chat).await
+            };
+            ok(sent.is_ok(), None)
+        }
+        Job::Status {
+            id,
+            body,
+            media,
+            people,
+        } => ok(status::send(client, &id, body, media, &people).await, None),
+        Job::Online(online) => {
+            let presence = client.presence();
+            let sent = if online {
+                presence.set_available().await
+            } else {
+                presence.set_unavailable().await
+            };
+            ok(sent.is_ok(), None)
+        }
+        Job::Watch(person) => ok(client.presence().subscribe(person).await.is_ok(), None),
+    }
+}
+
+/// How the other members of `chat` see us.
+pub async fn own_address(client: &Client, chat: &Jid) -> Option<Jid> {
+    let by_lid = chat.server == Server::Lid
+        || chat.server == Server::Group
+            && client
+                .groups()
+                .routing_info(chat)
+                .await
+                .is_ok_and(|g| g.addressing_mode == AddressingMode::Lid);
+    let own = if by_lid { client.lid() } else { None };
+    own.or_else(|| client.pn()).map(|j| j.to_non_ad())
+}
+
+fn text_message(
+    body: String,
+    mentions: Vec<String>,
+    quoted: Option<Quoted>,
+    own: Option<Jid>,
+) -> wa::Message {
+    match context(mentions, quoted, own) {
+        Some(context) => wa::Message::text_with_context(body, context),
+        None => wa::Message::text(body),
+    }
+}
+
+/// `None` when there is nothing to say about the message.
+fn context(
+    mentions: Vec<String>,
+    quoted: Option<Quoted>,
+    own: Option<Jid>,
+) -> Option<wa::ContextInfo> {
+    if mentions.is_empty() && quoted.is_none() {
+        return None;
+    }
+    let mut context = wa::ContextInfo::default();
+    context.mentioned_jid = mentions;
+    if let Some(q) = quoted {
+        context.stanza_id = Some(q.id);
+        context.remote_jid = q.status.then(|| crate::model::STATUS.into());
+        context.participant = q.author.or(own).map(|j| j.to_non_ad_string());
+        context.quoted_message = MessageField::some(quoted_content(q.quote));
+    }
+    Some(context)
+}
+
+/// Apps show their own copy of the quoted message; this is for those that lack it.
+fn quoted_content(quote: Quote) -> wa::Message {
+    let mut message = wa::Message::default();
+    match quote.kind {
+        Some(Kind::Image) => {
+            let mut image = wa::message::ImageMessage::default();
+            image.caption = Some(quote.body);
+            message.image_message = MessageField::some(image);
+        }
+        Some(Kind::Document) => {
+            let mut document = wa::message::DocumentMessage::default();
+            document.file_name = Some(quote.body);
+            message.document_message = MessageField::some(document);
+        }
+        _ => message.conversation = Some(quote.body),
+    }
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replies_and_mentions_carry_their_context() {
+        let own: Jid = "628111@s.whatsapp.net".parse().unwrap();
+        let quoted = |author| Quoted {
+            id: "Q".into(),
+            status: false,
+            author,
+            quote: Quote {
+                kind: Some(Kind::Text),
+                body: "asli".into(),
+                ..Quote::default()
+            },
+        };
+        let mentions = vec!["7@lid".to_string()];
+        let author: Jid = "9@lid".parse().unwrap();
+        let m = text_message(
+            "halo @7".into(),
+            mentions.clone(),
+            Some(quoted(Some(author))),
+            None,
+        );
+        let c = m.context_info().unwrap();
+        assert_eq!(m.text_content(), Some("halo @7"));
+        assert_eq!(c.mentioned_jid, mentions);
+        assert_eq!(c.stanza_id.as_deref(), Some("Q"));
+        assert_eq!(c.participant.as_deref(), Some("9@lid"));
+        assert_eq!(c.quoted_message.text_content(), Some("asli"));
+
+        let m = text_message("ya".into(), vec![], Some(quoted(None)), Some(own));
+        let participant = m.context_info().unwrap().participant.clone();
+        assert_eq!(participant.as_deref(), Some("628111@s.whatsapp.net"));
+        assert!(
+            text_message("polos".into(), vec![], None, None)
+                .context_info()
+                .is_none()
+        );
+    }
+}

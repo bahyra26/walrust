@@ -1,0 +1,74 @@
+[package]
+name = "walrust"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-only"
+description = "Lightweight unofficial WhatsApp desktop client for Windows"
+publish = false
+
+[dependencies]
+# Slint uses it already; here also for pictures and files on the clipboard.
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Same version and formats Slint already uses, plus WebP for photos people send.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+open = "5"
+qrcode = { version = "0.14", default-features = false }
+rfd = { version = "0.18", default-features = false }
+rusqlite = { version = "0.43", features = ["bundled"] }
+tokio = { version = "1", features = ["macros", "net", "io-util", "rt-multi-thread", "sync", "time"] }
+# Encodes voice messages. Rust only, so building needs no C toolchain for it.
+unsafe-libopus = "0.2"
+# Pinned: the WhatsApp protocol library changes its API between releases.
+whatsapp-rust = "=0.9.0"
+
+# Software renderer only: about 8 MB instead of 135 MB with the GPU one (see bench/).
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std", "compat-1-2", "backend-winit", "renderer-software", "accessibility",
+    "unstable-winit-030", "raw-window-handle-06", "system-tray",
+] }
+windows = { version = "0.62", features = [
+    "Data_Xml_Dom", "Foundation", "UI_Notifications",
+    "Media_Core", "Media_Playback", "Storage", "Storage_FileProperties", "Storage_Streams",
+    "Win32_Media_Audio",
+] }
+windows-registry = "0.6"
+
+[build-dependencies]
+slint-build = "=1.19.1"
+winresource = "0.1"
+
+# Full debug info for every dependency took most of a 20 GB build folder.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
+# Small everywhere, fast where frames are drawn, photos decoded and text searched.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+[profile.release.package]
+i-slint-core.opt-level = 3
+i-slint-renderer-software.opt-level = 3
+image.opt-level = 3
+zune-jpeg.opt-level = 3
+image-webp.opt-level = 3
+png.opt-level = 3
+zeno.opt-level = 3
+swash.opt-level = 3
+libsqlite3-sys.opt-level = 3
+ring.opt-level = 3
+
+[workspace]
+exclude = ["spikes"]
+
+# For trying the app out: close to release, but compiles in a fraction of the time.
+[profile.quick]
+inherits = "release"
+opt-level = 3
+lto = false
+codegen-units = 16

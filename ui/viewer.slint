@@ -1,0 +1,51 @@
+import { IconButton } from "theme.slint";
+import { Bridge } from "bridge.slint";
+
+// One photo as large as the window allows.
+export component Viewer inherits Rectangle {
+    background: #101214;
+    accessible-role: groupbox;
+    accessible-label: "Foto";
+    init => { close.focus(); }
+    TouchArea { clicked => { Bridge.close-viewer(); } }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { Bridge.close-viewer(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                height: 52px;
+                padding: 8px;
+                spacing: 4px;
+                alignment: end;
+                if Bridge.viewer-can-save: IconButton { label: "Simpan sebagai"; tint: white; icon: "M 12 4 V 15 M 7 10.5 L 12 15.5 L 17 10.5 M 5 19.5 H 19"; clicked => { Bridge.save-viewed(); } }
+                close := IconButton { label: "Tutup"; tint: white; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.close-viewer(); } }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                Image {
+                    width: min(parent.width - 32px, self.source.width * 1px);
+                    height: min(parent.height - 16px, self.source.height * 1px);
+                    source: Bridge.viewer-image;
+                    image-fit: contain;
+                    image-rendering: smooth;
+                    accessible-label: Bridge.viewer-caption == "" ? "Foto" : Bridge.viewer-caption;
+                }
+            }
+            if Bridge.viewer-caption != "": Rectangle {
+                height: min(caption.preferred-height + 28px, 120px);
+                clip: true;
+                caption := Text {
+                    x: 24px; y: 10px;
+                    width: parent.width - 48px;
+                    text: Bridge.viewer-caption;
+                    color: white;
+                    font-size: 14.5px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}

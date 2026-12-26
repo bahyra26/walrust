@@ -1,0 +1,167 @@
+use rusqlite::{Connection, Result};
+
+/// Applied in order; `user_version` records how many have run. Never edit a released entry.
+pub const MIGRATIONS: &[&str] = &[
+    "
+CREATE TABLE chats (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    is_group INTEGER NOT NULL DEFAULT 0,
+    -- Including us; 0 when unknown.
+    members INTEGER NOT NULL DEFAULT 0,
+    -- Disappearing messages, in seconds; 0 when off.
+    expiration INTEGER NOT NULL DEFAULT 0,
+    unread INTEGER NOT NULL DEFAULT 0,
+    -- Read here, but the read receipt has not been sent yet.
+    unsent_reads INTEGER NOT NULL DEFAULT 0,
+    draft TEXT NOT NULL DEFAULT ''
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE people (
+    id TEXT PRIMARY KEY,
+    -- From the address book.
+    name TEXT NOT NULL DEFAULT '',
+    -- Chosen by the person.
+    push TEXT NOT NULL DEFAULT ''
+) STRICT, WITHOUT ROWID;
+
+-- WhatsApp has two ids for a person: a phone number and a hidden one (LID).
+-- Everything here is stored under the phone number once it is known.
+CREATE TABLE aliases (
+    lid TEXT PRIMARY KEY,
+    pn TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE messages (
+    row INTEGER PRIMARY KEY,
+    chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    sender TEXT NOT NULL,
+    id TEXT NOT NULL,
+    timestamp INTEGER NOT NULL,
+    kind INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    quoted_id TEXT,
+    status INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    mentions TEXT NOT NULL,
+    expires_at INTEGER,
+    edited INTEGER NOT NULL DEFAULT 0,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (chat, sender, id)
+) STRICT;
+CREATE INDEX messages_by_time ON messages (chat, timestamp, row);
+CREATE INDEX messages_by_id ON messages (chat, id);
+CREATE INDEX messages_by_sender ON messages (sender, id);
+CREATE INDEX messages_pending ON messages (timestamp, row) WHERE status = 0;
+CREATE INDEX messages_expiring ON messages (expires_at) WHERE expires_at IS NOT NULL;
+
+CREATE TABLE reactions (
+    message INTEGER NOT NULL REFERENCES messages(row) ON DELETE CASCADE,
+    sender TEXT NOT NULL,
+    emoji TEXT NOT NULL,
+    PRIMARY KEY (message, sender)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX reactions_by_sender ON reactions (sender);
+
+-- Who received or read our group messages.
+CREATE TABLE receipts (
+    message INTEGER NOT NULL REFERENCES messages(row) ON DELETE CASCADE,
+    person TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    PRIMARY KEY (message, person)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX receipts_by_person ON receipts (person);
+
+CREATE VIRTUAL TABLE messages_fts USING fts5(
+    body, content='messages', content_rowid='row', tokenize='unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER messages_ai AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts(rowid, body) VALUES (new.row, new.body);
+END;
+CREATE TRIGGER messages_ad AFTER DELETE ON messages BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, body) VALUES ('delete', old.row, old.body);
+END;
+CREATE TRIGGER messages_au AFTER UPDATE OF body ON messages BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, body) VALUES ('delete', old.row, old.body);
+    INSERT INTO messages_fts(rowid, body) VALUES (new.row, new.body);
+END;
+",
+    "ALTER TABLE messages ADD COLUMN forwarded INTEGER NOT NULL DEFAULT 0;",
+    "
+-- Unix seconds; the largest number means until further notice.
+ALTER TABLE chats ADD COLUMN muted_until INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE media (
+    message INTEGER PRIMARY KEY REFERENCES messages(row) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    file TEXT NOT NULL,
+    source BLOB NOT NULL,
+    thumbnail BLOB NOT NULL
+) STRICT;
+
+-- Files whose message is gone, still to be deleted from disk.
+CREATE TABLE trash (file TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+CREATE TRIGGER media_ad AFTER DELETE ON media WHEN old.file <> '' BEGIN
+    INSERT OR IGNORE INTO trash (file) VALUES (old.file);
+END;
+
+-- Work to do once. History from before this version lacks mutes.
+CREATE TABLE todo (name TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+INSERT INTO todo SELECT 'resync' WHERE EXISTS (SELECT 1 FROM chats);
+",
+    "
+-- Small profile photos of people and groups.
+CREATE TABLE avatars (
+    id TEXT PRIMARY KEY,
+    -- WhatsApp's id of the photo; empty when there is none.
+    picture TEXT NOT NULL,
+    jpeg BLOB NOT NULL,
+    -- When we last asked, in Unix seconds.
+    checked INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE settings (name TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+",
+    "
+-- When it was pinned, in Unix seconds; 0 when it is not.
+ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN marked INTEGER NOT NULL DEFAULT 0;
+-- Opened here, so it is listed even without messages.
+ALTER TABLE chats ADD COLUMN started INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX messages_starred ON messages (timestamp) WHERE starred;
+ALTER TABLE media ADD COLUMN seconds INTEGER NOT NULL DEFAULT 0;
+-- Now for pinned and archived chats.
+INSERT OR IGNORE INTO todo SELECT 'resync' WHERE EXISTS (SELECT 1 FROM chats);
+",
+    "
+-- Options are separated by U+001F. The secret decrypts votes.
+CREATE TABLE polls (message INTEGER PRIMARY KEY REFERENCES messages (row) ON DELETE CASCADE,
+    options TEXT NOT NULL, many INTEGER NOT NULL, secret BLOB NOT NULL) STRICT;
+CREATE TABLE votes (message INTEGER NOT NULL REFERENCES messages (row) ON DELETE CASCADE,
+    voter TEXT NOT NULL, options TEXT NOT NULL, time INTEGER NOT NULL,
+    PRIMARY KEY (message, voter)) STRICT, WITHOUT ROWID;
+-- Of links, as their sender saw them.
+CREATE TABLE previews (message INTEGER PRIMARY KEY REFERENCES messages (row) ON DELETE CASCADE,
+    title TEXT NOT NULL, text TEXT NOT NULL) STRICT;
+-- Id of the message pinned at the top.
+ALTER TABLE chats ADD COLUMN pinned_message TEXT NOT NULL DEFAULT '';
+",
+];
+
+pub fn migrate(db: &mut Connection) -> Result<()> {
+    let done: u32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    for (version, sql) in (1u32..).zip(MIGRATIONS).skip(done as usize) {
+        let tx = db.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", version)?;
+        tx.commit()?;
+    }
+    Ok(())
+}

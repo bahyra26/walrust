@@ -1,0 +1,497 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icon, IconButton, TextButton, Avatar } from "theme.slint";
+import { Bridge, MessageRow, PictureView } from "bridge.slint";
+import { Composer } from "composer.slint";
+
+component StatusMark inherits Rectangle {
+    in property <int> status;
+    width: 17px;
+    height: 12px;
+    Path {
+        viewbox-width: 17;
+        viewbox-height: 12;
+        width: 100%;
+        height: 100%;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+        stroke: root.status == 3 ? Theme.read : root.status < 0 ? Theme.danger : Theme.muted;
+        commands: root.status < 0 ? "M 8 1.5 V 7 M 8 10 V 10.4"
+            : root.status == 0 ? "M 8 1.5 A 4.5 4.5 0 1 0 8 10.5 A 4.5 4.5 0 1 0 8 1.5 M 8 4 V 6.2 H 9.6"
+            : root.status == 1 ? "M 4 6.5 L 7 9.5 L 13 2.5"
+            : "M 1 6.5 L 4 9.5 L 10 2.5 M 7.6 9 L 8.2 9.5 L 14.5 2.5";
+    }
+}
+
+component Photo inherits Rectangle {
+    in property <MessageRow> m;
+    callback open();
+    property <PictureView> view: Bridge.picture(m.media-id, Bridge.picture-version);
+    border-radius: 8px;
+    clip: true;
+    background: Theme.ink.with-alpha(0.08);
+    accessible-role: button;
+    accessible-label: view.state == 2 ? "Foto gagal dimuat, coba lagi" : "Buka foto";
+    accessible-action-default => { touch.clicked(); }
+    Image { width: 100%; height: 100%; source: root.view.image; image-fit: cover; image-rendering: smooth; accessible-role: none; }
+    if view.state == 2: Rectangle {
+        width: min(parent.width - 12px, failed.preferred-width + 24px);
+        height: 32px;
+        border-radius: 8px;
+        background: Theme.panel;
+        failed := Text { width: min(self.preferred-width, parent.width - 12px); text: "Foto belum bisa dimuat. Coba lagi"; color: Theme.ink; font-size: 12.5px; overflow: elide; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if root.view.state == 2 { Bridge.retry-picture(m.media-id); } else { root.open(); }
+        }
+    }
+}
+
+// A picture of the video. Windows' own player opens it.
+component Video inherits Photo {
+    accessible-label: "Putar video, " + root.m.file-info;
+    Rectangle {
+        width: 52px;
+        height: 52px;
+        border-radius: 16px;
+        background: #000000.with-alpha(0.6);
+        Icon { x: 15px; y: 14px; width: 24px; height: 24px; stroke: white; commands: "M 7 4.5 L 19 12 L 7 19.5 Z"; }
+    }
+    Rectangle {
+        x: 8px;
+        y: parent.height - 30px;
+        width: length.preferred-width + 14px;
+        height: 22px;
+        border-radius: 7px;
+        background: #000000.with-alpha(0.6);
+        length := Text { text: root.m.file-info; color: white; font-size: 12px; }
+    }
+}
+
+component Sound inherits Rectangle {
+    in property <MessageRow> m;
+    in property <int> row-index;
+    property <bool> mine-plays: Bridge.playing-id == m.media-id;
+    accessible-role: groupbox;
+    accessible-label: "Pesan suara, " + m.file-info;
+    IconButton {
+        x: 0px;
+        y: 4px;
+        width: 40px;
+        height: 40px;
+        tint: Theme.ink;
+        label: root.mine-plays && !Bridge.paused ? "Jeda" : "Putar";
+        icon: root.mine-plays && !Bridge.paused ? "M 8.5 5 V 19 M 15.5 5 V 19" : "M 7 4.5 L 19 12 L 7 19.5 Z";
+        clicked => { Bridge.play(root.row-index); }
+    }
+    track := Rectangle {
+        x: 48px;
+        y: 8px;
+        width: parent.width - 48px - (root.mine-plays ? 48px : 6px);
+        height: 20px;
+        Rectangle { height: 4px; border-radius: 2px; background: Theme.ink.with-alpha(0.2); }
+        Rectangle {
+            x: 0px;
+            width: parent.width * (root.mine-plays ? Bridge.played : 0);
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.link;
+        }
+        Rectangle {
+            x: (parent.width - self.width) * (root.mine-plays ? Bridge.played : 0);
+            width: 11px;
+            height: 11px;
+            border-radius: 5.5px;
+            background: Theme.link;
+        }
+        seek := TouchArea {
+            enabled: root.mine-plays;
+            mouse-cursor: pointer;
+            clicked => { Bridge.seek(clamp(self.mouse-x / self.width, 0, 1)); }
+        }
+    }
+    Text {
+        x: 48px;
+        y: 30px;
+        text: root.mine-plays ? Bridge.played-time : m.file-info;
+        color: Theme.muted;
+        font-size: 12px;
+    }
+    if root.mine-plays: Rectangle {
+        x: parent.width - 42px;
+        y: 6px;
+        width: 42px;
+        height: 24px;
+        border-radius: 8px;
+        background: Theme.ink.with-alpha(faster.has-hover ? 0.2 : 0.12);
+        accessible-role: button;
+        accessible-label: "Kecepatan " + Bridge.speed;
+        accessible-action-default => { Bridge.next-speed(); }
+        Text { text: Bridge.speed; color: Theme.ink; font-size: 12.5px; font-weight: 600; }
+        faster := TouchArea { mouse-cursor: pointer; clicked => { Bridge.next-speed(); } }
+    }
+}
+
+component Sticker inherits Rectangle {
+    in property <MessageRow> m;
+    property <PictureView> view: Bridge.picture(m.media-id, Bridge.picture-version);
+    accessible-role: image;
+    accessible-label: "Stiker";
+    Image { width: 100%; height: 100%; source: root.view.image; image-fit: contain; image-rendering: smooth; accessible-role: none; }
+    if view.state == 2: Text { text: "Stiker belum\nbisa dimuat"; color: Theme.muted; font-size: 12.5px; horizontal-alignment: center; }
+}
+
+component Document inherits Rectangle {
+    in property <MessageRow> m;
+    callback open();
+    border-radius: 8px;
+    background: Theme.ink.with-alpha(touch.has-hover ? 0.11 : 0.07);
+    accessible-role: button;
+    accessible-label: "Buka " + m.file-name;
+    accessible-action-default => { root.open(); }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+    Icon { x: 12px; width: 26px; height: 26px; stroke: Theme.ink; commands: "M 6 3 H 14 L 18.5 7.5 V 21 H 6 Z M 13.5 3.5 V 8 H 18 M 9 12.5 H 15.5 M 9 16 H 15.5"; }
+    Text { x: 48px; y: 10px; width: parent.width - 60px; text: m.file-name; color: Theme.ink; font-size: 14px; font-weight: 600; overflow: elide; }
+    Text { x: 48px; y: 31px; width: parent.width - 60px; text: m.file-info; color: Theme.muted; font-size: 12.5px; overflow: elide; }
+}
+
+component Bubble inherits Rectangle {
+    in property <MessageRow> m;
+    in property <int> row-index;
+    in property <length> available;
+    in property <length> max-text: min(560px, root.available * 0.74) - 24px;
+    property <bool> pictured: m.media == 1 || m.media == 3 || m.media == 5;
+    property <length> media-w: pictured ? min(m.media-width * 1px, max-text) : m.media == 4 ? min(270px, max-text) : m.media == 2 ? min(280px, max-text) : 0px;
+    property <length> media-h: m.media == 4 ? 48px : pictured ? media-w * (m.media-height / m.media-width) : m.media == 2 ? 58px : 0px;
+    property <length> media-space: m.media == 0 ? 0px : media-h + 6px;
+    property <length> text-h: m.has-text ? body.height : 0px;
+    property <bool> inline: m.single-line && m.has-text && !m.big && body.preferred-width + meta.width + 12px <= max-text;
+    property <length> text-width: min(body.preferred-width, max-text);
+    property <length> content-width: max(
+        root.inline ? root.text-width + meta.width + 12px : max(root.text-width, meta.width),
+        m.has-quote ? min(max-text, max(quote-author.preferred-width, quote-body.preferred-width) + 22px) : 0px,
+        author.visible ? min(max-text, author.preferred-width) : 0px,
+        media-w,
+        m.poll ? 200px : 0px,
+        m.forwarded ? 90px : 0px);
+    property <length> top: 7px;
+    property <length> name-h: author.visible ? 20px : 0px;
+    property <length> author-h: name-h + (m.forwarded ? 19px : 0px);
+    property <length> quote-h: m.has-quote ? 50px : 0px;
+    property <length> poll-h: m.poll ? 44px : 0px;
+    property <float> zoom: Bridge.settings.text-size > 0 ? Bridge.settings.text-size / 100 : 1;
+
+    width: content-width + 24px;
+    height: top + author-h + quote-h + media-space + text-h + poll-h + (inline ? 0px : meta.height + 1px) + 7px;
+    background: m.media == 5 && !m.has-quote ? transparent : m.mine ? Theme.mine : Theme.theirs;
+    border-radius: 12px;
+    border-top-left-radius: m.starts-run && !m.mine ? 3px : 12px;
+    border-top-right-radius: m.starts-run && m.mine ? 3px : 12px;
+    border-width: m.focused ? 2px : 0px;
+    border-color: Theme.accent;
+
+    author := Text {
+        x: 12px;
+        y: root.top;
+        width: root.content-width;
+        visible: m.author != "";
+        text: m.author;
+        color: Theme.name-color(m.author-tint);
+        font-size: 13px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    if m.forwarded: HorizontalLayout {
+        x: 12px;
+        y: root.top + root.name-h;
+        height: 17px;
+        spacing: 5px;
+        Icon { width: 14px; height: 14px; y: 2px; commands: "M 13 6 L 19 12 L 13 18 M 19 12 H 5"; }
+        Text { text: "Diteruskan"; color: Theme.muted; font-size: 12.5px; font-italic: true; vertical-alignment: center; }
+    }
+    Rectangle {
+        visible: m.has-quote;
+        x: 12px;
+        y: root.top + root.author-h + 1px;
+        width: root.content-width;
+        height: 44px;
+        border-radius: 7px;
+        clip: true;
+        background: Theme.ink.with-alpha(0.07);
+        Rectangle { x: 0; width: 3px; background: Theme.accent; }
+        quote-author := Text { x: 11px; y: 5px; width: parent.width - 22px; text: m.quote-author; color: Theme.ink; font-size: 12px; font-weight: 600; overflow: elide; }
+        quote-body := Text { x: 11px; y: 22px; width: parent.width - 22px; text: m.quote-body; color: Theme.muted; font-size: 13px; overflow: elide; }
+    }
+    if m.media == 1: Photo {
+        x: 12px;
+        y: root.top + root.author-h + root.quote-h + 1px;
+        width: root.media-w;
+        height: root.media-h;
+        m: root.m;
+        open => { Bridge.open-media(root.row-index); }
+    }
+    if m.media == 3: Video {
+        x: 12px;
+        y: root.top + root.author-h + root.quote-h + 1px;
+        width: root.media-w;
+        height: root.media-h;
+        m: root.m;
+        open => { Bridge.open-media(root.row-index); }
+    }
+    if m.media == 4: Sound {
+        x: 12px;
+        y: root.top + root.author-h + root.quote-h + 1px;
+        width: root.content-width;
+        height: root.media-h;
+        m: root.m;
+        row-index: root.row-index;
+    }
+    if m.media == 5: Sticker {
+        x: 12px;
+        y: root.top + root.author-h + root.quote-h + 1px;
+        width: root.media-w;
+        height: root.media-h;
+        m: root.m;
+    }
+    if m.media == 2: Document {
+        x: 12px;
+        y: root.top + root.author-h + root.quote-h + 1px;
+        width: root.content-width;
+        height: root.media-h;
+        m: root.m;
+        open => { Bridge.open-media(root.row-index); }
+    }
+    body := StyledText {
+        visible: m.has-text;
+        x: 12px;
+        y: root.top + root.author-h + root.quote-h + root.media-space;
+        width: root.text-width;
+        text: m.body;
+        default-color: m.placeholder ? Theme.muted : Theme.ink;
+        default-font-size: (m.big ? 34px : 14.5px) * root.zoom;
+        link-color: Theme.link;
+        selectable: !m.placeholder;
+        link-clicked(url) => { Bridge.open-link(url); }
+    }
+    if m.poll: TextButton {
+        x: 12px;
+        y: body.y + body.height + 4px;
+        width: root.content-width;
+        height: 34px;
+        label: "Pilih…";
+        fill: Theme.ink.with-alpha(0.08);
+        clicked => { Bridge.open-vote(root.row-index); }
+    }
+    meta := HorizontalLayout {
+        x: root.width - self.width - 11px;
+        y: root.height - self.height - 5px;
+        width: self.preferred-width;
+        height: 16px;
+        spacing: 4px;
+        if m.starred: VerticalLayout { alignment: center; Icon { width: 12px; height: 12px; stroke-width: 1.4px; commands: "M 12 3.5 L 14.6 9 L 20.5 9.7 L 16.1 13.8 L 17.3 19.7 L 12 16.7 L 6.7 19.7 L 7.9 13.8 L 3.5 9.7 L 9.4 9 Z"; } }
+        Text {
+            text: (m.edited ? "diedit " : "") + m.time;
+            color: Theme.muted;
+            font-size: 11.5px;
+            vertical-alignment: center;
+        }
+        if m.mine: VerticalLayout { alignment: center; StatusMark { status: m.status; } }
+    }
+}
+
+component MessageItem inherits Rectangle {
+    in property <MessageRow> m;
+    in property <int> row-index;
+    in property <bool> last;
+    callback ask-revoke(row: int);
+    callback copy-text(text: string);
+    property <bool> actionable: m.actionable;
+    height: m.day != "" ? 46px : bubble.height + (m.starts-run ? 10px : 3px) + (m.reactions != "" ? 20px : 0px) + (root.last ? 12px : 0px);
+    accessible-role: list-item;
+    accessible-label: m.day != "" ? m.day : m.spoken;
+
+    if m.day != "": Rectangle {
+        width: day.preferred-width + 24px;
+        height: 26px;
+        border-radius: 8px;
+        background: Theme.panel;
+        day := Text { text: m.day; color: Theme.muted; font-size: 12.5px; font-weight: 600; }
+    }
+    ContextMenuArea {
+        visible: m.day == "";
+        enabled: root.actionable;
+        Menu {
+            if !Bridge.is-status && !Bridge.read-only: Menu {
+                title: "Reaksi";
+                for e in ["👍", "❤️", "😂", "😮", "😢", "🙏"]: MenuItem { title: e; activated => { Bridge.react(root.row-index, e); } }
+                MenuItem { title: "Hapus reaksi"; activated => { Bridge.react(root.row-index, ""); } }
+            }
+            if !Bridge.read-only && !(Bridge.is-status && m.mine): MenuItem { title: "Balas"; activated => { Bridge.reply(root.row-index); } }
+            if m.can-forward: MenuItem { title: "Teruskan…"; activated => { Bridge.forward(root.row-index); } }
+            if m.mine && m.status < 0: MenuItem { title: "Kirim ulang"; activated => { Bridge.retry(root.row-index); } }
+            if !Bridge.is-status && !Bridge.read-only: MenuItem { title: "Sematkan pesan"; activated => { Bridge.pin(root.row-index); } }
+            if !Bridge.is-status && !Bridge.read-only: MenuItem { title: m.starred ? "Hapus bintang" : "Beri bintang"; activated => { Bridge.star(root.row-index); } }
+            if m.media == 2 || m.media == 3: MenuItem { title: "Buka"; activated => { Bridge.open-media(root.row-index); } }
+            if m.media != 0: MenuItem { title: "Simpan sebagai…"; activated => { Bridge.save-media(root.row-index); } }
+            if m.has-text && !m.placeholder: MenuItem { title: "Salin teks"; activated => { root.copy-text(Bridge.copy(root.row-index)); } }
+            if m.can-edit: MenuItem { title: "Edit"; activated => { Bridge.edit(root.row-index); } }
+            if !Bridge.read-only: MenuItem { title: "Hapus…"; activated => { root.ask-revoke(root.row-index); } }
+        }
+        bubble := Bubble {
+            m: root.m;
+            row-index: root.row-index;
+            available: root.width;
+            x: m.mine ? root.width - self.width - 28px : 28px;
+            y: m.starts-run ? 10px : 3px;
+        }
+        if m.reactions != "": Rectangle {
+            x: m.mine ? bubble.x + bubble.width - self.width - 8px : bubble.x + 8px;
+            y: bubble.y + bubble.height - 5px;
+            width: reactions.preferred-width + 14px;
+            height: 24px;
+            border-radius: 8px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.line;
+            reactions := Text { text: m.reactions; color: Theme.ink; font-size: 12.5px; }
+        }
+    }
+}
+
+export component Conversation inherits Rectangle {
+    in property <bool> show-back;
+    callback ask-revoke(row: int);
+    callback copy-text(text: string);
+    background: Theme.wall(Bridge.settings.wallpaper);
+
+    out property <bool> at-bottom: list.content-y + list.content-height - list.visible-height < 80px;
+    // Set only once a loaded chat is in position, so opening it does not page in history.
+    property <bool> settled;
+
+    property <int> pending-row;
+    property <bool> to-end;
+    // Whether the newest message was in view before the list last changed size.
+    property <bool> following: true;
+    public function scroll-to-end() {
+        root.settled = false;
+        root.to-end = true;
+        list.ensure-row-visible(Bridge.rows.length - 1, ScrollBehavior.instant);
+        settle.start();
+    }
+    // A row lands at the top edge only when reached from below, so go to the end first
+    // and wait for that to be laid out.
+    public function scroll-to-top(row: int) {
+        root.scroll-to-end();
+        root.to-end = false;
+        root.pending-row = row;
+        to-row.start();
+    }
+    to-row := Timer {
+        interval: 20ms;
+        running: false;
+        triggered => { self.running = false; list.ensure-row-visible(root.pending-row, ScrollBehavior.instant); }
+    }
+    public function set-composer(text: string) { composer.set-text(text, 100000); }
+    public function set-composer-at(text: string, cursor: int) { composer.set-text(text, cursor); }
+    public function focus-composer() { composer.focus-input(); }
+
+    settle := Timer { interval: 120ms; running: false; triggered => {
+            self.running = false;
+            // Real row heights are known only now; the first jump used estimates.
+            if root.to-end { list.ensure-row-visible(Bridge.rows.length - 1, ScrollBehavior.instant); }
+            root.to-end = false;
+            root.settled = true;
+        } }
+
+    VerticalLayout {
+        Rectangle {
+            height: 60px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: root.show-back ? 8px : 20px;
+                spacing: 12px;
+                if root.show-back: VerticalLayout {
+                    alignment: center;
+                    IconButton { label: "Kembali ke daftar chat"; icon: "M 14.5 5.5 L 8 12 L 14.5 18.5"; clicked => { Bridge.close-chat(); } }
+                }
+                Avatar {
+                    width: 40px; height: 40px; border-radius: 13px;
+                    chat: Bridge.current-id; initials: Bridge.current-initials; tint: Bridge.current-tint;
+                    accessible-role: button;
+                    accessible-label: "Lihat foto profil";
+                    accessible-action-default => { Bridge.view-avatar(); }
+                    TouchArea { mouse-cursor: pointer; clicked => { Bridge.view-avatar(); } }
+                }
+                TouchArea {
+                    horizontal-stretch: 1;
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: "Info " + Bridge.current-name;
+                    accessible-action-default => { Bridge.open-info(); }
+                    clicked => { Bridge.open-info(); }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: Bridge.current-name; color: Theme.ink; font-size: 16px; font-weight: 600; overflow: elide; }
+                        Text { text: Bridge.current-kind; color: Bridge.typing ? Theme.link : Theme.muted; overflow: elide; font-size: 12.5px; }
+                    }
+                }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+        }
+        if Bridge.pinned-text != "": Rectangle {
+            height: 40px;
+            background: pinned.has-hover ? Theme.hover : Theme.panel;
+            accessible-role: button;
+            accessible-label: "Pesan yang disematkan: " + Bridge.pinned-text;
+            accessible-action-default => { Bridge.open-pinned(); }
+            pinned := TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-pinned(); } }
+            HorizontalLayout {
+                padding-left: 22px;
+                padding-right: 10px;
+                spacing: 10px;
+                VerticalLayout { alignment: center; Icon { width: 16px; height: 16px; commands: "M 9 4 H 15 L 14.5 10 L 17.5 13.5 H 6.5 L 9.5 10 Z M 12 13.5 V 20"; } }
+                Text { horizontal-stretch: 1; text: Bridge.pinned-text; color: Theme.ink; font-size: 13.5px; overflow: elide; vertical-alignment: center; }
+                VerticalLayout { alignment: center; IconButton { width: 30px; height: 30px; label: "Lepas sematan"; icon: "M 7 7 L 17 17 M 17 7 L 7 17"; clicked => { Bridge.unpin(); } } }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+        }
+        list := ListView {
+            vertical-stretch: 1;
+            accessible-label: "Pesan dengan " + Bridge.current-name;
+            changed content-y => {
+                root.following = root.at-bottom;
+                if root.settled && self.content-y > -2000px { Bridge.near-top(); }
+            }
+            // The composer grows with its text, a quote, or the people to mention.
+            changed visible-height => {
+                if root.following && Bridge.rows.length > 0 { root.scroll-to-end(); }
+            }
+            for m[i] in Bridge.rows: MessageItem {
+                width: list.visible-width;
+                m: m;
+                row-index: i;
+                last: i == Bridge.rows.length - 1;
+                ask-revoke(r) => { root.ask-revoke(r); }
+                copy-text(t) => { root.copy-text(t); }
+            }
+        }
+        composer := Composer { visible: !Bridge.read-only; max-height: Bridge.read-only ? 0px : 1000px; }
+    }
+    if !root.at-bottom && Bridge.rows.length > 0: Rectangle {
+        x: parent.width - 60px;
+        y: parent.height - composer.height - 52px;
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        IconButton {
+            label: "Ke pesan terbaru";
+            icon: "M 6 9 L 12 15 L 18 9";
+            clicked => { root.scroll-to-end(); }
+        }
+    }
+}

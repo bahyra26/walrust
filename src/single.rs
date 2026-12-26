@@ -1,0 +1,70 @@
+//! Starting Walrust again brings the running one to the front.
+use std::io::Write;
+use tokio::net::windows::named_pipe::ServerOptions;
+
+/// Pipes are shared by everyone signed in to this PC, so the name includes the user.
+fn pipe() -> String {
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    format!(r"\\.\pipe\Walrust-{}", crate::media::safe_name(&user))
+}
+
+/// Returns whether Walrust was already running, and has been asked to show itself.
+pub fn show_running() -> bool {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(pipe())
+        .is_ok_and(|mut p| p.write_all(b"show").is_ok())
+}
+
+/// Calls `show` whenever Walrust is started again.
+pub fn listen(show: impl Fn() + Send + 'static) {
+    let serve = async move {
+        // Fails if another program took the name; starting twice then only shows an error.
+        let mut first = true;
+        while let Ok(server) = ServerOptions::new()
+            .access_outbound(false)
+            .first_pipe_instance(first)
+            .create(pipe())
+        {
+            if server.connect().await.is_ok() {
+                show();
+            }
+            drop(server);
+            first = false;
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("single".into())
+        .stack_size(256 << 10)
+        .spawn(move || {
+            if let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_io()
+                .build()
+            {
+                runtime.block_on(serve);
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn a_second_start_reaches_the_first_every_time() {
+        if show_running() {
+            return; // The real app is open.
+        }
+        let (tx, rx) = mpsc::channel();
+        listen(move || tx.send(()).unwrap());
+        for _ in 0..3 {
+            let reached = (0..100).any(|_| {
+                std::thread::sleep(Duration::from_millis(20));
+                show_running()
+            });
+            assert!(reached);
+            rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        }
+    }
+}

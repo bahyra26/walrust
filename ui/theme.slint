@@ -1,0 +1,163 @@
+import { Palette } from "std-widgets.slint";
+import { Bridge } from "bridge.slint";
+
+export global Theme {
+    // Follows Palette, which follows Windows until the user picks a theme.
+    out property <bool> dark: Palette.background.to-hsv().value < 0.5;
+    out property <color> ink: dark ? #eceef1 : #191c21;
+    out property <color> muted: dark ? #a0a7b1 : #5c6470;
+    out property <color> canvas: dark ? #14171b : #e9ecef;
+    // Behind the messages, as chosen in the settings.
+    public pure function wall(i: int) -> color {
+        return i == 1 ? (dark ? #1d1a13 : #f3ead6) : i == 2 ? (dark ? #131c1a : #dfece6)
+            : i == 3 ? (dark ? #16192a : #e2e6f4) : canvas;
+    }
+    out property <color> panel: dark ? #1c2025 : #ffffff;
+    out property <color> field: dark ? #282d34 : #f0f2f4;
+    out property <color> hover: dark ? #252a31 : #f3f5f7;
+    out property <color> selected: dark ? #30363e : #e6eaee;
+    out property <color> line: dark ? #2d333b : #dde1e6;
+    out property <color> accent: #f5b81c;
+    out property <color> on-accent: #231a00;
+    out property <color> mine: dark ? #4b3b0d : #ffe7a3;
+    out property <color> theirs: dark ? #262b32 : #ffffff;
+    out property <color> link: dark ? #8fc1ff : #0b57b0;
+    out property <color> read: dark ? #7db8ff : #1565c8;
+    out property <color> danger: dark ? #ff9d92 : #b3261e;
+
+    public pure function tint(i: int) -> color {
+        return i == 0 ? #c2410c : i == 1 ? #0f766e : i == 2 ? #6d3fc0
+            : i == 3 ? #b0265f : i == 4 ? #1d5fa8 : #57710f;
+    }
+    // Same hues as text on a bubble.
+    public pure function name-color(i: int) -> color {
+        return dark ? tint(i).mix(white, 45%) : tint(i);
+    }
+}
+
+export component Icon inherits Path {
+    viewbox-width: 24;
+    viewbox-height: 24;
+    width: 20px;
+    height: 20px;
+    stroke: Theme.muted;
+    stroke-width: 1.7px;
+    stroke-line-cap: round;
+    accessible-role: none;
+}
+
+export component Logo inherits Image {
+    source: @image-url("../assets/logo.png");
+    image-rendering: smooth;
+    accessible-role: none;
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <color> tint: Theme.muted;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: touch.has-hover && root.enabled ? Theme.selected : transparent;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.ink;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    forward-focus: focus;
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        commands: root.icon;
+        stroke: root.tint;
+        opacity: root.enabled ? 1 : 0.4;
+    }
+}
+
+// One line to write in.
+export component Field inherits Rectangle {
+    in property <string> hint;
+    in-out property <string> text <=> input.text;
+    in property <bool> multi-line;
+    callback edited(text: string);
+    callback accepted();
+    public function take-focus() { input.focus(); }
+    height: root.multi-line ? 120px : 40px;
+    border-radius: 10px;
+    background: Theme.field;
+    border-width: input.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    clip: true;
+    Text { x: 12px; y: 11px; text: root.hint; color: Theme.muted; font-size: 14px; visible: input.text == ""; accessible-role: none; }
+    input := TextInput {
+        x: 12px;
+        y: 11px;
+        width: parent.width - 24px;
+        height: parent.height - 16px;
+        single-line: !root.multi-line;
+        wrap: root.multi-line ? word-wrap : no-wrap;
+        color: Theme.ink;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        font-size: 14px;
+        accessible-label: root.hint;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+    }
+}
+
+export component TextButton inherits Rectangle {
+    in property <string> label;
+    in property <color> fill: Theme.field;
+    in property <color> ink: Theme.ink;
+    callback clicked;
+    height: 38px;
+    width: text.preferred-width + 32px;
+    border-radius: 10px;
+    background: touch.has-hover ? root.fill.mix(root.ink, 90%) : root.fill;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.ink;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    text := Text { text: root.label; color: root.ink; font-size: 14px; font-weight: 600; }
+}
+
+export component Avatar inherits Rectangle {
+    in property <string> chat;
+    in property <string> initials;
+    in property <int> tint;
+    property <image> photo: Bridge.avatar(root.chat, Bridge.avatar-version);
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: Theme.tint(root.tint);
+    Text { text: root.initials; color: white; font-size: 15px; font-weight: 600; accessible-role: none; }
+    clip: true;
+    if root.photo.width > 0: Image { width: 100%; height: 100%; source: root.photo; image-fit: cover; image-rendering: smooth; accessible-role: none; }
+}

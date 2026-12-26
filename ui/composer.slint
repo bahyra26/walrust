@@ -1,0 +1,244 @@
+import { Theme, Icon, IconButton, TextButton } from "theme.slint";
+import { Bridge, ComposerMode } from "bridge.slint";
+
+export component Composer inherits Rectangle {
+    background: Theme.panel;
+    height: layout.preferred-height;
+
+    public function set-text(text: string, cursor: int) {
+        input.text = text;
+        input.set-selection-offsets(cursor, cursor);
+    }
+    public function focus-input() { input.focus(); }
+    property <bool> ready: !input.text.is-empty || Bridge.attachments.length > 0;
+    // A status cannot be spoken.
+    property <bool> speaks: !root.ready && Bridge.mode != ComposerMode.edit && !(Bridge.is-status && Bridge.mode == ComposerMode.new);
+    property <int> mention: 0;
+    changed offered => { self.mention = 0; }
+    property <int> offered: Bridge.mentions.length;
+    function pick(index: int) {
+        Bridge.pick-mention(index, input.text, input.cursor-position-byte-offset);
+    }
+    function submit() {
+        if root.ready {
+            Bridge.send(input.text);
+        }
+    }
+
+    emoji := PopupWindow {
+        x: 12px;
+        y: -196px;
+        width: 336px;
+        height: 188px;
+        Rectangle {
+            background: Theme.panel;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.line;
+            for e[i] in ["😀", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔", "😅", "😭",
+                "😢", "😡", "😱", "😴", "🥲", "🙄", "👍", "👎", "👌", "🙏",
+                "👏", "💪", "👋", "🤝", "❤️", "💔", "🔥", "✨", "🎉", "🎂",
+                "✅", "❌", "⚠️", "💯", "☕", "🍜", "🏠", "🚗", "📷", "💻"]: Rectangle {
+                x: 8px + mod(i, 8) * 40px;
+                y: 6px + floor(i / 8) * 35px;
+                width: 38px;
+                height: 34px;
+                border-radius: 8px;
+                background: pick.has-hover ? Theme.selected : transparent;
+                accessible-role: button;
+                accessible-label: e;
+                accessible-action-default => { pick.clicked(); }
+                pick := TouchArea {
+                    clicked => {
+                        Bridge.insert(input.text, input.cursor-position-byte-offset, e);
+                        input.focus();
+                    }
+                }
+                Text { text: e; font-size: 20px; }
+            }
+        }
+    }
+
+    layout := VerticalLayout {
+        Rectangle { height: 1px; background: Theme.line; }
+        if root.offered > 0: VerticalLayout {
+            padding: 6px;
+            padding-left: 60px;
+            padding-right: 60px;
+            accessible-role: list;
+            accessible-label: "Sebut anggota grup";
+            for name[i] in Bridge.mentions: Rectangle {
+                height: 34px;
+                border-radius: 8px;
+                background: i == root.mention ? Theme.selected : person.has-hover ? Theme.hover : transparent;
+                accessible-role: list-item;
+                accessible-label: name;
+                accessible-item-selected: i == root.mention;
+                accessible-action-default => { root.pick(i); }
+                person := TouchArea { mouse-cursor: pointer; clicked => { root.pick(i); } }
+                Text { x: 12px; width: parent.width - 24px; text: name; color: Theme.ink; font-size: 14px; overflow: elide; }
+            }
+        }
+        if Bridge.mode != ComposerMode.new: HorizontalLayout {
+            padding: 8px;
+            padding-left: 20px;
+            padding-bottom: 0px;
+            spacing: 10px;
+            Rectangle { width: 3px; border-radius: 1.5px; background: Theme.accent; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: Bridge.mode-title; color: Theme.ink; font-size: 13px; font-weight: 600; }
+                Text { text: Bridge.mode-body; color: Theme.muted; font-size: 13px; overflow: elide; }
+            }
+            IconButton { label: "Batal"; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.cancel-mode(); } }
+        }
+        if Bridge.attachments.length > 0: VerticalLayout {
+            padding: 10px;
+            padding-left: 20px;
+            padding-bottom: 0px;
+            spacing: 4px;
+            accessible-role: list;
+            accessible-label: "File yang akan dikirim";
+            for name[i] in Bridge.attachments: HorizontalLayout {
+                spacing: 8px;
+                height: 32px;
+                accessible-role: list-item;
+                accessible-label: name;
+                VerticalLayout { alignment: center; Icon { commands: "M 7 3.5 H 14 L 18 7.5 V 20.5 H 7 Z M 13.5 4 V 8 H 17.5"; } }
+                Text { horizontal-stretch: 1; text: name; color: Theme.ink; font-size: 13.5px; vertical-alignment: center; overflow: elide; }
+                IconButton { width: 32px; height: 32px; label: "Batal kirim " + name; icon: "M 7 7 L 17 17 M 17 7 L 7 17"; clicked => { Bridge.detach(i); } }
+            }
+        }
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 6px;
+            if Bridge.mode != ComposerMode.edit: VerticalLayout {
+                alignment: end;
+                padding-bottom: 2px;
+                ContextMenuArea {
+                    enabled: false;
+                    width: 36px;
+                    height: 36px;
+                    Menu {
+                        MenuItem { title: "Foto dan video…"; activated => { Bridge.attach(true); } }
+                        if !Bridge.is-status: MenuItem { title: "Dokumen…"; activated => { Bridge.attach(false); } }
+                        if !Bridge.is-status: MenuItem { title: "Polling…"; activated => { Bridge.making-poll = true; } }
+                    }
+                    IconButton {
+                        label: "Lampirkan";
+                        icon: "M 12 5 V 19 M 5 12 H 19";
+                        clicked => { parent.show({ x: 0px, y: Bridge.is-status ? -40px : -104px }); }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: 2px;
+                IconButton {
+                    label: "Emoji";
+                    icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 A 8.5 8.5 0 1 0 12 3.5 M 8.5 14 A 4.2 4.2 0 0 0 15.5 14 M 9 9.5 V 10 M 15 9.5 V 10";
+                    clicked => { emoji.show(); }
+                }
+            }
+            field := Rectangle {
+                horizontal-stretch: 1;
+                height: clamp(input.preferred-height + 20px, 40px, 148px);
+                border-radius: 12px;
+                background: Theme.field;
+                clip: true;
+                Text {
+                    x: 14px;
+                    text: Bridge.attachments.length > 0 ? "Tulis keterangan" : Bridge.is-status && Bridge.mode == ComposerMode.new ? "Tulis status" : "Tulis pesan";
+                    color: Theme.muted;
+                    font-size: 14.5px;
+                    visible: input.text == "";
+                    accessible-role: none;
+                }
+                input := TextInput {
+                    property <length> offset: 0px;
+                    x: 14px;
+                    y: 10px - self.offset;
+                    width: parent.width - 28px;
+                    height: max(self.preferred-height, parent.height - 20px);
+                    single-line: false;
+                    wrap: word-wrap;
+                    color: Theme.ink;
+                    selection-background-color: Theme.accent;
+                    selection-foreground-color: Theme.on-accent;
+                    font-size: 14.5px;
+                    accessible-label: "Tulis pesan";
+                    edited => { Bridge.draft-changed(self.text, self.cursor-position-byte-offset); }
+                    cursor-position-changed(p) => {
+                        // Keep the caret in view once the field stops growing.
+                        self.offset = clamp(self.offset, p.y + 40px - field.height, max(0px, p.y));
+                    }
+                    key-pressed(e) => {
+                        if e.modifiers.control && e.text == "v" && Bridge.paste() { return accept; }
+                        if root.offered > 0 {
+                            if e.text == Key.Return || e.text == Key.Tab { root.pick(root.mention); return accept; }
+                            if e.text == Key.DownArrow { root.mention = mod(root.mention + 1, root.offered); return accept; }
+                            if e.text == Key.UpArrow { root.mention = mod(root.mention + root.offered - 1, root.offered); return accept; }
+                            if e.text == Key.Escape { Bridge.close-mentions(); return accept; }
+                        }
+                        if e.text == Key.Return && !e.modifiers.shift && (Bridge.settings.enter-sends || e.modifiers.control) {
+                            root.submit();
+                            return accept;
+                        }
+                        if e.text == Key.Escape && Bridge.mode != ComposerMode.new {
+                            Bridge.cancel-mode();
+                            return accept;
+                        }
+                        if e.text == Key.UpArrow && self.text == "" {
+                            Bridge.edit-last();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: end;
+                send := Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 12px;
+                    background: root.ready ? Theme.accent : Theme.field;
+                    IconButton {
+                        width: 40px;
+                        height: 40px;
+                        label: root.speaks ? "Rekam pesan suara" : Bridge.mode == ComposerMode.edit ? "Simpan" : "Kirim";
+                        enabled: root.ready || root.speaks;
+                        tint: root.ready ? Theme.on-accent : Theme.muted;
+                        icon: root.speaks ? "M 12 3.5 A 2.8 2.8 0 0 0 9.2 6.3 V 11 A 2.8 2.8 0 0 0 14.8 11 V 6.3 A 2.8 2.8 0 0 0 12 3.5 M 6 11 A 6 6 0 0 0 18 11 M 12 17 V 20.5" : "M 12 19 V 5.5 M 6 11 L 12 5 L 18 11";
+                        clicked => {
+                            if root.speaks { Bridge.record(); } else { root.submit(); input.focus(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if Bridge.recording: Rectangle {
+        y: parent.height - 60px;
+        height: 60px;
+        background: Theme.panel;
+        init => { finish.focus(); }
+        TouchArea { }
+        FocusScope {
+            capture-key-pressed(e) => {
+                if e.text == Key.Escape { Bridge.record-cancel(); return accept; }
+                return reject;
+            }
+            HorizontalLayout {
+                padding: 11px;
+                padding-left: 22px;
+                spacing: 10px;
+                VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.danger; } }
+                Text { horizontal-stretch: 1; text: "Merekam " + Bridge.recorded-time; color: Theme.ink; font-size: 14.5px; vertical-alignment: center; }
+                TextButton { label: "Batal"; clicked => { Bridge.record-cancel(); } }
+                finish := TextButton { label: "Kirim"; fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.record-send(); } }
+            }
+        }
+    }
+}

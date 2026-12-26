@@ -1,0 +1,111 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, TextButton, Avatar } from "theme.slint";
+import { Bridge } from "bridge.slint";
+
+export component Forward inherits Rectangle {
+    background: #000000.with-alpha(0.5);
+    accessible-role: groupbox;
+    accessible-label: "Teruskan pesan";
+    init => { search.focus(); }
+    TouchArea { clicked => { Bridge.forward-cancel(); } }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { Bridge.forward-cancel(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(420px, parent.width - 32px);
+            height: min(560px, parent.height - 48px);
+            border-radius: 16px;
+            background: Theme.panel;
+            clip: true;
+            TouchArea { }
+            VerticalLayout {
+                padding-top: 20px;
+                padding-bottom: 16px;
+                spacing: 10px;
+                HorizontalLayout {
+                    padding-left: 20px;
+                    Text { text: "Teruskan ke"; color: Theme.ink; font-size: 18px; font-weight: 700; }
+                }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    Rectangle {
+                        height: 38px;
+                        border-radius: 10px;
+                        background: Theme.field;
+                        border-width: search.has-focus ? 2px : 0px;
+                        border-color: Theme.accent;
+                        Text { x: 12px; text: "Cari chat"; color: Theme.muted; font-size: 14px; visible: search.text == ""; accessible-role: none; }
+                        search := TextInput {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            single-line: true;
+                            color: Theme.ink;
+                            selection-background-color: Theme.accent;
+                            selection-foreground-color: Theme.on-accent;
+                            font-size: 14px;
+                            accessible-label: "Cari chat";
+                            edited => { Bridge.forward-query(self.text); }
+                            accepted => { if Bridge.forward-picked > 0 { Bridge.forward-send(); } }
+                        }
+                    }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    accessible-label: "Pilih chat";
+                    for c in Bridge.forward-chats: Rectangle {
+                        height: 54px;
+                        accessible-role: checkbox;
+                        accessible-label: c.name;
+                        accessible-checkable: true;
+                        accessible-checked: c.picked;
+                        accessible-action-default => { Bridge.forward-toggle(c.id); }
+                        Rectangle {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            border-radius: 10px;
+                            background: c.picked ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+                            touch := TouchArea { mouse-cursor: pointer; clicked => { Bridge.forward-toggle(c.id); } }
+                            Avatar { chat: c.id; x: 10px; width: 36px; height: 36px; border-radius: 12px; initials: c.initials; tint: c.tint; }
+                            Text { x: 58px; width: parent.width - 98px; text: c.name; color: Theme.ink; font-size: 14.5px; overflow: elide; }
+                            Rectangle {
+                                x: parent.width - 32px;
+                                width: 20px;
+                                height: 20px;
+                                border-radius: 6px;
+                                border-width: c.picked ? 0px : 1.5px;
+                                border-color: Theme.muted;
+                                background: c.picked ? Theme.accent : transparent;
+                                if c.picked: Path {
+                                    width: 12px;
+                                    height: 10px;
+                                    viewbox-width: 12;
+                                    viewbox-height: 10;
+                                    stroke: Theme.on-accent;
+                                    stroke-width: 2px;
+                                    commands: "M 1.5 5 L 4.8 8.2 L 10.5 1.8";
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    padding-right: 16px;
+                    TextButton { label: "Batal"; clicked => { Bridge.forward-cancel(); } }
+                    if Bridge.forward-picked > 0: TextButton {
+                        label: "Teruskan ke " + Bridge.forward-picked + " chat";
+                        fill: Theme.accent;
+                        ink: Theme.on-accent;
+                        clicked => { Bridge.forward-send(); }
+                    }
+                }
+            }
+        }
+    }
+}

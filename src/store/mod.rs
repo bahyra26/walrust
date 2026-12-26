@@ -1,0 +1,1301 @@
+//! Local chat history. Lives only on this PC.
+mod schema;
+#[cfg(test)]
+mod tests;
+
+use crate::model::{
+    Chat, Cursor, Kind, Media, MediaInfo, Mention, Message, MessageKey, NewMessage, Pinned, Poll,
+    PollOption, Quote, Settings, Status, Theme,
+};
+use rusqlite::{Connection, OptionalExtension, Result, Row, params};
+use std::path::Path;
+
+pub const PAGE: u32 = 100;
+/// Most messages of one chat loaded at once.
+pub const MOST: u32 = 5000;
+
+/// A stored profile photo.
+pub struct Avatar {
+    /// WhatsApp's id of it; empty when there is none.
+    pub picture: String,
+    pub jpeg: Vec<u8>,
+    pub checked: i64,
+}
+
+const MESSAGE_COLUMNS: &str = "m.row, m.timestamp, m.chat, m.sender, m.id, m.kind, m.body, \
+    m.quoted_id, m.status, m.edited, m.revoked, m.address, m.mentions, m.forwarded, \
+    a.name, a.size, a.width, a.height, a.seconds, m.starred";
+/// Between the options of a poll.
+const BETWEEN: &str = "\u{1f}";
+
+fn split(options: &str) -> Vec<String> {
+    let options = options.split(BETWEEN).filter(|o| !o.is_empty());
+    options.map(Into::into).collect()
+}
+
+const MESSAGES: &str = "messages m LEFT JOIN media a ON a.message = m.row";
+
+/// Read receipts still to be sent for one chat: ids grouped by sender address.
+pub struct UnsentReads {
+    pub chat: String,
+    pub count: u32,
+    pub by_sender: Vec<(String, Vec<String>)>,
+}
+
+/// What to call someone whose name is unknown.
+fn fallback_name(id: &str) -> String {
+    match id.split_once('@') {
+        Some((number, "s.whatsapp.net")) => format!("+{number}"),
+        Some((_, "lid")) => "Tanpa nama".into(),
+        _ => id.into(),
+    }
+}
+
+/// `@<user>` as it appears in the text for `address`.
+pub fn mention_token(address: &str) -> String {
+    format!("@{}", address.split('@').next().unwrap_or(address))
+}
+
+/// `name`, numbered if somebody else in `taken` has the same one. Otherwise a message
+/// that mentions both would notify the wrong person.
+pub fn unused_name(name: String, address: &str, taken: &[Mention]) -> String {
+    let used = |name: &str| taken.iter().any(|m| m.name == name && m.address != address);
+    if !used(&name) {
+        return name;
+    }
+    (2..)
+        .map(|n| format!("{name} ({n})"))
+        .find(|name| !used(name))
+        .unwrap_or(name)
+}
+
+pub struct Store {
+    db: Connection,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::init(Connection::open(path)?)
+    }
+
+    pub fn in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(mut db: Connection) -> Result<Self> {
+        // synchronous FULL: a message is acknowledged to WhatsApp once committed here, so
+        // it must survive a power cut. secure_delete: revoked and wiped text must not linger in free pages.
+        db.execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;
+             PRAGMA cache_size = -2048; PRAGMA secure_delete = ON;",
+        )?;
+        schema::migrate(&mut db)?;
+        Ok(Self { db })
+    }
+
+    /// Runs `f` in one transaction; use it for bulk inserts such as history sync.
+    pub fn batch<T>(&mut self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
+        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        let result = f(self).and_then(|v| self.db.execute_batch("COMMIT").map(|()| v));
+        if result.is_err() {
+            // The original error matters more than a failed rollback.
+            let _ = self.db.execute_batch("ROLLBACK");
+        }
+        result
+    }
+
+    /// The name from the address book.
+    pub fn set_person(&self, id: &str, name: &str) -> Result<()> {
+        self.db
+            .prepare_cached(
+                "INSERT INTO people (id, name) VALUES (?1, ?2)
+             ON CONFLICT (id) DO UPDATE SET name = excluded.name",
+            )?
+            .execute(params![id, name])?;
+        Ok(())
+    }
+
+    /// The name a person chose for themselves. Returns whether it changed.
+    pub fn set_push_name(&self, id: &str, name: &str) -> Result<bool> {
+        let n = self
+            .db
+            .prepare_cached(
+                "INSERT INTO people (id, push) VALUES (?1, ?2)
+             ON CONFLICT (id) DO UPDATE SET push = excluded.push WHERE push <> excluded.push",
+            )?
+            .execute(params![id, name])?;
+        Ok(n == 1)
+    }
+
+    pub fn person_name(&self, id: &str) -> Result<String> {
+        let id = self.canonical(id)?;
+        let name = self
+            .db
+            .prepare_cached("SELECT coalesce(nullif(name, ''), push) FROM people WHERE id = ?1")?
+            .query_row([&id], |r| r.get::<_, String>(0))
+            .optional()?
+            .filter(|n| !n.is_empty());
+        Ok(name.unwrap_or_else(|| fallback_name(&id)))
+    }
+
+    pub fn chat_name(&self, id: &str) -> Result<String> {
+        let name: Option<String> = self
+            .db
+            .prepare_cached("SELECT name FROM chats WHERE id = ?1 AND is_group AND name <> ''")?
+            .query_row([id], |r| r.get(0))
+            .optional()?;
+        match name {
+            Some(name) => Ok(name),
+            None if id.ends_with("@g.us") => Ok("Grup tanpa nama".into()),
+            None => self.person_name(id),
+        }
+    }
+
+    /// The id everything about this person is stored under.
+    pub fn canonical(&self, id: &str) -> Result<String> {
+        let pn = if id.ends_with("@lid") {
+            self.db
+                .prepare_cached("SELECT pn FROM aliases WHERE lid = ?1")?
+                .query_row([id], |r| r.get(0))
+                .optional()?
+        } else {
+            None
+        };
+        Ok(pn.unwrap_or_else(|| id.into()))
+    }
+
+    /// Records that both ids are the same person and merges what was stored under `lid`.
+    /// Returns whether this was news.
+    pub fn link(&self, lid: &str, pn: &str) -> Result<bool> {
+        let new = self
+            .db
+            .prepare_cached(
+                "INSERT INTO aliases (lid, pn) VALUES (?1, ?2)
+             ON CONFLICT (lid) DO UPDATE SET pn = excluded.pn WHERE pn <> excluded.pn",
+            )?
+            .execute([lid, pn])?;
+        if new == 0 {
+            return Ok(false);
+        }
+        // Whatever cannot move is already there under `pn`, so the rest can go.
+        for sql in [
+            "INSERT INTO chats (id, name, is_group, members, expiration, unread, unsent_reads, draft,
+                 muted_until, pinned, archived, marked, started)
+             SELECT ?2, name, is_group, members, expiration, unread, unsent_reads, draft,
+                 muted_until, pinned, archived, marked, started
+             FROM chats WHERE id = ?1
+             ON CONFLICT (id) DO UPDATE SET unread = unread + excluded.unread,
+                 unsent_reads = unsent_reads + excluded.unsent_reads,
+                 pinned = max(pinned, excluded.pinned), marked = max(marked, excluded.marked),
+                 archived = max(archived, excluded.archived),
+                 muted_until = max(muted_until, excluded.muted_until),
+                 name = CASE WHEN name = '' THEN excluded.name ELSE name END,
+                 draft = CASE WHEN draft = '' THEN excluded.draft ELSE draft END",
+            "UPDATE OR IGNORE messages SET sender = ?2 WHERE sender = ?1",
+            "UPDATE OR IGNORE messages SET chat = ?2 WHERE chat = ?1",
+            "DELETE FROM messages WHERE sender = ?1 AND ?2 <> ''",
+            "DELETE FROM chats WHERE id = ?1 AND ?2 <> ''",
+            "UPDATE OR IGNORE reactions SET sender = ?2 WHERE sender = ?1",
+            "DELETE FROM reactions WHERE sender = ?1 AND ?2 <> ''",
+            "UPDATE OR IGNORE votes SET voter = ?2 WHERE voter = ?1",
+            "DELETE FROM votes WHERE voter = ?1 AND ?2 <> ''",
+            "UPDATE OR IGNORE receipts SET person = ?2 WHERE person = ?1",
+            "DELETE FROM receipts WHERE person = ?1 AND ?2 <> ''",
+            "INSERT INTO people (id, name, push) SELECT ?2, name, push FROM people WHERE id = ?1
+             ON CONFLICT (id) DO UPDATE SET
+                 name = CASE WHEN name = '' THEN excluded.name ELSE name END,
+                 push = CASE WHEN push = '' THEN excluded.push ELSE push END",
+            "DELETE FROM people WHERE id = ?1 AND ?2 <> ''",
+            "DELETE FROM avatars WHERE id = ?1 AND ?2 <> ''",
+        ] {
+            self.db.prepare_cached(sql)?.execute([lid, pn])?;
+        }
+        Ok(true)
+    }
+
+    pub fn has_chat(&self, id: &str) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM chats WHERE id = ?1")?
+            .exists([id])
+    }
+
+    pub fn is_unnamed(&self, chat: &str) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM chats WHERE id = ?1 AND name = ''")?
+            .exists([chat])
+    }
+
+    pub fn set_members(&self, chat: &str, members: u32) -> Result<()> {
+        self.db
+            .prepare_cached("UPDATE chats SET members = ?2 WHERE id = ?1")?
+            .execute(params![chat, members])?;
+        Ok(())
+    }
+
+    pub fn set_expiration(&self, chat: &str, seconds: u32) -> Result<()> {
+        self.db
+            .prepare_cached("UPDATE chats SET expiration = ?2 WHERE id = ?1 AND expiration <> ?2")?
+            .execute(params![chat, seconds])?;
+        Ok(())
+    }
+
+    pub fn expiration(&self, chat: &str) -> Result<u32> {
+        let found = self
+            .db
+            .prepare_cached("SELECT expiration FROM chats WHERE id = ?1")?
+            .query_row([chat], |r| r.get(0))
+            .optional()?;
+        Ok(found.unwrap_or(0))
+    }
+
+    /// An empty `name` keeps the one already stored.
+    pub fn upsert_chat(&self, id: &str, name: &str, is_group: bool) -> Result<()> {
+        self.db
+            .prepare_cached(
+                "INSERT INTO chats (id, name, is_group) VALUES (?1, ?2, ?3)
+             ON CONFLICT (id) DO UPDATE SET is_group = excluded.is_group,
+                 name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END",
+            )?
+            .execute(params![id, name, is_group])?;
+        Ok(())
+    }
+
+    /// Returns false if the message was already stored; only a [`Kind::Waiting`] one is
+    /// replaced. The chat must exist.
+    pub fn insert_message(&self, m: &NewMessage) -> Result<bool> {
+        let n = self
+            .db
+            .prepare_cached(
+                "INSERT INTO messages (chat, sender, id, timestamp, kind, body, quoted_id, status,
+                 address, mentions, expires_at, forwarded)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT (chat, sender, id) DO UPDATE SET kind = excluded.kind,
+                 body = excluded.body, quoted_id = excluded.quoted_id,
+                 mentions = excluded.mentions, forwarded = excluded.forwarded,
+                 expires_at = excluded.expires_at
+             WHERE kind = 98 AND excluded.kind <> 98 AND revoked = 0",
+            )?
+            .execute(params![
+                m.key.chat,
+                m.key.sender,
+                m.key.id,
+                m.timestamp,
+                m.kind as i64,
+                m.body,
+                m.quoted_id,
+                m.status as i64,
+                m.address,
+                m.mentions.join(" "),
+                m.expires_at,
+                m.forwarded
+            ])?;
+        if let (1, Some(media)) = (n, &m.media) {
+            self.db
+                .prepare_cached(
+                    "INSERT OR REPLACE INTO media
+                     (message, name, mime, size, width, height, file, source, thumbnail, seconds)
+                 SELECT row, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 FROM messages
+                 WHERE chat = ?1 AND sender = ?2 AND id = ?3",
+                )?
+                .execute(params![
+                    m.key.chat,
+                    m.key.sender,
+                    m.key.id,
+                    media.name,
+                    media.mime,
+                    media.size as i64,
+                    media.width,
+                    media.height,
+                    media.file,
+                    media.source,
+                    media.thumbnail,
+                    media.seconds
+                ])?;
+        }
+        Ok(n == 1)
+    }
+
+    pub fn media(&self, row: i64) -> Result<Option<Media>> {
+        self.db
+            .prepare_cached(
+                "SELECT name, mime, size, width, height, file, source, thumbnail, seconds
+             FROM media WHERE message = ?1",
+            )?
+            .query_row([row], |r| {
+                Ok(Media {
+                    name: r.get(0)?,
+                    mime: r.get(1)?,
+                    size: r.get::<_, i64>(2)? as u64,
+                    width: r.get(3)?,
+                    height: r.get(4)?,
+                    file: r.get(5)?,
+                    source: r.get(6)?,
+                    thumbnail: r.get(7)?,
+                    seconds: r.get(8)?,
+                })
+            })
+            .optional()
+    }
+
+    /// Returns false if the message is gone, or already has a file.
+    pub fn set_file(&self, row: i64, file: &str) -> Result<bool> {
+        let n = self.db.execute(
+            "UPDATE media SET file = ?2 WHERE message = ?1 AND file = ''",
+            params![row, file],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// The file disappeared from disk, so it has to be downloaded again.
+    pub fn forget_file(&self, row: i64) -> Result<()> {
+        self.db
+            .execute("UPDATE media SET file = '' WHERE message = ?1", [row])?;
+        Ok(())
+    }
+
+    pub fn set_source(&self, row: i64, source: &[u8]) -> Result<()> {
+        self.db.execute(
+            "UPDATE media SET source = ?2 WHERE message = ?1",
+            params![row, source],
+        )?;
+        Ok(())
+    }
+
+    /// Files to delete from disk.
+    pub fn trash(&self) -> Result<Vec<String>> {
+        self.db
+            .prepare_cached("SELECT file FROM trash")?
+            .query_map([], |r| r.get(0))?
+            .collect()
+    }
+
+    pub fn trashed(&self, file: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM trash WHERE file = ?1", [file])?;
+        Ok(())
+    }
+
+    pub fn avatar(&self, id: &str) -> Result<Option<Avatar>> {
+        self.db
+            .prepare_cached("SELECT picture, jpeg, checked FROM avatars WHERE id = ?1")?
+            .query_row([id], |r| {
+                Ok(Avatar {
+                    picture: r.get(0)?,
+                    jpeg: r.get(1)?,
+                    checked: r.get(2)?,
+                })
+            })
+            .optional()
+    }
+
+    pub fn set_avatar(&self, id: &str, avatar: &Avatar) -> Result<()> {
+        self.db
+            .prepare_cached(
+                "INSERT OR REPLACE INTO avatars (id, picture, jpeg, checked)
+             VALUES (?1, ?2, ?3, ?4)",
+            )?
+            .execute(params![id, avatar.picture, avatar.jpeg, avatar.checked])?;
+        Ok(())
+    }
+
+    /// The stored photo is still the current one.
+    pub fn avatar_checked(&self, id: &str, now: i64) -> Result<()> {
+        self.db
+            .prepare_cached("UPDATE avatars SET checked = ?2 WHERE id = ?1")?
+            .execute(params![id, now])?;
+        Ok(())
+    }
+
+    pub fn settings(&self) -> Result<Settings> {
+        let mut found = Settings::default();
+        let mut query = self.db.prepare_cached("SELECT name, value FROM settings")?;
+        let mut rows = query.query([])?;
+        while let Some(r) = rows.next()? {
+            let value: i64 = r.get(1)?;
+            match r.get::<_, String>(0)?.as_str() {
+                "theme" => found.theme = Theme::from_i64(value),
+                "notify" => found.notify = value != 0,
+                "preview" => found.preview = value != 0,
+                "enter_sends" => found.enter_sends = value != 0,
+                "keep_running" => found.keep_running = value != 0,
+                "wallpaper" => found.wallpaper = value as i32,
+                "text_size" => found.text_size = value.clamp(80, 160) as u32,
+                _ => {}
+            }
+        }
+        Ok(found)
+    }
+
+    pub fn save_settings(&self, s: &Settings) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO settings (name, value) VALUES ('theme', ?1),
+             ('notify', ?2), ('preview', ?3), ('enter_sends', ?4), ('keep_running', ?5),
+             ('text_size', ?6), ('wallpaper', ?7)",
+            params![
+                s.theme as i64,
+                s.notify,
+                s.preview,
+                s.enter_sends,
+                s.keep_running,
+                s.text_size,
+                s.wallpaper
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn has_todo(&self, name: &str) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM todo WHERE name = ?1")?
+            .exists([name])
+    }
+
+    pub fn todo_done(&self, name: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM todo WHERE name = ?1", [name])?;
+        Ok(())
+    }
+
+    /// `until` is in Unix seconds; 0 turns the sound back on.
+    pub fn set_muted(&self, chat: &str, until: i64) -> Result<()> {
+        self.db.execute(
+            "UPDATE chats SET muted_until = ?2 WHERE id = ?1",
+            params![chat, until],
+        )?;
+        Ok(())
+    }
+
+    /// `since` is when it was pinned, in Unix seconds; 0 unpins it.
+    pub fn set_pinned(&self, chat: &str, since: i64) -> Result<()> {
+        self.db.execute(
+            "UPDATE chats SET pinned = ?2 WHERE id = ?1",
+            params![chat, since],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_archived(&self, chat: &str, archived: bool) -> Result<()> {
+        self.db.execute(
+            "UPDATE chats SET archived = ?2 WHERE id = ?1",
+            params![chat, archived],
+        )?;
+        Ok(())
+    }
+
+    pub fn is_archived(&self, chat: &str) -> Result<bool> {
+        self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM chats WHERE id = ?1 AND archived)",
+            [chat],
+            |r| r.get(0),
+        )
+    }
+
+    /// Returns whether that changed anything.
+    pub fn set_marked(&self, chat: &str, marked: bool) -> Result<bool> {
+        let n = self.db.execute(
+            "UPDATE chats SET marked = ?2 WHERE id = ?1 AND marked <> ?2",
+            params![chat, marked],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Lists a chat although it has no messages yet.
+    pub fn start_chat(&self, id: &str) -> Result<()> {
+        self.upsert_chat(id, "", false)?;
+        self.db
+            .execute("UPDATE chats SET started = 1 WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Pass an empty id for none.
+    pub fn set_pinned_message(&self, chat: &str, id: &str) -> Result<()> {
+        self.db.execute(
+            "UPDATE chats SET pinned_message = ?2 WHERE id = ?1",
+            params![chat, id],
+        )?;
+        Ok(())
+    }
+
+    fn row_of(&self, key: &MessageKey) -> Result<Option<i64>> {
+        self.db
+            .prepare_cached("SELECT row FROM messages WHERE chat = ?1 AND sender = ?2 AND id = ?3")?
+            .query_row(params![key.chat, key.sender, key.id], |r| r.get(0))
+            .optional()
+    }
+
+    pub fn add_poll(
+        &self,
+        key: &MessageKey,
+        options: &[String],
+        many: bool,
+        secret: &[u8],
+    ) -> Result<()> {
+        if let Some(row) = self.row_of(key)? {
+            self.db.execute(
+                "INSERT OR IGNORE INTO polls (message, options, many, secret) VALUES (?1, ?2, ?3, ?4)",
+                params![row, options.join(BETWEEN), many, secret],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Turns a text into the question of a poll; for the demo.
+    pub fn make_poll(&self, chat: &str, id: &str) -> Result<()> {
+        self.db.execute(
+            "UPDATE messages SET kind = ?3 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, Kind::Poll as i64],
+        )?;
+        Ok(())
+    }
+
+    /// The options and the secret.
+    pub fn poll(&self, key: &MessageKey) -> Result<Option<(Vec<String>, Vec<u8>)>> {
+        let Some(row) = self.row_of(key)? else {
+            return Ok(None);
+        };
+        self.db
+            .query_row(
+                "SELECT options, secret FROM polls WHERE message = ?1",
+                [row],
+                |r| Ok((split(&r.get::<_, String>(0)?), r.get(1)?)),
+            )
+            .optional()
+    }
+
+    /// `voter` is empty for ourselves. A vote older than the one stored changes nothing.
+    pub fn vote(
+        &self,
+        key: &MessageKey,
+        voter: &str,
+        options: &[String],
+        time: i64,
+    ) -> Result<bool> {
+        let Some(row) = self.row_of(key)? else {
+            return Ok(false);
+        };
+        let n = self.db.execute(
+            "INSERT INTO votes (message, voter, options, time) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (message, voter) DO UPDATE SET options = excluded.options,
+                 time = excluded.time WHERE excluded.time >= time",
+            params![row, voter, options.join(BETWEEN), time],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn set_preview(&self, key: &MessageKey, title: &str, text: &str) -> Result<()> {
+        if let Some(row) = self.row_of(key)? {
+            self.db.execute(
+                "INSERT OR IGNORE INTO previews (message, title, text) VALUES (?1, ?2, ?3)",
+                params![row, title, text],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Files in a chat, newest first.
+    pub fn shared(&self, chat: &str) -> Result<Vec<Message>> {
+        self.select(
+            "m.chat = ?1 AND a.message IS NOT NULL AND m.kind IN (?2, ?3, ?4) AND m.revoked = 0
+             ORDER BY m.timestamp DESC, m.row DESC LIMIT 500",
+            params![
+                chat,
+                Kind::Image as i64,
+                Kind::Video as i64,
+                Kind::Document as i64
+            ],
+        )
+    }
+
+    pub fn channels(&self) -> Result<Vec<String>> {
+        self.db
+            .prepare_cached("SELECT id FROM chats WHERE id LIKE '%@newsletter'")?
+            .query_map([], |r| r.get(0))?
+            .collect()
+    }
+
+    /// Everybody in the address book.
+    pub fn contacts(&self) -> Result<Vec<String>> {
+        self.db
+            .prepare_cached(
+                "SELECT id FROM people WHERE name <> '' AND id LIKE '%@s.whatsapp.net'",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect()
+    }
+
+    /// The other ids of `pn`.
+    pub fn hidden_ids(&self, pn: &str) -> Result<Vec<String>> {
+        self.db
+            .prepare_cached("SELECT lid FROM aliases WHERE pn = ?1")?
+            .query_map([pn], |r| r.get(0))?
+            .collect()
+    }
+
+    fn poll_of(&self, row: i64) -> Result<Option<Poll>> {
+        let mut query = self
+            .db
+            .prepare_cached("SELECT options, many FROM polls WHERE message = ?1")?;
+        let found = query
+            .query_row([row], |r| Ok((split(&r.get::<_, String>(0)?), r.get(1)?)))
+            .optional()?;
+        let Some((names, many)) = found else {
+            return Ok(None);
+        };
+        let new = |name| PollOption {
+            name,
+            ..PollOption::default()
+        };
+        let mut options: Vec<PollOption> = names.into_iter().map(new).collect();
+        let mut votes = self
+            .db
+            .prepare_cached("SELECT voter, options FROM votes WHERE message = ?1")?;
+        let mut votes = votes.query([row])?;
+        while let Some(vote) = votes.next()? {
+            let mine = vote.get::<_, String>(0)?.is_empty();
+            for chosen in split(&vote.get::<_, String>(1)?) {
+                if let Some(option) = options.iter_mut().find(|o| o.name == chosen) {
+                    option.votes += 1;
+                    option.mine |= mine;
+                }
+            }
+        }
+        Ok(Some(Poll { options, many }))
+    }
+
+    pub fn set_starred(&self, key: &MessageKey, starred: bool) -> Result<bool> {
+        let n = self.db.execute(
+            "UPDATE messages SET starred = ?4 WHERE chat = ?1 AND sender = ?2 AND id = ?3",
+            params![key.chat, key.sender, key.id, starred],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Newest first.
+    pub fn starred(&self) -> Result<Vec<Message>> {
+        self.select(
+            "m.starred AND m.revoked = 0 ORDER BY m.timestamp DESC, m.row DESC LIMIT 500",
+            [],
+        )
+    }
+
+    /// People in the address book whose name or number contains `query`.
+    pub fn find_people(&self, query: &str) -> Result<Vec<Mention>> {
+        // Compared as plain text: LIKE would treat % and _ in the query as wildcards.
+        self.db
+            .prepare_cached(
+                "SELECT id, name FROM people WHERE name <> '' AND id LIKE '%@s.whatsapp.net'
+                 AND (instr(lower(name), lower(?1)) OR instr(id, ?1))
+             ORDER BY name COLLATE NOCASE LIMIT 200",
+            )?
+            .query_map([query], |r| {
+                Ok(Mention {
+                    address: r.get(0)?,
+                    name: r.get(1)?,
+                })
+            })?
+            .collect()
+    }
+
+    pub fn is_muted(&self, chat: &str, now: i64) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM chats WHERE id = ?1 AND muted_until > ?2")?
+            .exists(params![chat, now])
+    }
+
+    /// Stores a live incoming message and counts it as unread, once.
+    pub fn receive_message(&self, m: &NewMessage) -> Result<bool> {
+        let known = self
+            .db
+            .prepare_cached("SELECT 1 FROM messages WHERE chat = ?1 AND sender = ?2 AND id = ?3")?
+            .exists([&m.key.chat, &m.key.sender, &m.key.id])?;
+        let new = self.insert_message(m)?;
+        if new && !known && !m.key.from_me() {
+            self.db.execute(
+                "UPDATE chats SET unread = unread + 1 WHERE id = ?1",
+                [&m.key.chat],
+            )?;
+        }
+        Ok(new)
+    }
+
+    pub fn set_unread(&self, chat: &str, unread: u32) -> Result<()> {
+        self.db.execute(
+            "UPDATE chats SET unread = ?2 WHERE id = ?1",
+            params![chat, unread],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_draft(&self, chat: &str, text: &str) -> Result<()> {
+        self.db.execute(
+            "UPDATE chats SET draft = ?2 WHERE id = ?1",
+            params![chat, text],
+        )?;
+        Ok(())
+    }
+
+    /// Marks the chat read here and queues its read receipts. Returns whether it was unread.
+    pub fn mark_read(&self, chat: &str) -> Result<bool> {
+        let n = self.db.execute(
+            "UPDATE chats SET unsent_reads = unsent_reads + unread, unread = 0
+             WHERE id = ?1 AND unread > 0",
+            [chat],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn unsent_reads(&self) -> Result<Vec<UnsentReads>> {
+        let mut chats = self
+            .db
+            .prepare_cached("SELECT id, unsent_reads, unread FROM chats WHERE unsent_reads > 0")?;
+        let mut messages = self.db.prepare_cached(
+            "SELECT address, id FROM messages WHERE chat = ?1 AND sender <> ''
+             ORDER BY timestamp DESC, row DESC LIMIT ?2 OFFSET ?3",
+        )?;
+        let chats = chats
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<Vec<(String, u32, u32)>>>()?;
+        chats
+            .into_iter()
+            .map(|(chat, count, unread)| {
+                let mut by_sender: Vec<(String, Vec<String>)> = Vec::new();
+                let mut rows = messages.query(params![chat, count, unread])?;
+                while let Some(r) = rows.next()? {
+                    let (address, id) = (r.get::<_, String>(0)?, r.get(1)?);
+                    match by_sender.iter_mut().find(|(a, _)| *a == address) {
+                        Some((_, ids)) => ids.push(id),
+                        None => by_sender.push((address, vec![id])),
+                    }
+                }
+                Ok(UnsentReads {
+                    chat,
+                    count,
+                    by_sender,
+                })
+            })
+            .collect()
+    }
+
+    pub fn reads_sent(&self, chat: &str, count: u32) -> Result<()> {
+        self.db.execute(
+            "UPDATE chats SET unsent_reads = max(0, unsent_reads - ?2) WHERE id = ?1",
+            params![chat, count],
+        )?;
+        Ok(())
+    }
+
+    /// Another of our devices read these messages: only newer ones are still unread.
+    pub fn read_elsewhere(&self, chat: &str, ids: &[String]) -> Result<bool> {
+        let mut changed = false;
+        for id in ids {
+            changed |= self
+                .db
+                .prepare_cached(
+                    "UPDATE chats SET unread = min(unread, (SELECT count(*) FROM messages m
+                     JOIN messages r ON r.chat = m.chat AND r.id = ?2
+                     WHERE m.chat = ?1 AND m.sender <> ''
+                         AND (m.timestamp, m.row) > (r.timestamp, r.row)))
+                 WHERE id = ?1 AND unread > 0
+                     AND EXISTS (SELECT 1 FROM messages WHERE chat = ?1 AND id = ?2)",
+                )?
+                .execute([chat, id])?
+                == 1;
+        }
+        Ok(changed)
+    }
+
+    /// Updates one of our own messages and returns its chat if that changed anything.
+    /// Receipts can arrive out of order, so a status only moves forward; `Failed`
+    /// applies only while the message is still pending.
+    pub fn set_status(&self, id: &str, status: Status) -> Result<Option<String>> {
+        self.db
+            .prepare_cached(
+                "UPDATE messages SET status = ?2 WHERE sender = '' AND id = ?1
+             AND CASE WHEN ?2 < 0 THEN status = 0 ELSE status < ?2 END RETURNING chat",
+            )?
+            .query_row(params![id, status as i64], |r| r.get(0))
+            .optional()
+    }
+
+    /// A receipt from one group member. The message counts as delivered or read only
+    /// once that is true for every member.
+    pub fn group_receipt(&self, id: &str, person: &str, status: Status) -> Result<Option<String>> {
+        let found: Option<(i64, u32)> = self
+            .db
+            .prepare_cached(
+                "SELECT m.row, c.members FROM messages m JOIN chats c ON c.id = m.chat
+             WHERE m.sender = '' AND m.id = ?1",
+            )?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let Some((row, members)) = found else {
+            return Ok(None);
+        };
+        self.db
+            .prepare_cached(
+                "INSERT INTO receipts (message, person, status) VALUES (?1, ?2, ?3)
+             ON CONFLICT (message, person) DO UPDATE SET status = max(status, excluded.status)",
+            )?
+            .execute(params![row, person, status as i64])?;
+        let (delivered, read): (u32, u32) = self
+            .db
+            .prepare_cached(
+                "SELECT count(*), count(*) FILTER (WHERE status >= 3) FROM receipts
+             WHERE message = ?1",
+            )?
+            .query_row([row], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let others = members.saturating_sub(1);
+        match others {
+            0 => Ok(None),
+            n if read >= n => self.set_status(id, Status::Read),
+            n if delivered >= n => self.set_status(id, Status::Delivered),
+            _ => Ok(None),
+        }
+    }
+
+    /// Our messages that WhatsApp has not accepted yet, oldest first.
+    pub fn pending(&self) -> Result<Vec<Message>> {
+        self.select(
+            "m.status = 0 AND m.sender = '' ORDER BY m.timestamp, m.row",
+            [],
+        )
+    }
+
+    /// What one of our own messages replies to.
+    pub fn quoted_id(&self, id: &str) -> Result<Option<String>> {
+        let found = self
+            .db
+            .prepare_cached("SELECT quoted_id FROM messages WHERE sender = '' AND id = ?1")?
+            .query_row([id], |r| r.get(0))
+            .optional()?;
+        Ok(found.flatten())
+    }
+
+    /// Queues a failed message again.
+    pub fn retry(&self, id: &str) -> Result<bool> {
+        let n = self.db.execute(
+            "UPDATE messages SET status = 0 WHERE sender = '' AND id = ?1 AND status = -1",
+            [id],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn message(&self, key: &MessageKey) -> Result<Option<Message>> {
+        let found = self.select(
+            "m.chat = ?1 AND m.sender = ?2 AND m.id = ?3",
+            [&key.chat, &key.sender, &key.id],
+        )?;
+        Ok(found.into_iter().next())
+    }
+
+    /// The first message with this id, when its sender is not known.
+    pub fn message_by_id(&self, chat: &str, id: &str) -> Result<Option<Message>> {
+        let found = self.select("m.chat = ?1 AND m.id = ?2 LIMIT 1", [chat, id])?;
+        Ok(found.into_iter().next())
+    }
+
+    pub fn message_at(&self, row: i64) -> Result<Option<Message>> {
+        Ok(self.select("m.row = ?1", [row])?.into_iter().next())
+    }
+
+    pub fn delete_message(&self, key: &MessageKey) -> Result<bool> {
+        let n = self.db.execute(
+            "DELETE FROM messages WHERE chat = ?1 AND sender = ?2 AND id = ?3",
+            [&key.chat, &key.sender, &key.id],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn clear_chat(&self, chat: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM messages WHERE chat = ?1", [chat])?;
+        self.db.execute(
+            "UPDATE chats SET unread = 0, unsent_reads = 0 WHERE id = ?1",
+            [chat],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_chat(&self, chat: &str) -> Result<()> {
+        self.db.execute("DELETE FROM chats WHERE id = ?1", [chat])?;
+        Ok(())
+    }
+
+    /// Deletes disappearing messages whose time is up and returns the chats they were in.
+    pub fn purge_expired(&self, now: i64) -> Result<Vec<String>> {
+        let mut chats = self
+            .db
+            .prepare_cached("DELETE FROM messages WHERE expires_at <= ?1 RETURNING chat")?
+            .query_map([now], |r| r.get(0))?
+            .collect::<Result<Vec<String>>>()?;
+        chats.sort();
+        chats.dedup();
+        Ok(chats)
+    }
+
+    /// `key.sender` must be who sent the edit, so nobody can edit another person's message.
+    pub fn edit_message(&self, key: &MessageKey, body: &str, mentions: &[String]) -> Result<bool> {
+        let n = self.db.execute(
+            "UPDATE messages SET body = ?4, mentions = ?5, edited = 1
+             WHERE chat = ?1 AND sender = ?2 AND id = ?3 AND revoked = 0",
+            params![key.chat, key.sender, key.id, body, mentions.join(" ")],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Erases the text and file and keeps a "deleted" marker.
+    pub fn revoke_message(&self, key: &MessageKey) -> Result<bool> {
+        self.db.execute(
+            "DELETE FROM media WHERE message =
+                 (SELECT row FROM messages WHERE chat = ?1 AND sender = ?2 AND id = ?3)",
+            params![key.chat, key.sender, key.id],
+        )?;
+        let n = self.db.execute(
+            "UPDATE messages SET body = '', mentions = '', revoked = 1, starred = 0 WHERE chat = ?1 AND sender = ?2 AND id = ?3",
+            params![key.chat, key.sender, key.id],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// One reaction per person; an empty emoji removes it.
+    pub fn react(&self, target: &MessageKey, sender: &str, emoji: &str) -> Result<bool> {
+        let row: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT row FROM messages WHERE chat = ?1 AND sender = ?2 AND id = ?3",
+                params![target.chat, target.sender, target.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(row) = row else { return Ok(false) };
+        if emoji.is_empty() {
+            self.db.execute(
+                "DELETE FROM reactions WHERE message = ?1 AND sender = ?2",
+                params![row, sender],
+            )?;
+        } else {
+            self.db.execute(
+                "INSERT INTO reactions (message, sender, emoji) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (message, sender) DO UPDATE SET emoji = excluded.emoji",
+                params![row, sender, emoji],
+            )?;
+        }
+        Ok(true)
+    }
+
+    /// When the newest message in the chat was sent; 0 without messages.
+    pub fn newest(&self, chat: &str) -> Result<i64> {
+        self.db
+            .prepare_cached("SELECT coalesce(max(timestamp), 0) FROM messages WHERE chat = ?1")?
+            .query_row([chat], |r| r.get(0))
+    }
+
+    /// Corrects one of our own messages to the time WhatsApp recorded.
+    pub fn set_time(&self, id: &str, timestamp: i64) -> Result<Option<String>> {
+        self.db
+            .prepare_cached(
+                "UPDATE messages SET timestamp = ?2 WHERE sender = '' AND id = ?1
+             AND timestamp <> ?2 RETURNING chat",
+            )?
+            .query_row(params![id, timestamp], |r| r.get(0))
+            .optional()
+    }
+
+    /// Everyone who has written in this chat, by the address they last used.
+    pub fn senders(&self, chat: &str) -> Result<Vec<Mention>> {
+        let mut senders = self.db.prepare_cached(
+            "SELECT sender, address, max(row) FROM messages
+             WHERE chat = ?1 AND sender <> '' GROUP BY sender",
+        )?;
+        let mut found = senders
+            .query_map([chat], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .map(|r| {
+                let (id, address): (String, String) = r?;
+                Ok(Mention {
+                    address,
+                    name: self.person_name(&id)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        found.sort_by_cached_key(|m| m.name.to_lowercase());
+        Ok(found)
+    }
+
+    pub fn has_members(&self, chat: &str) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM chats WHERE id = ?1 AND members > 0")?
+            .exists([chat])
+    }
+
+    /// Most recent chat first. Direct chats without messages are left out: the phone
+    /// sends one for every contact.
+    pub fn chats(&self) -> Result<Vec<Chat>> {
+        let mut chats = self.db.prepare_cached(
+            "SELECT c.id, coalesce(nullif(p.name, ''), nullif(c.name, ''), p.push, ''), c.is_group,
+                 c.unread, c.draft, m.body, m.kind, m.timestamp, m.mentions, c.marked, c.pinned > 0,
+                 c.archived, c.muted_until, t.row, t.timestamp, t.kind, t.body, t.mentions,
+                 t.sender, t.id
+             FROM chats c LEFT JOIN messages t ON t.row = (SELECT row FROM messages
+                 WHERE c.pinned_message <> '' AND chat = c.id AND id = c.pinned_message
+                     AND revoked = 0 LIMIT 1) LEFT JOIN people p ON p.id = c.id LEFT JOIN messages m ON m.row = (
+                 SELECT row FROM messages WHERE chat = c.id ORDER BY timestamp DESC, row DESC LIMIT 1)
+             WHERE m.row IS NOT NULL OR c.is_group OR c.draft <> '' OR c.started
+             ORDER BY c.pinned DESC, m.timestamp DESC NULLS LAST, c.id",
+        )?;
+        let mut rows = chats.query([])?;
+        let mut found = Vec::new();
+        while let Some(r) = rows.next()? {
+            let id: String = r.get(0)?;
+            let is_group = r.get(2)?;
+            let mut name: String = r.get(1)?;
+            if name.is_empty() {
+                name = if is_group {
+                    "Grup tanpa nama".into()
+                } else {
+                    fallback_name(&id)
+                };
+            }
+            let mut last_body = r.get::<_, Option<String>>(5)?.unwrap_or_default();
+            self.name_mentions(
+                &mut last_body,
+                &r.get::<_, Option<String>>(8)?.unwrap_or_default(),
+            )?;
+            let pinned_message = match r.get(13)? {
+                Some(row) => {
+                    let timestamp = r.get(14)?;
+                    let mut body: String = r.get(16)?;
+                    self.name_mentions(&mut body, &r.get::<_, String>(17)?)?;
+                    let line = crate::view::one_line(Kind::from_i64(r.get(15)?), &body);
+                    let key = MessageKey {
+                        chat: id.clone(),
+                        sender: r.get(18)?,
+                        id: r.get(19)?,
+                    };
+                    let cursor = Cursor { timestamp, row };
+                    Some(Pinned { cursor, key, line })
+                }
+                None => None,
+            };
+            found.push(Chat {
+                pinned_message,
+                id,
+                name,
+                is_group,
+                unread: r.get(3)?,
+                draft: r.get(4)?,
+                marked: r.get(9)?,
+                pinned: r.get(10)?,
+                archived: r.get(11)?,
+                muted_until: r.get(12)?,
+                last_body,
+                last_kind: r.get::<_, Option<i64>>(6)?.map(Kind::from_i64),
+                last_timestamp: r.get::<_, Option<i64>>(7)?.unwrap_or(0),
+            });
+        }
+        Ok(found)
+    }
+
+    /// Replaces `@<user>` with `@<name>` for each address in `mentions`.
+    fn name_mentions(&self, body: &mut String, mentions: &str) -> Result<Vec<Mention>> {
+        let mut found: Vec<Mention> = Vec::new();
+        for address in mentions.split_whitespace() {
+            if found.iter().any(|m| m.address == address) {
+                continue;
+            }
+            let name = unused_name(self.person_name(address)?, address, &found);
+            *body = body.replace(&mention_token(address), &format!("@{name}"));
+            found.push(Mention {
+                address: address.into(),
+                name,
+            });
+        }
+        Ok(found)
+    }
+
+    fn select(&self, condition: &str, params: impl rusqlite::Params) -> Result<Vec<Message>> {
+        let sql = format!("SELECT {MESSAGE_COLUMNS} FROM {MESSAGES} WHERE {condition}");
+        let found = self
+            .db
+            .prepare_cached(&sql)?
+            .query_map(params, read_message)?
+            .collect::<Result<Vec<_>>>()?;
+        self.with_details(found)
+    }
+
+    /// Up to `limit` messages older than `before` (or the newest), oldest first.
+    pub fn messages(&self, chat: &str, before: Option<Cursor>, limit: u32) -> Result<Vec<Message>> {
+        let before = before.unwrap_or(Cursor {
+            timestamp: i64::MAX,
+            row: i64::MAX,
+        });
+        let mut found = self.select(
+            "m.chat = ?1 AND (m.timestamp, m.row) < (?2, ?3)
+             ORDER BY m.timestamp DESC, m.row DESC LIMIT ?4",
+            params![chat, before.timestamp, before.row, limit],
+        )?;
+        found.reverse();
+        Ok(found)
+    }
+
+    fn count_since(&self, chat: &str, first: Cursor) -> Result<u32> {
+        self.db.query_row(
+            "SELECT count(*) FROM messages WHERE chat = ?1 AND (timestamp, row) >= (?2, ?3)",
+            params![chat, first.timestamp, first.row],
+            |r| r.get(0),
+        )
+    }
+
+    /// From 20 messages before `target` to the newest, at most [`MOST`].
+    pub fn messages_from(&self, chat: &str, target: Cursor) -> Result<Vec<Message>> {
+        let newer = self.count_since(chat, target)?;
+        self.messages(chat, None, (newer + 20).clamp(PAGE, MOST))
+    }
+
+    /// From `first` to the newest, at most [`MOST`].
+    pub fn messages_since(&self, chat: &str, first: Cursor) -> Result<Vec<Message>> {
+        let newer = self.count_since(chat, first)?;
+        self.messages(chat, None, newer.min(MOST))
+    }
+
+    /// Newest first. Every word must match; the last may be incomplete.
+    pub fn search(&self, query: &str, limit: u32) -> Result<Vec<Message>> {
+        // Quoting each word keeps user input from being parsed as FTS5 syntax.
+        let words: Vec<String> = query
+            .split_whitespace()
+            .filter(|w| w.chars().any(char::is_alphanumeric))
+            .map(|w| format!("\"{}\"", w.replace('"', "\"\"")))
+            .collect();
+        if words.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT {MESSAGE_COLUMNS} FROM {MESSAGES} JOIN messages_fts f ON f.rowid = m.row
+             WHERE messages_fts MATCH ?1 ORDER BY m.timestamp DESC, m.row DESC LIMIT ?2"
+        );
+        let found = self
+            .db
+            .prepare_cached(&sql)?
+            .query_map(params![words.join(" ") + "*", limit], read_message)?
+            .collect::<Result<Vec<_>>>()?;
+        self.with_details(found)
+    }
+
+    /// Deletes all history, including text left in the search index and WAL. The files
+    /// of messages are the caller's to delete.
+    pub fn wipe(&self) -> Result<()> {
+        self.db.execute_batch(
+            "DELETE FROM chats; DELETE FROM people; DELETE FROM aliases; DELETE FROM trash;
+             DELETE FROM todo; DELETE FROM avatars; INSERT INTO messages_fts(messages_fts) VALUES ('rebuild');
+             VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
+        )
+    }
+
+    fn with_details(&self, mut messages: Vec<Message>) -> Result<Vec<Message>> {
+        let mut query = self.db.prepare_cached(
+            "SELECT emoji, count(*) FROM reactions WHERE message = ?1
+             GROUP BY emoji ORDER BY count(*) DESC, emoji",
+        )?;
+        // Answers to a status are ordinary messages.
+        let mut quoted = self.db.prepare_cached(
+            "SELECT m.sender, m.body, m.mentions, m.kind
+             FROM messages m WHERE m.chat IN (?1, 'status@broadcast') AND m.id = ?2 LIMIT 1",
+        )?;
+        let mut previews = self
+            .db
+            .prepare_cached("SELECT title, text FROM previews WHERE message = ?1")?;
+        for m in &mut messages {
+            if let Some(quote) = &mut m.quote {
+                let found = quoted
+                    .query_row(params![m.key.chat, quote.body], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get(3)?,
+                        ))
+                    })
+                    .optional()?;
+                *quote = match found {
+                    Some((sender, mut body, mentions, kind)) => {
+                        self.name_mentions(&mut body, &mentions)?;
+                        Quote {
+                            from_me: sender.is_empty(),
+                            author: if sender.is_empty() {
+                                String::new()
+                            } else {
+                                self.person_name(&sender)?
+                            },
+                            kind: Some(Kind::from_i64(kind)),
+                            body,
+                        }
+                    }
+                    None => Quote::default(),
+                };
+            }
+            if !m.key.from_me() {
+                m.sender_name = self.person_name(&m.key.sender)?;
+            }
+            if let Some(raw) = m.mentions.pop() {
+                m.mentions = self.name_mentions(&mut m.body, &raw.address)?;
+            }
+            if m.kind == Kind::Poll {
+                m.poll = self.poll_of(m.cursor.row)?;
+            }
+            if m.kind == Kind::Text && m.body.contains("http") {
+                m.link = previews
+                    .query_row([m.cursor.row], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .optional()?;
+            }
+            m.reactions = query
+                .query_map([m.cursor.row], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_>>()?;
+        }
+        Ok(messages)
+    }
+}
+
+fn read_message(r: &Row) -> Result<Message> {
+    Ok(Message {
+        cursor: Cursor {
+            row: r.get(0)?,
+            timestamp: r.get(1)?,
+        },
+        key: MessageKey {
+            chat: r.get(2)?,
+            sender: r.get(3)?,
+            id: r.get(4)?,
+        },
+        kind: Kind::from_i64(r.get(5)?),
+        body: r.get(6)?,
+        // Only the id for now; `with_details` fills in the rest.
+        quote: r.get::<_, Option<String>>(7)?.map(|id| Quote {
+            body: id,
+            ..Quote::default()
+        }),
+        sender_name: String::new(),
+        address: r.get(11)?,
+        forwarded: r.get(13)?,
+        media: match r.get::<_, Option<String>>(14)? {
+            Some(name) => Some(MediaInfo {
+                name,
+                size: r.get::<_, i64>(15)? as u64,
+                width: r.get(16)?,
+                height: r.get(17)?,
+                seconds: r.get(18)?,
+            }),
+            None => None,
+        },
+        // The raw list for now; `with_details` splits and names it.
+        mentions: vec![Mention {
+            address: r.get(12)?,
+            name: String::new(),
+        }],
+        status: Status::from_i64(r.get(8)?),
+        edited: r.get(9)?,
+        revoked: r.get(10)?,
+        starred: r.get(19)?,
+        poll: None,
+        link: None,
+        reactions: Vec::new(),
+    })
+}

@@ -1,0 +1,1388 @@
+use super::*;
+use std::sync::mpsc::Receiver;
+use whatsapp_rust::wacore::types::message::{MessageInfo, MessageSource};
+use whatsapp_rust::waproto::protobuf::MessageField;
+
+const ME: &str = "628111@s.whatsapp.net";
+const ME_LID: &str = "1@lid";
+const RANI: &str = "628222@s.whatsapp.net";
+const RANI_LID: &str = "2@lid";
+const GROUP: &str = "99@g.us";
+const T: i64 = 1_767_225_600;
+
+fn jid(s: &str) -> Jid {
+    s.parse().unwrap()
+}
+
+/// `alt` is the sender's other id, if WhatsApp told us.
+fn inbound(chat: &str, sender: &str, alt: &str, id: &str, message: wa::Message) -> InboundMessage {
+    let source = MessageSource {
+        chat: jid(chat),
+        sender: jid(sender),
+        is_from_me: sender == ME || sender == ME_LID,
+        is_group: chat.ends_with("g.us"),
+        sender_alt: (!alt.is_empty()).then(|| jid(alt)),
+        ..Default::default()
+    };
+    let info = MessageInfo {
+        source,
+        id: id.into(),
+        push_name: "Rani".into(),
+        timestamp: whatsapp_rust::time::from_secs(T).unwrap(),
+        ..Default::default()
+    };
+    InboundMessage::builder()
+        .message(Arc::new(message))
+        .info(Arc::new(info))
+        .build()
+}
+
+fn key(from_me: bool, participant: Option<&str>, id: &str) -> wa::MessageKey {
+    let mut key = wa::MessageKey::default();
+    key.from_me = Some(from_me);
+    key.participant = participant.map(Into::into);
+    key.id = Some(id.into());
+    key
+}
+
+fn protocol(
+    kind: wa::message::protocol_message::Type,
+    key: wa::MessageKey,
+    text: &str,
+) -> wa::Message {
+    let mut p = wa::message::ProtocolMessage::default();
+    p.r#type = Some(kind);
+    p.key = MessageField::some(key);
+    p.edited_message = MessageField::some(wa::Message::text(text));
+    let mut m = wa::Message::default();
+    m.protocol_message = MessageField::some(p);
+    m
+}
+
+fn reaction(key: wa::MessageKey, emoji: &str) -> wa::Message {
+    let mut r = wa::message::ReactionMessage::default();
+    r.key = MessageField::some(key);
+    r.text = Some(emoji.into());
+    let mut m = wa::Message::default();
+    m.reaction_message = MessageField::some(r);
+    m
+}
+
+/// Runs `test` with an engine that has no network, and what it told the UI.
+fn with_engine(test: impl FnOnce(&mut Engine, &Receiver<UiUpdate>)) {
+    let mut store = Store::in_memory().unwrap();
+    let (out, updates) = std::sync::mpsc::channel();
+    let send: Updates = Box::new(move |u| out.send(u).unwrap());
+    let mut engine = Engine::new(&mut store, &send);
+    engine.me = vec![ME.into(), ME_LID.into()];
+    test(&mut engine, &updates);
+}
+
+impl Engine<'_> {
+    fn receive(&mut self, m: InboundMessage) {
+        let (done, mut stored) = oneshot::channel();
+        self.input(From::Messages(vec![m], done)).unwrap();
+        assert!(stored.try_recv().unwrap(), "stored before acknowledging");
+    }
+
+    fn all(&self, chat: &str) -> Vec<Message> {
+        self.store.messages(chat, None, 100).unwrap()
+    }
+
+    fn text(&mut self, chat: &str, text: &str) {
+        self.command(Command::SendText {
+            chat: chat.into(),
+            text: text.into(),
+            quoted: None,
+            mentions: vec![],
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn redelivered_messages_are_stored_once() {
+    with_engine(|e, _| {
+        for _ in 0..2 {
+            e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("halo")));
+        }
+        let m = e.all(RANI);
+        assert_eq!((m.len(), m[0].body.as_str()), (1, "halo"));
+        let chat = &e.store.chats().unwrap()[0];
+        assert_eq!((chat.name.as_str(), chat.unread), ("Rani", 1));
+    });
+}
+
+#[test]
+fn both_ids_of_a_person_end_up_in_one_chat() {
+    with_engine(|e, updates| {
+        e.receive(inbound(RANI_LID, RANI_LID, "", "A", wa::Message::text("a")));
+        e.receive(inbound(RANI, RANI, "", "B", wa::Message::text("b")));
+        assert_eq!(e.store.chats().unwrap().len(), 2);
+        // The next message reveals that they are the same person.
+        let c = inbound(RANI_LID, RANI_LID, RANI, "C", wa::Message::text("c"));
+        e.receive(c);
+        let chats = e.store.chats().unwrap();
+        assert_eq!((chats.len(), chats[0].unread), (1, 3));
+        let m = e.all(RANI);
+        assert_eq!(m.len(), 3);
+        assert!(m.iter().all(|m| m.key.sender == RANI));
+        // Replies still go to the id each message came from.
+        assert_eq!(m[0].address, RANI_LID);
+        let moved = |u: &UiUpdate| matches!(u, UiUpdate::ChatMoved { from, to } if from == RANI_LID && to == RANI);
+        assert!(updates.try_iter().any(|u| moved(&u)));
+    });
+}
+
+#[test]
+fn edits_and_deletions_apply_only_to_the_senders_own_message() {
+    use wa::message::protocol_message::Type::{MESSAGE_EDIT, REVOKE};
+    with_engine(|e, _| {
+        let eve = "628333@s.whatsapp.net";
+        e.receive(inbound(GROUP, RANI, "", "A", wa::Message::text("asli")));
+        let edit = |text| protocol(MESSAGE_EDIT, key(true, None, "A"), text);
+        e.receive(inbound(GROUP, eve, "", "E1", edit("palsu")));
+        assert_eq!(e.all(GROUP)[0].body, "asli");
+        e.receive(inbound(GROUP, RANI, "", "E2", edit("baru")));
+        let m = &e.all(GROUP)[0];
+        assert!(m.edited && m.body == "baru");
+        let revoke = protocol(REVOKE, key(true, None, "A"), "");
+        e.receive(inbound(GROUP, eve, "", "R1", revoke.clone()));
+        assert!(!e.all(GROUP)[0].revoked);
+        e.receive(inbound(GROUP, RANI, "", "R2", revoke));
+        let m = &e.all(GROUP)[0];
+        assert!(m.revoked && m.body.is_empty());
+        assert_eq!(e.all(GROUP).len(), 1, "changes are not messages");
+    });
+}
+
+#[test]
+fn reactions_find_their_message_from_every_point_of_view() {
+    with_engine(|e, _| {
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("dari Rani")));
+        e.receive(inbound(RANI, ME, "", "B", wa::Message::text("dari aku")));
+        e.receive(inbound(
+            RANI,
+            RANI,
+            "",
+            "1",
+            reaction(key(true, None, "A"), "👍"),
+        ));
+        e.receive(inbound(
+            RANI,
+            RANI,
+            "",
+            "2",
+            reaction(key(false, None, "B"), "❤️"),
+        ));
+        e.receive(inbound(
+            RANI,
+            ME,
+            "",
+            "3",
+            reaction(key(false, None, "A"), "👍"),
+        ));
+        let m = e.all(RANI);
+        assert_eq!(m[0].reactions, [("👍".to_string(), 2)]);
+        assert_eq!(m[1].reactions, [("❤️".to_string(), 1)]);
+        // In a group the author is named, here by our hidden id.
+        e.receive(inbound(GROUP, ME, "", "C", wa::Message::text("grup")));
+        let mine = reaction(key(false, Some(ME_LID), "C"), "🙏");
+        e.receive(inbound(GROUP, RANI, "", "4", mine));
+        assert_eq!(e.all(GROUP)[0].reactions, [("🙏".to_string(), 1)]);
+    });
+}
+
+#[test]
+fn nothing_visible_is_dropped_and_view_once_is_never_kept() {
+    with_engine(|e, _| {
+        let mut picture = wa::message::ImageMessage::default();
+        picture.caption = Some("rahasia".into());
+        let mut image = wa::Message::default();
+        image.image_message = MessageField::some(picture);
+        let mut inner = wa::message::FutureProofMessage::default();
+        inner.message = MessageField::some(image.clone());
+        let mut once = wa::Message::default();
+        once.view_once_message_v2 = MessageField::some(inner);
+        let mut sticker = wa::Message::default();
+        sticker.sticker_message = MessageField::some(Default::default());
+        let mut keys = wa::Message::default();
+        keys.sender_key_distribution_message = MessageField::some(Default::default());
+        for (id, m) in [("1", image), ("2", once), ("3", sticker), ("4", keys)] {
+            e.receive(inbound(RANI, RANI, "", id, m));
+        }
+        let shown: Vec<_> = e.all(RANI).into_iter().map(|m| (m.kind, m.body)).collect();
+        assert_eq!(
+            shown,
+            [
+                (Kind::Image, "rahasia".to_string()),
+                (Kind::Unsupported, String::new()),
+                (Kind::Sticker, String::new())
+            ]
+        );
+        // Channels are fetched when looked at.
+        let post = inbound(
+            "5@newsletter",
+            "5@newsletter",
+            "",
+            "5",
+            wa::Message::text("x"),
+        );
+        e.receive(post);
+        assert_eq!(e.store.chats().unwrap().len(), 1);
+    });
+}
+
+#[test]
+fn an_undecryptable_message_waits_for_its_resend() {
+    with_engine(|e, _| {
+        let m = inbound(RANI, RANI, "", "A", wa::Message::text("akhirnya"));
+        e.ingest(|i| i.undecryptable(&m.info)).unwrap();
+        assert_eq!(e.all(RANI)[0].kind, Kind::Waiting);
+        e.receive(m.clone());
+        // A late failure report must not hide the text again.
+        e.ingest(|i| i.undecryptable(&m.info)).unwrap();
+        let all = e.all(RANI);
+        assert_eq!((all.len(), all[0].body.as_str()), (1, "akhirnya"));
+        assert_eq!(e.store.chats().unwrap()[0].unread, 1);
+    });
+}
+
+fn sent_ids(e: &Engine) -> Vec<String> {
+    let sent = e.sent.borrow();
+    let ids = sent.iter().filter_map(|j| match j {
+        Job::Text { id, .. } => Some(id.clone()),
+        _ => None,
+    });
+    ids.collect()
+}
+
+#[test]
+fn messages_written_offline_go_out_in_order_after_reconnecting() {
+    with_engine(|e, _| {
+        e.store.upsert_chat(RANI, "", false).unwrap();
+        e.text(RANI, "satu");
+        e.text(RANI, "dua");
+        assert!(sent_ids(e).is_empty());
+        e.connected().unwrap();
+        assert_eq!(sent_ids(e), ["test-0", "test-1"]);
+        // Lost connection before WhatsApp accepted them: same ids again.
+        e.input(From::SendFailed("test-0".into())).unwrap();
+        assert_eq!(e.all(RANI)[0].status, Status::Failed);
+        e.command(Command::Retry {
+            target: e.all(RANI)[0].key.clone(),
+        })
+        .unwrap();
+        assert_eq!(sent_ids(e), ["test-0", "test-1", "test-0"]);
+        e.online = false;
+        e.input(From::SendFailed("test-1".into())).unwrap();
+        assert_eq!(e.all(RANI)[1].status, Status::Pending);
+    });
+}
+
+#[test]
+fn own_messages_come_last_even_when_the_pc_clock_is_slow() {
+    with_engine(|e, _| {
+        let hours_ahead = now() + 7 * 3600;
+        let mut m = inbound(RANI, RANI, "", "A", wa::Message::text("lama"));
+        let mut info = (*m.info).clone();
+        info.timestamp = whatsapp_rust::time::from_secs(hours_ahead).unwrap();
+        m.info = Arc::new(info);
+        e.receive(m);
+        e.text(RANI, "baru");
+        let all = e.all(RANI);
+        assert_eq!(all[1].body, "baru");
+        // WhatsApp's own time replaces our guess, and corrects the next one.
+        let ack = whatsapp_rust::types::events::ServerAck::builder()
+            .id(all[1].key.id.clone())
+            .class("message".to_string())
+            .timestamp(whatsapp_rust::time::from_secs(hours_ahead + 60).unwrap())
+            .build();
+        e.event(&Arc::new(Event::ServerAck(ack))).unwrap();
+        let sent = &e.all(RANI)[1];
+        assert_eq!(
+            (sent.status, sent.cursor.timestamp),
+            (Status::Sent, hours_ahead + 60)
+        );
+        assert!((e.server_now() - hours_ahead - 60).abs() <= 2);
+    });
+}
+
+#[test]
+fn forwarding_works_with_an_outdated_id_and_is_marked() {
+    with_engine(|e, updates| {
+        e.receive(inbound(
+            RANI_LID,
+            RANI_LID,
+            "",
+            "A",
+            wa::Message::text("kabar"),
+        ));
+        let source = e.all(RANI_LID)[0].key.clone();
+        e.ingest(|i| i.link(&jid(RANI_LID), &jid(RANI))).unwrap();
+        e.store.upsert_chat(GROUP, "Grup", true).unwrap();
+        e.connected().unwrap();
+        e.command(Command::Forward {
+            source: source.clone(),
+            chats: vec![GROUP.into(), RANI_LID.into()],
+        })
+        .unwrap();
+        for chat in [GROUP, RANI] {
+            let m = e.all(chat).pop().unwrap();
+            assert!(m.forwarded && m.body == "kabar" && m.key.from_me());
+        }
+        let sent = e.sent.borrow();
+        let forwarded = |j: &&Job| {
+            matches!(
+                j,
+                Job::Text {
+                    forwarded: true,
+                    ..
+                }
+            )
+        };
+        assert_eq!(sent.iter().filter(forwarded).count(), 2);
+        drop(sent);
+        // Never fail silently.
+        updates.try_iter().for_each(drop);
+        let missing = MessageKey {
+            id: "x".into(),
+            ..source
+        };
+        e.command(Command::Forward {
+            source: missing,
+            chats: vec![],
+        })
+        .unwrap();
+        assert!(updates.try_iter().any(|u| matches!(u, UiUpdate::Error(_))));
+    });
+}
+
+#[test]
+fn members_are_offered_before_whatsapp_answers() {
+    with_engine(|e, updates| {
+        e.receive(inbound(
+            GROUP,
+            RANI_LID,
+            RANI,
+            "A",
+            wa::Message::text("hai"),
+        ));
+        updates.try_iter().for_each(drop);
+        e.command(Command::LoadMembers { chat: GROUP.into() })
+            .unwrap();
+        let expected = Mention {
+            address: RANI_LID.into(),
+            name: "Rani".into(),
+        };
+        let offered = |u: UiUpdate| matches!(u, UiUpdate::Members { members, .. } if members == [expected.clone()]);
+        assert!(updates.try_iter().any(offered));
+    });
+}
+
+#[test]
+fn group_ticks_wait_for_everyone() {
+    with_engine(|e, _| {
+        e.store.upsert_chat(GROUP, "Grup", true).unwrap();
+        e.store.set_members(GROUP, 3).unwrap();
+        e.text(GROUP, "halo");
+        let status = |e: &Engine| e.all(GROUP)[0].status;
+        let receipt = |person: &str, s| {
+            e.store.group_receipt("test-0", person, s).unwrap();
+            status(e)
+        };
+        assert_eq!(receipt("a", Status::Read), Status::Pending);
+        assert_eq!(receipt("a", Status::Delivered), Status::Pending);
+        assert_eq!(receipt("b", Status::Delivered), Status::Delivered);
+        assert_eq!(receipt("b", Status::Read), Status::Read);
+    });
+}
+
+#[test]
+fn read_receipts_wait_for_a_connection_and_go_to_the_right_sender() {
+    with_engine(|e, _| {
+        let eve = "628333@s.whatsapp.net";
+        for (sender, id) in [(RANI, "1"), (eve, "2"), (RANI, "3")] {
+            e.receive(inbound(GROUP, sender, "", id, wa::Message::text("x")));
+        }
+        let read = Command::MarkRead { chat: GROUP.into() };
+        e.command(read).unwrap();
+        assert_eq!(e.store.chats().unwrap()[0].unread, 0);
+        assert!(e.sent.borrow().is_empty());
+        // Arrived after reading, so it must not be reported as read.
+        e.receive(inbound(GROUP, eve, "", "4", wa::Message::text("x")));
+        e.connected().unwrap();
+        let sent = e.sent.borrow();
+        let reads = sent.iter().find_map(|j| match j {
+            Job::Read {
+                count, by_sender, ..
+            } => Some((*count, by_sender.clone())),
+            _ => None,
+        });
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let expected = vec![(jid(RANI), ids(&["3", "1"])), (jid(eve), ids(&["2"]))];
+        assert_eq!(reads, Some((3, expected)));
+        drop(sent);
+        e.input(From::ReadsSent(GROUP.into(), 3)).unwrap();
+        assert!(e.store.unsent_reads().unwrap().is_empty());
+    });
+}
+
+#[test]
+fn reading_on_the_phone_leaves_only_newer_messages_unread() {
+    with_engine(|e, _| {
+        for id in ["1", "2", "3"] {
+            e.receive(inbound(RANI, RANI, "", id, wa::Message::text("x")));
+        }
+        assert!(e.store.read_elsewhere(RANI, &["2".into()]).unwrap());
+        assert_eq!(e.store.chats().unwrap()[0].unread, 1);
+        e.receive(inbound(
+            RANI,
+            ME,
+            "",
+            "4",
+            wa::Message::text("balas dari HP"),
+        ));
+        assert_eq!(e.store.chats().unwrap()[0].unread, 0);
+    });
+}
+
+#[test]
+fn mentions_are_shown_by_name_and_sent_by_id() {
+    with_engine(|e, _| {
+        e.store.link(RANI_LID, RANI).unwrap();
+        e.store.set_person(RANI, "Rani Putri").unwrap();
+        let mut context = wa::ContextInfo::default();
+        context.mentioned_jid = vec![RANI_LID.into()];
+        let m = wa::Message::text_with_context("halo @2, siap?", context);
+        e.receive(inbound(GROUP, "628333@s.whatsapp.net", "", "A", m));
+        let m = e.all(GROUP).remove(0);
+        assert_eq!(m.body, "halo @Rani Putri, siap?");
+        let sent = to_wire(m.body, m.mentions);
+        assert_eq!(sent, ("halo @2, siap?".into(), vec![RANI_LID.into()]));
+        let person = |name: &str, address: &str| Mention {
+            name: name.into(),
+            address: address.into(),
+        };
+        let people = vec![
+            person("Ani", "5@lid"),
+            person("Anita", "6@lid"),
+            person("Budi", "7@lid"),
+        ];
+        let sent = to_wire("@Anita @Ani".into(), people);
+        assert_eq!(sent, ("@6 @5".into(), vec!["6@lid".into(), "5@lid".into()]));
+    });
+}
+
+#[test]
+fn disappearing_messages_disappear_here_too() {
+    with_engine(|e, _| {
+        let mut m = inbound(RANI, RANI, "", "A", wa::Message::text("sebentar"));
+        m.ephemeral_expiration = Some(60);
+        e.receive(m);
+        assert_eq!(e.store.expiration(RANI).unwrap(), 60);
+        assert!(e.store.purge_expired(T + 59).unwrap().is_empty());
+        assert_eq!(e.store.purge_expired(T + 60).unwrap(), [RANI]);
+        assert!(e.all(RANI).is_empty());
+    });
+}
+
+#[test]
+fn history_keeps_order_status_and_reactions() {
+    with_engine(|e, _| {
+        let old = |id: &str, from_me: bool, t: i64, m: wa::Message| {
+            let mut w = wa::WebMessageInfo::default();
+            w.key = MessageField::some(key(from_me, None, id));
+            w.message = MessageField::some(m);
+            w.message_timestamp = Some(t as u64);
+            w.status = Some(wa::web_message_info::Status::READ);
+            w
+        };
+        let mut liked = old("2", true, T, wa::Message::text("dua"));
+        let mut r = wa::Reaction::default();
+        r.key = MessageField::some(key(false, None, "x"));
+        r.text = Some("👍".into());
+        liked.reactions = vec![r];
+        let mut deleted = old("3", false, T + 5, wa::Message::default());
+        deleted.message_stub_type = Some(wa::web_message_info::StubType::REVOKE);
+        let newest_first = [
+            deleted,
+            liked,
+            old("1", false, T, wa::Message::text("satu")),
+        ];
+        let mut c = wa::Conversation::default();
+        c.id = RANI_LID.into();
+        c.pn_jid = Some(RANI.into());
+        c.name = Some("Rani".into());
+        c.unread_count = Some(2);
+        c.messages = newest_first
+            .into_iter()
+            .map(|w| {
+                let mut m = wa::HistorySyncMsg::default();
+                m.message = MessageField::some(w);
+                m
+            })
+            .collect();
+        for _ in 0..2 {
+            e.ingest(|i| i.history(&c)).unwrap();
+        }
+        let m = e.all(RANI);
+        let ids: Vec<_> = m.iter().map(|m| m.key.id.as_str()).collect();
+        assert_eq!(ids, ["1", "2", "3"]);
+        assert_eq!(m[1].status, Status::Read);
+        assert_eq!(m[1].reactions, [("👍".to_string(), 1)]);
+        assert!(m[2].revoked);
+        let chat = &e.store.chats().unwrap()[0];
+        assert_eq!((chat.name.as_str(), chat.unread), ("Rani", 2));
+    });
+}
+
+#[test]
+fn only_our_own_sent_messages_can_be_changed() {
+    with_engine(|e, updates| {
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("a")));
+        e.online = true;
+        let target = e.all(RANI)[0].key.clone();
+        e.command(Command::Revoke {
+            target: target.clone(),
+        })
+        .unwrap();
+        assert!(updates.try_iter().any(|u| matches!(u, UiUpdate::Error(_))));
+        assert!(e.sent.borrow().is_empty());
+        e.command(Command::React {
+            target,
+            emoji: "👍".into(),
+        })
+        .unwrap();
+        assert!(
+            matches!(&e.sent.borrow()[..], [Job::Change { author: Some(a), .. }] if *a == jid(RANI))
+        );
+    });
+}
+
+#[test]
+fn data_of_the_old_app_is_moved_once_it_is_closed() {
+    let root = std::env::temp_dir().join(format!("walrust-adopt-{}", std::process::id()));
+    let (old, new) = (root.join("Enteng"), root.join("Walrust"));
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("session.db"), "sesi").unwrap();
+    let open = lock(&old).unwrap();
+    assert!(adopt_old_data(&new).is_err());
+    assert!(old.exists() && !new.exists());
+    drop(open);
+    adopt_old_data(&new).unwrap();
+    assert_eq!(std::fs::read(new.join("session.db")).unwrap(), b"sesi");
+    assert!(!old.exists());
+    // Never replaces data that is already there.
+    std::fs::create_dir_all(&old).unwrap();
+    adopt_old_data(&new).unwrap();
+    assert!(old.exists() && new.join("session.db").exists());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+fn photo(caption: &str) -> wa::Message {
+    let mut image = wa::message::ImageMessage::default();
+    image.direct_path = Some("/v/foto".into());
+    image.media_key = Some(vec![7; 32]);
+    image.file_length = Some(1234);
+    (image.width, image.height) = (Some(1600), Some(900));
+    image.mimetype = Some("image/jpeg".into());
+    image.caption = Some(caption.into());
+    image.jpeg_thumbnail = Some(vec![1, 2, 3]);
+    let mut context = wa::ContextInfo::default();
+    context.stanza_id = Some("Q".into());
+    image.context_info = MessageField::some(context);
+    let mut m = wa::Message::default();
+    m.image_message = MessageField::some(image);
+    m
+}
+
+fn arrivals(updates: &Receiver<UiUpdate>) -> Vec<(String, String)> {
+    let arrived = updates.try_iter().filter_map(|u| match u {
+        UiUpdate::Arrived {
+            chat_name, message, ..
+        } => Some((chat_name, message.body)),
+        _ => None,
+    });
+    arrived.collect()
+}
+
+#[test]
+fn photos_keep_their_source_and_can_be_forwarded_without_uploading() {
+    with_engine(|e, _| {
+        e.clock_skew = T - now();
+        e.receive(inbound(RANI, RANI, "", "P", photo("pantai")));
+        let m = e.all(RANI).remove(0);
+        let info = m.media.clone().unwrap();
+        assert_eq!((m.kind, m.body.as_str()), (Kind::Image, "pantai"));
+        assert_eq!((info.width, info.height, info.size), (1600, 900, 1234));
+        let stored = e.store.media(m.cursor.row).unwrap().unwrap();
+        assert_eq!(stored.thumbnail, [1, 2, 3]);
+        // Neither the caption nor the quote may leak into a forwarded copy.
+        let kept = files::message(&stored, String::new(), None).unwrap();
+        let image = kept.image_message.as_option().unwrap();
+        assert!(image.caption.is_none() && !image.context_info.is_set());
+
+        e.online = true;
+        e.store.upsert_chat(GROUP, "Arisan", true).unwrap();
+        e.command(Command::Forward {
+            source: m.key,
+            chats: vec![GROUP.into()],
+        })
+        .unwrap();
+        let sent = e.sent.borrow();
+        let job = sent.iter().find_map(|j| match j {
+            Job::Text {
+                media: Some(media),
+                body,
+                forwarded: true,
+                ..
+            } => Some((media, body)),
+            _ => None,
+        });
+        let (media, body) = job.expect("forwarded at once");
+        assert_eq!(
+            (media.source.clone(), body.as_str()),
+            (stored.source, "pantai")
+        );
+        let wire = files::message(media, body.clone(), None).unwrap();
+        let image = wire.image_message.as_option().unwrap();
+        assert_eq!(image.direct_path.as_deref(), Some("/v/foto"));
+        assert_eq!(image.caption.as_deref(), Some("pantai"));
+    });
+}
+
+#[test]
+fn view_once_photos_are_never_kept() {
+    with_engine(|e, _| {
+        let mut m = photo("rahasia");
+        if let Some(image) = m.image_message.as_option_mut() {
+            image.view_once = Some(true);
+        }
+        e.receive(inbound(RANI, RANI, "", "V", m));
+        let m = e.all(RANI).remove(0);
+        assert_eq!((m.kind, m.body.as_str()), (Kind::Unsupported, ""));
+        assert!(m.media.is_none());
+    });
+}
+
+#[test]
+fn our_files_wait_for_their_upload_and_keep_their_caption() {
+    with_engine(|e, _| {
+        e.online = true;
+        let media = Media {
+            name: "nota.pdf".into(),
+            file: "a/nota.pdf".into(),
+            ..Media::default()
+        };
+        let mut uploaded = wa::Message::default();
+        let mut document = wa::message::DocumentMessage::default();
+        document.direct_path = Some("/v/nota".into());
+        document.media_key = Some(vec![7; 32]);
+        document.file_name = Some("nota.pdf".into());
+        uploaded.document_message = MessageField::some(document);
+        let source = files::describe(&uploaded).unwrap().source;
+
+        e.store.upsert_chat(RANI, "", false).unwrap();
+        e.input(From::Prepared(Box::new(Outgoing {
+            chat: RANI.into(),
+            kind: Kind::Document,
+            body: ingest::with_name("nota.pdf", "ini ya"),
+            mentions: vec![],
+            quoted_id: None,
+            forwarded: false,
+            media: Some(media),
+        })))
+        .unwrap();
+        let m = e.all(RANI).remove(0);
+        assert_eq!(m.status, Status::Pending);
+        assert!(
+            e.sent.borrow().is_empty(),
+            "nothing to send before the upload"
+        );
+        // Text written meanwhile does not wait for the file.
+        e.text(RANI, "duluan");
+        assert_eq!(e.sent.borrow().len(), 1);
+
+        e.input(From::Uploaded {
+            row: m.cursor.row,
+            id: m.key.id.clone(),
+            source: Some(source),
+        })
+        .unwrap();
+        let captions: Vec<_> = e
+            .sent
+            .borrow()
+            .iter()
+            .filter_map(|j| match j {
+                Job::Text { media, body, .. } => media.as_ref().map(|_| body.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(captions, ["ini ya"]);
+    });
+}
+
+#[test]
+fn a_failed_upload_can_be_retried_but_not_while_offline() {
+    with_engine(|e, _| {
+        e.online = true;
+        e.store.upsert_chat(RANI, "", false).unwrap();
+        let outgoing = Outgoing {
+            chat: RANI.into(),
+            kind: Kind::Image,
+            body: String::new(),
+            mentions: vec![],
+            quoted_id: None,
+            forwarded: false,
+            media: Some(Media::default()),
+        };
+        e.input(From::Prepared(Box::new(outgoing))).unwrap();
+        let m = e.all(RANI).remove(0);
+        let failed = || From::Uploaded {
+            row: m.cursor.row,
+            id: m.key.id.clone(),
+            source: None,
+        };
+        e.online = false;
+        e.input(failed()).unwrap();
+        assert_eq!(e.all(RANI)[0].status, Status::Pending);
+        assert!(e.uploading.is_empty());
+        e.online = true;
+        e.send_pending().unwrap();
+        assert_eq!(e.uploading.len(), 1, "tried again after reconnecting");
+        e.input(failed()).unwrap();
+        assert_eq!(e.all(RANI)[0].status, Status::Failed);
+    });
+}
+
+#[test]
+fn only_new_messages_from_others_in_unmuted_chats_notify() {
+    with_engine(|e, updates| {
+        e.store.upsert_chat(GROUP, "Arisan", true).unwrap();
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("halo")));
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("halo")));
+        e.receive(inbound(RANI, ME, "", "B", wa::Message::text("dari HP")));
+        e.receive(inbound(GROUP, RANI, "", "C", wa::Message::text("arisan")));
+        let expected = [("Rani", "halo"), ("Arisan", "arisan")];
+        assert_eq!(
+            arrivals(updates),
+            expected.map(|(a, b)| (a.into(), b.into()))
+        );
+
+        e.store.set_muted(GROUP, ingest::muted_until(-1)).unwrap();
+        e.receive(inbound(GROUP, RANI, "", "D", wa::Message::text("sunyi")));
+        let mut late = inbound(RANI, RANI, "", "E", wa::Message::text("tadi malam"));
+        Arc::make_mut(&mut late.info).is_offline = true;
+        e.receive(late);
+        assert_eq!(arrivals(updates), []);
+        assert_eq!(e.all(RANI).len(), 3, "stored all the same");
+
+        e.store.set_muted(GROUP, 1).unwrap();
+        e.receive(inbound(GROUP, RANI, "", "F", wa::Message::text("lagi")));
+        assert_eq!(arrivals(updates).len(), 1, "a mute that ended");
+    });
+}
+
+#[test]
+fn mute_times_come_in_two_units() {
+    assert_eq!(ingest::muted_until(-1), i64::MAX);
+    assert_eq!(ingest::muted_until(1_767_225_600_000), 1_767_225_600);
+    assert_eq!(ingest::muted_until(1_767_225_600), 1_767_225_600);
+    assert_eq!(ingest::muted_until(0), 0);
+}
+
+#[test]
+fn a_file_goes_away_with_its_message() {
+    with_engine(|e, updates| {
+        e.folder = std::env::temp_dir().join(format!("walrust-trash-{}", std::process::id()));
+        let (name, path) = media::new_file(&e.folder, "", "image/jpeg").unwrap();
+        e.receive(inbound(RANI, RANI, "", "P", photo("")));
+        let row = e.all(RANI)[0].cursor.row;
+        e.fetched(row, Some((name, None))).unwrap();
+        assert!(path.exists());
+        let revoke = protocol(
+            wa::message::protocol_message::Type::REVOKE,
+            key(false, None, "P"),
+            "",
+        );
+        e.receive(inbound(RANI, RANI, "", "R", revoke));
+        assert!(e.all(RANI)[0].media.is_none());
+        e.tick(e.purge_at, T).unwrap();
+        assert!(!path.exists());
+        assert!(e.store.trash().unwrap().is_empty());
+
+        // Deleted while the download was still running.
+        let (name, path) = media::new_file(&e.folder, "", "image/jpeg").unwrap();
+        e.fetched(row, Some((name, None))).unwrap();
+        assert!(!path.exists());
+        std::fs::remove_dir_all(&e.folder).unwrap();
+
+        updates.try_iter().for_each(drop);
+        e.command(Command::LoadPicture {
+            row,
+            side: 100,
+            full: false,
+        })
+        .unwrap();
+        assert_eq!(
+            updates.try_iter().last(),
+            Some(UiUpdate::PictureFailed(row))
+        );
+    });
+}
+
+#[test]
+fn typing_ends_with_the_connection_and_the_open_chat_is_watched_again() {
+    with_engine(|e, updates| {
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("hai")));
+        e.connected().unwrap();
+        let open = Command::LoadMessages {
+            chat: RANI.into(),
+            before: None,
+        };
+        e.command(open).unwrap();
+        let until = Instant::now() + TYPING_SHOWN;
+        e.typing.insert((RANI.into(), RANI.into()), until);
+        updates.try_iter().for_each(drop);
+        let gone = whatsapp_rust::types::events::Disconnected::builder()
+            .reason(whatsapp_rust::wacore::net::DisconnectReason::StreamEnded)
+            .build();
+        e.event(&Arc::new(Event::Disconnected(gone))).unwrap();
+        let stopped = UiUpdate::Typing {
+            chat: RANI.into(),
+            names: vec![],
+        };
+        assert!(updates.try_iter().any(|u| u == stopped));
+        e.connected().unwrap();
+        let watched = |j: &&Job| matches!(j, Job::Watch(_));
+        assert_eq!(e.sent.borrow().iter().filter(watched).count(), 2);
+    });
+}
+
+#[test]
+fn nobody_can_delete_our_message_in_a_direct_chat() {
+    use wa::message::protocol_message::Type::REVOKE;
+    with_engine(|e, _| {
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("hai")));
+        e.text(RANI, "punyaku");
+        let own = e.all(RANI).pop().unwrap();
+        let fake = protocol(REVOKE, key(false, Some(ME), &own.key.id), "");
+        e.receive(inbound(RANI, RANI, "", "B", fake));
+        assert!(e.all(RANI).iter().all(|m| !m.revoked));
+    });
+}
+
+#[test]
+fn people_with_the_same_name_are_mentioned_separately() {
+    with_engine(|e, _| {
+        e.store.upsert_chat(GROUP, "Grup", true).unwrap();
+        for id in ["628333@s.whatsapp.net", "628444@s.whatsapp.net"] {
+            e.store.set_push_name(id, "Budi").unwrap();
+        }
+        let budi = |id: &str, name: &str| Mention {
+            address: id.into(),
+            name: name.into(),
+        };
+        e.command(Command::SendText {
+            chat: GROUP.into(),
+            text: "@Budi dan @Budi (2)".into(),
+            quoted: None,
+            mentions: vec![
+                budi("628333@s.whatsapp.net", "Budi"),
+                budi("628444@s.whatsapp.net", "Budi (2)"),
+            ],
+        })
+        .unwrap();
+        e.store.set_members(GROUP, 3).unwrap();
+        e.connected().unwrap();
+        let sent = e.sent.borrow();
+        let body = sent.iter().find_map(|j| match j {
+            Job::Text { body, mentions, .. } => Some((body.as_str(), mentions.len())),
+            _ => None,
+        });
+        assert_eq!(body, Some(("@628333 dan @628444", 2)));
+    });
+}
+
+#[test]
+fn profile_photos_are_kept_and_asked_for_once_a_day() {
+    with_engine(|e, updates| {
+        let mut jpeg = Vec::new();
+        let image = image::RgbImage::from_pixel(8, 8, image::Rgb([200, 30, 30]));
+        image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+            .encode_image(&image)
+            .unwrap();
+        let load = || Command::LoadAvatar { id: RANI.into() };
+        // Offline: remembered for later.
+        e.command(load()).unwrap();
+        assert!(e.faces.contains(RANI));
+        let found = avatars::Found::New {
+            picture: "7".into(),
+            jpeg,
+        };
+        e.input(From::Avatar(RANI.into(), Some(found))).unwrap();
+        e.faces.clear();
+        updates.try_iter().for_each(drop);
+        e.command(load()).unwrap();
+        let shown = |u: UiUpdate| {
+            matches!(
+                u,
+                UiUpdate::Avatar {
+                    picture: Some(_),
+                    ..
+                }
+            )
+        };
+        assert!(updates.try_iter().any(shown));
+        assert!(e.faces.is_empty(), "still fresh");
+        // Removed by its owner.
+        e.input(From::Avatar(RANI.into(), Some(avatars::Found::Nothing)))
+            .unwrap();
+        let empty = |u: UiUpdate| matches!(u, UiUpdate::Avatar { picture: None, .. });
+        assert!(updates.try_iter().any(empty));
+        // A failure is no answer.
+        e.input(From::Avatar(RANI.into(), None)).unwrap();
+        assert!(e.faces.contains(RANI));
+    });
+}
+
+#[test]
+fn old_files_are_uploaded_again_when_forwarded() {
+    with_engine(|e, updates| {
+        let name = format!("walrust-old-{}", std::process::id());
+        e.folder = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&e.folder).unwrap();
+        e.store.upsert_chat(GROUP, "Grup", true).unwrap();
+        // Sent at T, which is long ago.
+        e.receive(inbound(RANI, RANI, "", "A", photo("lama")));
+        let m = e.all(RANI).pop().unwrap();
+        let forward = || Command::Forward {
+            source: m.key.clone(),
+            chats: vec![GROUP.into()],
+        };
+        e.command(forward()).unwrap();
+        assert!(e.all(GROUP).is_empty(), "has to be downloaded first");
+        assert!(updates.try_iter().any(|u| matches!(u, UiUpdate::Error(_))));
+
+        std::fs::write(e.folder.join("a.jpg"), "isi").unwrap();
+        e.store.set_file(m.cursor.row, "a.jpg").unwrap();
+        e.command(forward()).unwrap();
+        let copy = e.all(GROUP).pop().unwrap();
+        let media = e.store.media(copy.cursor.row).unwrap().unwrap();
+        assert!(media.source.is_empty() && media.file != "a.jpg");
+        assert_eq!(std::fs::read(e.folder.join(&media.file)).unwrap(), b"isi");
+        std::fs::remove_dir_all(&e.folder).unwrap();
+    });
+}
+
+fn playable(kind: Kind) -> wa::Message {
+    let (path, key) = (Some("/v/file".to_string()), Some(vec![7; 32]));
+    let mut m = wa::Message::default();
+    match kind {
+        Kind::Video => {
+            let mut v = wa::message::VideoMessage::default();
+            (v.direct_path, v.media_key) = (path, key);
+            (v.seconds, v.width, v.height) = (Some(83), Some(1280), Some(720));
+            v.caption = Some("liburan".into());
+            v.mimetype = Some("video/mp4".into());
+            m.video_message = MessageField::some(v);
+        }
+        Kind::Audio => {
+            let mut a = wa::message::AudioMessage::default();
+            (a.direct_path, a.media_key) = (path, key);
+            (a.seconds, a.ptt) = (Some(7), Some(true));
+            // Never trusted to be more than sound.
+            a.mimetype = Some("application/x-msdownload".into());
+            m.audio_message = MessageField::some(a);
+        }
+        _ => {
+            let mut s = wa::message::StickerMessage::default();
+            (s.direct_path, s.media_key) = (path, key);
+            m.sticker_message = MessageField::some(s);
+        }
+    }
+    m
+}
+
+#[test]
+fn videos_sounds_and_stickers_can_be_shown_and_forwarded() {
+    with_engine(|e, _| {
+        e.clock_skew = T - now();
+        e.online = true;
+        e.store.upsert_chat(GROUP, "Keluarga", true).unwrap();
+        for kind in [Kind::Video, Kind::Audio, Kind::Sticker] {
+            let id = format!("{kind:?}");
+            e.receive(inbound(RANI, RANI, "", &id, playable(kind)));
+            let m = e.all(RANI).into_iter().find(|m| m.key.id == id).unwrap();
+            assert_eq!(m.kind, kind);
+            let media = e.store.media(m.cursor.row).unwrap().unwrap();
+            assert!(!media.source.is_empty() && media.name.is_empty());
+            e.command(Command::Forward {
+                source: m.key,
+                chats: vec![GROUP.into()],
+            })
+            .unwrap();
+        }
+        let seconds: Vec<_> = e
+            .all(RANI)
+            .iter()
+            .map(|m| m.media.as_ref().unwrap().seconds)
+            .collect();
+        assert_eq!(seconds, [83, 7, 0]);
+        let row = e.all(RANI)[1].cursor.row;
+        assert_eq!(e.store.media(row).unwrap().unwrap().mime, "audio/ogg");
+        let sent = e.sent.borrow();
+        let forwarded = sent.iter().filter_map(|job| match job {
+            Job::Text {
+                media: Some(m),
+                body,
+                ..
+            } => files::message(m, body.clone(), None),
+            _ => None,
+        });
+        let forwarded: Vec<_> = forwarded.collect();
+        assert_eq!(forwarded.len(), 3);
+        let caption = forwarded[0]
+            .video_message
+            .as_option()
+            .unwrap()
+            .caption
+            .as_deref();
+        assert_eq!(caption, Some("liburan"));
+        assert!(forwarded[1].audio_message.is_set() && forwarded[2].sticker_message.is_set());
+    });
+}
+
+#[test]
+fn view_once_videos_and_sounds_are_never_kept() {
+    with_engine(|e, _| {
+        for kind in [Kind::Video, Kind::Audio] {
+            let mut flagged = playable(kind);
+            if let Some(v) = flagged.video_message.as_option_mut() {
+                v.view_once = Some(true);
+            }
+            if let Some(a) = flagged.audio_message.as_option_mut() {
+                a.view_once = Some(true);
+            }
+            let mut wrapped = wa::Message::default();
+            let mut inner = wa::message::FutureProofMessage::default();
+            inner.message = MessageField::some(playable(kind));
+            wrapped.view_once_message_v2_extension = MessageField::some(inner);
+            e.receive(inbound(RANI, RANI, "", &format!("{kind:?}1"), flagged));
+            e.receive(inbound(RANI, RANI, "", &format!("{kind:?}2"), wrapped));
+        }
+        let all = e.all(RANI);
+        assert_eq!(all.len(), 4);
+        for m in all {
+            assert!(m.kind == Kind::Unsupported && m.media.is_none(), "{m:?}");
+        }
+    });
+}
+
+#[test]
+fn chats_follow_what_the_phone_does_with_them() {
+    use whatsapp_rust::types::events::{ArchiveUpdate, PinUpdate, StarUpdate};
+    with_engine(|e, updates| {
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("halo")));
+        let time = whatsapp_rust::time::from_secs(T).unwrap();
+        let mut pin = wa::sync_action_value::PinAction::default();
+        pin.pinned = Some(true);
+        let mut archive = wa::sync_action_value::ArchiveChatAction::default();
+        archive.archived = Some(true);
+        let mut star = wa::sync_action_value::StarAction::default();
+        star.starred = Some(true);
+        let events = [
+            Event::PinUpdate(
+                PinUpdate::builder()
+                    .jid(jid(RANI))
+                    .timestamp(time)
+                    .action(Box::new(pin))
+                    .from_full_sync(false)
+                    .build(),
+            ),
+            Event::ArchiveUpdate(
+                ArchiveUpdate::builder()
+                    .jid(jid(RANI))
+                    .timestamp(time)
+                    .action(Box::new(archive))
+                    .from_full_sync(false)
+                    .build(),
+            ),
+            Event::StarUpdate(
+                StarUpdate::builder()
+                    .chat_jid(jid(RANI))
+                    .message_id("A".into())
+                    .from_me(false)
+                    .timestamp(time)
+                    .action(Box::new(star))
+                    .from_full_sync(false)
+                    .build(),
+            ),
+        ];
+        for event in events {
+            e.input(From::Event(Arc::new(event))).unwrap();
+        }
+        let chat = &e.store.chats().unwrap()[0];
+        assert!(chat.pinned && chat.archived);
+        assert_eq!(e.store.starred().unwrap().len(), 1);
+        // Archived chats stay quiet.
+        while updates.try_recv().is_ok() {}
+        e.receive(inbound(RANI, RANI, "", "B", wa::Message::text("lagi")));
+        let arrived = |u: UiUpdate| matches!(u, UiUpdate::Arrived { .. });
+        assert!(!updates.try_iter().any(arrived));
+    });
+}
+
+#[test]
+fn chat_actions_need_a_connection() {
+    with_engine(|e, updates| {
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("halo")));
+        let pin = || Command::Chat {
+            chat: RANI.into(),
+            action: ChatAction::Pin(true),
+        };
+        while updates.try_recv().is_ok() {}
+        e.command(pin()).unwrap();
+        assert!(matches!(updates.try_recv(), Ok(UiUpdate::Error(_))));
+        assert!(!e.store.chats().unwrap()[0].pinned);
+        e.online = true;
+        e.command(pin()).unwrap();
+        assert!(e.store.chats().unwrap()[0].pinned);
+        e.command(Command::Chat {
+            chat: RANI.into(),
+            action: ChatAction::Archive(true),
+        })
+        .unwrap();
+        let chat = &e.store.chats().unwrap()[0];
+        assert!(chat.archived && !chat.pinned);
+    });
+}
+
+#[test]
+fn a_new_chat_is_listed_before_its_first_message() {
+    with_engine(|e, updates| {
+        e.command(Command::StartChat { who: RANI.into() }).unwrap();
+        assert_eq!(e.store.chats().unwrap().len(), 1);
+        assert_eq!(updates.try_recv(), Ok(UiUpdate::Started(RANI.into())));
+    });
+    let own = "628111";
+    assert_eq!(full_number("0812-3456-7890", own).unwrap(), "6281234567890");
+    assert_eq!(
+        full_number("+62 812 3456 7890", own).unwrap(),
+        "6281234567890"
+    );
+    assert_eq!(
+        full_number("0044 20 7946 0000", own).unwrap(),
+        "442079460000"
+    );
+    assert_eq!(full_number("0171 2345678", "49170"), None, "which country?");
+    assert_eq!(full_number("Budi 0812 3456 789", own), None);
+}
+
+fn poll(options: &[&str], secret: &[u8]) -> wa::Message {
+    let mut p = wa::message::PollCreationMessage::default();
+    p.name = Some("Makan apa?".into());
+    p.selectable_options_count = Some(1);
+    for name in options {
+        let mut option = wa::message::poll_creation_message::Option::default();
+        option.option_name = Some((*name).into());
+        p.options.push(option);
+    }
+    let mut context = wa::MessageContextInfo::default();
+    context.message_secret = Some(secret.to_vec());
+    let mut m = wa::Message::default();
+    m.poll_creation_message_v3 = MessageField::some(p);
+    m.message_context_info = MessageField::some(context);
+    m
+}
+
+/// A vote as WhatsApp delivers it, encrypted for the ids given.
+fn ballot(
+    poll: &str,
+    key: wa::MessageKey,
+    option: &str,
+    creator: &str,
+    voter: &str,
+) -> wa::Message {
+    use whatsapp_rust::wacore::poll::{compute_option_hash, encrypt_poll_vote_with_secret};
+    let chosen = [compute_option_hash(option).to_vec()];
+    let (payload, iv) =
+        encrypt_poll_vote_with_secret(&chosen, &[7; 32], poll, creator, voter).unwrap();
+    let mut vote = wa::message::PollEncValue::default();
+    vote.enc_payload = Some(payload);
+    vote.enc_iv = Some(iv.to_vec());
+    let mut update = wa::message::PollUpdateMessage::default();
+    update.poll_creation_message_key = MessageField::some(key);
+    update.vote = MessageField::some(vote);
+    let mut m = wa::Message::default();
+    m.poll_update_message = MessageField::some(update);
+    m
+}
+
+#[test]
+fn votes_are_counted_whichever_id_they_were_cast_under() {
+    with_engine(|e, _| {
+        e.receive(inbound(
+            GROUP,
+            RANI_LID,
+            RANI,
+            "P",
+            poll(&["Soto", "Bakso"], &[7; 32]),
+        ));
+        let target = || key(false, Some(RANI_LID), "P");
+        // Cast with the phone number, delivered under the hidden id.
+        let vote = ballot("P", target(), "Soto", RANI_LID, RANI);
+        e.receive(inbound(GROUP, RANI_LID, RANI, "V1", vote));
+        let vote = ballot("P", target(), "Bakso", RANI_LID, ME_LID);
+        e.receive(inbound(GROUP, ME_LID, "", "V2", vote));
+        let all = e.all(GROUP);
+        assert_eq!(all.len(), 1, "votes are not messages");
+        let options = all[0].poll.clone().unwrap().options;
+        let votes: Vec<_> = options.iter().map(|o| (o.votes, o.mine)).collect();
+        assert_eq!(votes, [(1, false), (1, true)]);
+
+        // Changing one's mind moves the vote; one for another poll does nothing.
+        let vote = ballot("P", target(), "Bakso", RANI_LID, RANI);
+        e.receive(inbound(GROUP, RANI_LID, RANI, "V3", vote));
+        let vote = ballot("Q", target(), "Soto", RANI_LID, RANI);
+        e.receive(inbound(GROUP, RANI_LID, RANI, "V4", vote));
+        let options = e.all(GROUP)[0].poll.clone().unwrap().options;
+        assert_eq!((options[0].votes, options[1].votes), (0, 2));
+    });
+}
+
+#[test]
+fn a_status_disappears_and_disturbs_nobody() {
+    with_engine(|e, updates| {
+        e.receive(inbound(STATUS, RANI, "", "S", wa::Message::text("libur")));
+        let chat = &e.store.chats().unwrap()[0];
+        assert_eq!((chat.name.as_str(), chat.unread), ("Status", 0));
+        let told = |u: UiUpdate| matches!(u, UiUpdate::Arrived { .. });
+        assert!(!updates.try_iter().any(told));
+        assert_eq!(e.all(STATUS)[0].sender_name, "Rani");
+
+        // An answer is an ordinary message that quotes it.
+        e.online = true;
+        let quoted = Some(e.all(STATUS)[0].key.clone());
+        e.command(Command::SendText {
+            chat: STATUS.into(),
+            text: "asik".into(),
+            quoted,
+            mentions: vec![],
+        })
+        .unwrap();
+        assert_eq!(e.all(RANI)[0].quote.as_ref().unwrap().body, "libur");
+        let sent = e.sent.borrow();
+        let answer = sent.iter().find_map(|j| match j {
+            Job::Text { chat, quoted, .. } => Some((chat.to_string(), quoted.as_ref()?.status)),
+            _ => None,
+        });
+        assert_eq!(answer, Some((RANI.into(), true)));
+        drop(sent);
+
+        e.store.purge_expired(T + 24 * 3600 + 1).unwrap();
+        assert!(e.all(STATUS).is_empty());
+    });
+}
+
+#[test]
+fn a_status_is_not_posted_without_knowing_who_may_see_it() {
+    with_engine(|e, updates| {
+        e.online = true;
+        e.text(STATUS, "halo semua");
+        assert!(e.all(STATUS).is_empty() && e.sent.borrow().is_empty());
+        assert!(updates.try_iter().any(|u| matches!(u, UiUpdate::Error(_))));
+    });
+}
+
+#[test]
+fn a_status_goes_only_to_those_chosen_on_the_phone() {
+    use wa::sync_action_value::status_privacy_action::StatusDistributionMode as Mode;
+    use whatsapp_rust::StatusPrivacySetting as Rule;
+    let contacts = [RANI.to_string(), "628333@s.whatsapp.net".into()];
+    let to = |mode: Option<Mode>, listed: &[&str]| {
+        let mut saved = wa::sync_action_value::StatusPrivacyAction::default();
+        saved.mode = mode.map(Into::into);
+        let listed: Vec<_> = listed.iter().map(|l| l.to_string()).collect();
+        let found = status::people(&contacts, &listed, &saved)?;
+        let all: Vec<_> = found.all.iter().map(|j| j.to_string()).collect();
+        Some((all, found.rule))
+    };
+    let (all, rule) = to(Some(Mode::CONTACTS), &[]).unwrap();
+    assert_eq!((all.len(), rule), (2, Rule::Contacts));
+    let (all, rule) = to(Some(Mode::DENY_LIST), &[RANI]).unwrap();
+    assert_eq!((all.as_slice(), rule), (&contacts[1..], Rule::DenyList));
+    let (all, rule) = to(Some(Mode::ALLOW_LIST), &[RANI]).unwrap();
+    assert_eq!((all.as_slice(), rule), (&contacts[..1], Rule::AllowList));
+    assert_eq!(to(Some(Mode::CUSTOM_LIST), &[RANI]), None);
+    assert_eq!(to(Some(Mode::ALLOW_LIST), &[]), None);
+    assert_eq!(to(None, &[]), None);
+}
+
+#[test]
+fn pins_timers_and_link_previews_are_kept() {
+    use wa::message::pin_in_chat_message::Type as Pin;
+    let pin = |kind| {
+        let mut p = wa::message::PinInChatMessage::default();
+        p.key = MessageField::some(key(true, None, "A"));
+        p.r#type = Some(kind);
+        let mut m = wa::Message::default();
+        m.pin_in_chat_message = MessageField::some(p);
+        m
+    };
+    with_engine(|e, _| {
+        let mut text = wa::message::ExtendedTextMessage::default();
+        text.text = Some("lihat https://example.com".into());
+        text.title = Some("Contoh".into());
+        text.description = Some("Halaman contoh".into());
+        let mut m = wa::Message::default();
+        m.extended_text_message = MessageField::some(text);
+        e.receive(inbound(RANI, RANI, "", "A", m));
+        let link = e.all(RANI)[0].link.clone();
+        assert_eq!(link, Some(("Contoh".into(), "Halaman contoh".into())));
+
+        e.receive(inbound(RANI, RANI, "", "B", pin(Pin::PIN_FOR_ALL)));
+        let pinned = e.store.chats().unwrap()[0].pinned_message.clone().unwrap();
+        assert_eq!(
+            (pinned.key.id.as_str(), pinned.key.sender.as_str()),
+            ("A", RANI)
+        );
+        e.receive(inbound(RANI, RANI, "", "C", pin(Pin::UNPIN_FOR_ALL)));
+        assert_eq!(e.store.chats().unwrap()[0].pinned_message, None);
+
+        let mut m = protocol(
+            wa::message::protocol_message::Type::EPHEMERAL_SETTING,
+            key(false, None, ""),
+            "",
+        );
+        m.protocol_message
+            .as_option_mut()
+            .unwrap()
+            .ephemeral_expiration = Some(86_400);
+        e.receive(inbound(RANI, RANI, "", "D", m));
+        assert_eq!(e.store.expiration(RANI).unwrap(), 86_400);
+        assert_eq!(e.all(RANI).len(), 1);
+    });
+}
+
+#[test]
+fn posts_of_a_channel_are_listed_once_and_never_unread() {
+    with_engine(|e, _| {
+        let channel = "5@newsletter".to_string();
+        e.input(From::Channels(vec![(channel.clone(), "Cuaca".into())]))
+            .unwrap();
+        let posts = || vec![(1, T as u64, Box::new(wa::Message::text("hujan")))];
+        e.input(From::Posts(channel.clone(), posts())).unwrap();
+        assert!(e.changed.contains(&channel));
+        e.changed.clear();
+        e.input(From::Posts(channel.clone(), posts())).unwrap();
+        assert!(e.changed.is_empty(), "or the window would ask forever");
+        assert_eq!(
+            (e.all(&channel).len(), e.store.chats().unwrap()[0].unread),
+            (1, 0)
+        );
+        e.input(From::Channels(vec![])).unwrap();
+        assert!(e.store.chats().unwrap().is_empty());
+    });
+}

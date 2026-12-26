@@ -1,0 +1,646 @@
+//! Types shared by the store, the backends and the UI. No WhatsApp library types here.
+use std::path::PathBuf;
+
+/// Position of a message in a chat: newest first by `(timestamp, row)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Cursor {
+    pub timestamp: i64,
+    pub row: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Status {
+    Failed = -1,
+    Pending = 0,
+    Sent = 1,
+    Delivered = 2,
+    Read = 3,
+}
+
+impl Status {
+    pub fn from_i64(v: i64) -> Self {
+        match v {
+            i64::MIN..=-1 => Self::Failed,
+            0 => Self::Pending,
+            1 => Self::Sent,
+            2 => Self::Delivered,
+            _ => Self::Read,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Text = 0,
+    Image = 1,
+    Document = 2,
+    Video = 3,
+    /// Voice messages and other sound.
+    Audio = 4,
+    Sticker = 5,
+    /// A place, contact or event, told in words.
+    Card = 6,
+    Poll = 7,
+    /// Could not be decrypted yet; replaced if the sender's phone resends it.
+    Waiting = 98,
+    /// Not supported yet: shown as "open on your phone", never dropped.
+    Unsupported = 99,
+}
+
+impl Kind {
+    pub fn from_i64(v: i64) -> Self {
+        match v {
+            0 => Self::Text,
+            1 => Self::Image,
+            2 => Self::Document,
+            3 => Self::Video,
+            4 => Self::Audio,
+            5 => Self::Sticker,
+            6 => Self::Card,
+            7 => Self::Poll,
+            98 => Self::Waiting,
+            _ => Self::Unsupported,
+        }
+    }
+}
+
+/// `sender` is empty for our own messages: our JID has two forms (phone and LID),
+/// and storing either would let the same message be saved twice.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct MessageKey {
+    pub chat: String,
+    pub sender: String,
+    pub id: String,
+}
+
+impl MessageKey {
+    pub fn from_me(&self) -> bool {
+        self.sender.is_empty()
+    }
+}
+
+/// A person mentioned in a text. Shown as `@name`, sent as `@<user part of address>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mention {
+    pub address: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewMessage {
+    pub key: MessageKey,
+    /// Unix seconds.
+    pub timestamp: i64,
+    pub kind: Kind,
+    pub body: String,
+    pub quoted_id: Option<String>,
+    pub status: Status,
+    /// The sender exactly as WhatsApp addressed them; needed to react, reply and send
+    /// read receipts. Empty for our own messages.
+    pub address: String,
+    /// Addresses of mentioned people; `body` holds their `@<user>` form.
+    pub mentions: Vec<String>,
+    pub forwarded: bool,
+    /// Unix seconds after which a disappearing message is deleted.
+    pub expires_at: Option<i64>,
+    pub media: Option<Media>,
+}
+
+/// The file of a photo or document message.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Media {
+    /// Original file name; only documents have one.
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    pub width: u32,
+    pub height: u32,
+    /// Length of a video or sound.
+    pub seconds: u32,
+    /// Path inside the media folder; empty until downloaded.
+    pub file: String,
+    /// Where WhatsApp keeps the file and its key, in the backend's own format. Empty
+    /// while one of our own files is not uploaded yet. Secret: never log it.
+    pub source: Vec<u8>,
+    /// A tiny JPEG, or empty.
+    pub thumbnail: Vec<u8>,
+}
+
+/// What the message list needs to know about a [`Media`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MediaInfo {
+    pub name: String,
+    pub size: u64,
+    pub width: u32,
+    pub height: u32,
+    pub seconds: u32,
+}
+
+/// A decoded photo, already scaled for its place on screen.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub row: i64,
+    pub width: u32,
+    pub height: u32,
+    /// Three bytes per pixel, or four with transparency.
+    pub rgb: Vec<u8>,
+    pub alpha: bool,
+    /// Only the tiny preview; the real one is on its way.
+    pub preview: bool,
+    /// For the viewer rather than for a bubble.
+    pub full: bool,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({}, {}x{})", self.row, self.width, self.height)
+    }
+}
+
+/// The message a reply points at. Fields are empty if it is not stored here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Quote {
+    pub from_me: bool,
+    pub author: String,
+    /// `None` if the message is not stored here.
+    pub kind: Option<Kind>,
+    pub body: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub cursor: Cursor,
+    pub key: MessageKey,
+    /// Empty for our own messages.
+    pub sender_name: String,
+    pub address: String,
+    pub kind: Kind,
+    /// `None` for photos and documents stored before files were supported.
+    pub media: Option<MediaInfo>,
+    /// Mentions appear by name.
+    pub body: String,
+    pub mentions: Vec<Mention>,
+    pub quote: Option<Quote>,
+    pub status: Status,
+    pub forwarded: bool,
+    pub edited: bool,
+    pub revoked: bool,
+    pub starred: bool,
+    pub poll: Option<Poll>,
+    /// Title and description of a link in the text, as its sender saw them.
+    pub link: Option<(String, String)>,
+    /// `(emoji, count)`.
+    pub reactions: Vec<(String, u32)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Chat {
+    pub id: String,
+    pub name: String,
+    pub is_group: bool,
+    pub unread: u32,
+    /// Marked as unread by hand.
+    pub marked: bool,
+    pub pinned: bool,
+    pub archived: bool,
+    /// Unix seconds; 0 when not muted.
+    pub muted_until: i64,
+    /// The message pinned at the top, in one line.
+    pub pinned_message: Option<Pinned>,
+    pub draft: String,
+    pub last_body: String,
+    pub last_kind: Option<Kind>,
+    pub last_timestamp: i64,
+}
+
+/// Where status updates of others arrive.
+pub const STATUS: &str = "status@broadcast";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pinned {
+    pub cursor: Cursor,
+    pub key: MessageKey,
+    /// Its text in one line.
+    pub line: String,
+}
+
+/// The question is the text of the message.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Poll {
+    pub options: Vec<PollOption>,
+    /// More than one option can be chosen.
+    pub many: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PollOption {
+    pub name: String,
+    pub votes: u32,
+    /// We voted for it.
+    pub mine: bool,
+}
+
+/// A recorded voice message.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Voice {
+    /// Opus in an Ogg file.
+    pub ogg: Vec<u8>,
+    pub seconds: u32,
+    /// How loud each part is, from 0 to 100.
+    pub waveform: Vec<u8>,
+}
+
+/// What can be done with a whole chat; the phone follows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChatAction {
+    Pin(bool),
+    Archive(bool),
+    /// Until this time in Unix seconds, `i64::MAX` for always, 0 for no longer.
+    Mute(i64),
+    Unread(bool),
+    Block(bool),
+    Delete,
+    /// New messages disappear after this many seconds; 0 keeps them.
+    Timer(u32),
+    /// The rest is for groups.
+    Rename(String),
+    Add(Vec<String>),
+    Remove(String),
+    Admin(String, bool),
+    Leave,
+}
+
+/// Who may see something, as WhatsApp's settings have it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Audience {
+    #[default]
+    Everyone,
+    Contacts,
+    /// Contacts, except some chosen on the phone.
+    Except,
+    Nobody,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrivacyItem {
+    LastSeen,
+    Photo,
+    About,
+    Groups,
+    /// Off also hides those of others from us.
+    ReadReceipts,
+}
+
+impl PrivacyItem {
+    pub const ALL: [Self; 5] = [
+        Self::LastSeen,
+        Self::Photo,
+        Self::About,
+        Self::Groups,
+        Self::ReadReceipts,
+    ];
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Member {
+    pub id: String,
+    pub name: String,
+    pub admin: bool,
+    pub me: bool,
+}
+
+/// More about a person or group.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Info {
+    pub id: String,
+    /// What people write about themselves, or the description of a group.
+    pub about: String,
+    pub blocked: bool,
+    pub members: Vec<Member>,
+    /// See [`ChatAction::Timer`].
+    pub timer: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Connection {
+    Connecting,
+    Online,
+    Offline,
+    LoggedOut,
+}
+
+/// Choices of the user. They stay on this PC, also after logging out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub theme: Theme,
+    pub notify: bool,
+    /// Show the text of a message in its notification.
+    pub preview: bool,
+    /// Enter sends; otherwise it starts a new line and Ctrl+Enter sends.
+    pub enter_sends: bool,
+    /// Closing the window keeps Walrust running next to the clock.
+    pub keep_running: bool,
+    /// Size of the text in chats, in percent.
+    pub text_size: u32,
+    /// Colour behind the messages, 0 for the usual one.
+    pub wallpaper: i32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: Theme::System,
+            notify: true,
+            preview: true,
+            enter_sends: true,
+            keep_running: true,
+            text_size: 100,
+            wallpaper: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Theme {
+    System = 0,
+    Light = 1,
+    Dark = 2,
+}
+
+impl Theme {
+    pub fn from_i64(v: i64) -> Self {
+        match v {
+            1 => Self::Light,
+            2 => Self::Dark,
+            _ => Self::System,
+        }
+    }
+}
+
+/// UI to backend.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    LoadChats,
+    LoadMessages {
+        chat: String,
+        before: Option<Cursor>,
+    },
+    /// Loads from a little before `target` up to the newest message.
+    LoadFrom {
+        chat: String,
+        target: Cursor,
+    },
+    /// Loads everything from `from` on again, after something in the chat changed.
+    Reload {
+        chat: String,
+        from: Cursor,
+    },
+    LoadSettings,
+    SaveSettings(Settings),
+    /// The profile photo of a person or group, small.
+    LoadAvatar {
+        id: String,
+    },
+    /// The same in full, no side longer than `side` pixels.
+    ViewAvatar {
+        id: String,
+        side: u32,
+    },
+    Search {
+        query: String,
+    },
+    SaveDraft {
+        chat: String,
+        text: String,
+    },
+    MarkRead {
+        chat: String,
+    },
+    SendText {
+        chat: String,
+        text: String,
+        quoted: Option<MessageKey>,
+        mentions: Vec<Mention>,
+    },
+    SendFiles {
+        chat: String,
+        files: Vec<PathBuf>,
+        /// Photos are made smaller; videos and documents stay as they are.
+        kind: Kind,
+        /// Goes with the first file.
+        caption: String,
+        quoted: Option<MessageKey>,
+        mentions: Vec<Mention>,
+    },
+    /// Shows a photo, no side longer than `side` pixels, downloading it if needed.
+    LoadPicture {
+        row: i64,
+        side: u32,
+        full: bool,
+    },
+    OpenFile {
+        row: i64,
+    },
+    SendVoice {
+        chat: String,
+        voice: Voice,
+        quoted: Option<MessageKey>,
+    },
+    /// Fetches a voice message, to be played here.
+    PlayFile {
+        row: i64,
+    },
+    Chat {
+        chat: String,
+        action: ChatAction,
+    },
+    Star {
+        target: MessageKey,
+        on: bool,
+    },
+    LoadStarred,
+    DeleteForMe {
+        target: MessageKey,
+    },
+    LoadInfo {
+        id: String,
+    },
+    CreatePoll {
+        chat: String,
+        question: String,
+        options: Vec<String>,
+        many: bool,
+    },
+    /// Replaces what we voted for before.
+    Vote {
+        target: MessageKey,
+        options: Vec<String>,
+    },
+    Pin {
+        target: MessageKey,
+        on: bool,
+    },
+    CreateGroup {
+        name: String,
+        people: Vec<String>,
+    },
+    /// The link that lets people join a group.
+    LoadInvite {
+        chat: String,
+    },
+    SaveName(String),
+    SaveAbout(String),
+    SavePhoto(PathBuf),
+    LoadPrivacy,
+    LoadChannels,
+    /// Files in a chat.
+    LoadShared {
+        chat: String,
+    },
+    SetPrivacy(PrivacyItem, Audience),
+    /// People in the address book whose name or number contains this.
+    FindPeople {
+        query: String,
+    },
+    /// Opens a chat with a known id, or with a phone number as typed.
+    StartChat {
+        who: String,
+    },
+    SaveFile {
+        row: i64,
+        to: PathBuf,
+    },
+    /// Sends a failed message again.
+    Retry {
+        target: MessageKey,
+    },
+    Forward {
+        source: MessageKey,
+        chats: Vec<String>,
+    },
+    React {
+        target: MessageKey,
+        emoji: String,
+    },
+    Edit {
+        target: MessageKey,
+        text: String,
+        mentions: Vec<Mention>,
+    },
+    Revoke {
+        target: MessageKey,
+    },
+    LoadMembers {
+        chat: String,
+    },
+    /// The user is writing in this chat.
+    Typing {
+        chat: String,
+    },
+    /// Whether the window has focus: only then do we appear online.
+    Focus(bool),
+    /// Pairing codes ran out; start over.
+    NewQr,
+    /// Unlinks the device and deletes all local data.
+    LogOut,
+}
+
+/// Backend to UI.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UiUpdate {
+    Connection(Connection),
+    /// Secret pairing payload: render it, never log it.
+    PairingQr(String),
+    PairingExpired,
+    Chats(Vec<Chat>),
+    /// Oldest first. `before` echoes the request; `focus` is the message to scroll to.
+    Messages {
+        chat: String,
+        before: Option<Cursor>,
+        focus: Option<Cursor>,
+        /// Echoes [`Command::Reload`]: the messages replace all from here on.
+        since: Option<Cursor>,
+        messages: Vec<Message>,
+    },
+    Settings(Settings),
+    /// Whose account this is.
+    Me {
+        id: String,
+        name: String,
+    },
+    /// `None` if there is no photo, or we may not see it.
+    Avatar {
+        id: String,
+        picture: Option<Picture>,
+    },
+    AvatarFull {
+        id: String,
+        picture: Option<Picture>,
+    },
+    SearchResults {
+        query: String,
+        messages: Vec<Message>,
+    },
+    /// Stored data for these chats changed; reload what is visible.
+    ChatsChanged(Vec<String>),
+    /// Two ids turned out to be the same person.
+    ChatMoved {
+        from: String,
+        to: String,
+    },
+    /// Everyone writing in the chat right now; empty when they stop.
+    Typing {
+        chat: String,
+        names: Vec<String>,
+    },
+    /// Members of a group except us, by name.
+    Members {
+        chat: String,
+        members: Vec<Mention>,
+    },
+    Picture(Picture),
+    PictureFailed(i64),
+    Play {
+        row: i64,
+        path: PathBuf,
+    },
+    Info(Info),
+    Invite(String),
+    /// Our own line about ourselves, and who may see what.
+    Privacy {
+        about: String,
+        items: Vec<(PrivacyItem, Audience)>,
+        blocked: Vec<Mention>,
+    },
+    /// Messages with photos, videos and documents, newest first.
+    Shared(Vec<Message>),
+    Blocked {
+        id: String,
+        blocked: bool,
+    },
+    People(Vec<Mention>),
+    /// A chat that was asked for is ready to be opened.
+    Started(String),
+    Starred(Vec<Message>),
+    /// A file is being fetched for the user, or no longer is.
+    Busy {
+        row: i64,
+        busy: bool,
+    },
+    /// A new message in a chat that is not muted.
+    Arrived {
+        chat_name: String,
+        is_group: bool,
+        message: Box<Message>,
+    },
+    /// Bring the window to the front, and open this chat if there is one.
+    Show(Option<String>),
+    /// Picked in a file dialog.
+    Picked {
+        chat: String,
+        files: Vec<PathBuf>,
+        /// Photos and videos are to be shown as such, rather than sent as documents.
+        shown: bool,
+    },
+    Error(String),
+}

@@ -1,0 +1,227 @@
+export struct ChatRow {
+    id: string, name: string, initials: string, tint: int, preview: string, is-draft: bool,
+    time: string, unread: int, typing: bool, marked: bool, pinned: bool, archived: bool, muted: bool,
+}
+export struct PersonRow { id: string, name: string, number: string, initials: string, tint: int }
+export struct MemberRow { name: string, initials: string, tint: int, admin: bool, me: bool, id: string }
+// `audience`: 0 everyone, 1 contacts, 2 contacts with exceptions, 3 nobody
+export struct PrivacyRow { title: string, audience: int }
+export struct VoteRow { name: string, votes: int, picked: bool }
+export struct ForwardRow { id: string, name: string, initials: string, tint: int, picked: bool }
+export struct ResultRow { chat: string, name: string, preview: string, time: string }
+export struct MessageRow {
+    // Not empty: a day separator, and nothing else is set.
+    day: string,
+    body: styled-text, single-line: bool, big: bool, placeholder: bool,
+    time: string, mine: bool, starts-run: bool,
+    author: string, author-tint: int,
+    has-quote: bool, quote-author: string, quote-body: string,
+    // -1 failed, 0 pending, 1 sent, 2 delivered, 3 read
+    has-text: bool,
+    // 0 none, 1 photo, 2 document, 3 video, 4 sound, 5 sticker. Sizes are for a photo, before it is made to fit.
+    media: int, media-id: int, media-width: float, media-height: float, file-name: string, file-info: string,
+    status: int, edited: bool, can-edit: bool, poll: bool, can-forward: bool, actionable: bool, forwarded: bool, starred: bool, reactions: string, spoken: string, focused: bool,
+}
+// state: 0 loading, 1 shown, 2 failed
+export struct PictureView { image: image, state: int }
+export enum Connection { connecting, online, offline, logged-out }
+export struct Settings {
+    // 0 as Windows, 1 light, 2 dark
+    theme: int, notify: bool, preview: bool, enter-sends: bool, keep-running: bool, text-size: int, wallpaper: int,
+}
+export enum ComposerMode { new, reply, edit }
+
+export global Bridge {
+    in property <[ChatRow]> chats;
+    in property <[ResultRow]> results;
+    in property <[MessageRow]> rows;
+    in property <string> current-id;
+    in property <string> current-name;
+    in property <string> current-initials;
+    in property <int> current-tint;
+    in property <string> current-kind;
+    out property <bool> is-status: current-id == "status@broadcast";
+    // Channels can only be read.
+    in property <bool> read-only;
+    in property <Connection> connection;
+    in property <string> error;
+    in property <image> qr;
+    in property <bool> has-qr;
+    in property <bool> qr-expired;
+    in property <bool> typing;
+    // Names offered while writing "@".
+    in property <[string]> mentions;
+    in property <bool> forwarding;
+    in property <[ForwardRow]> forward-chats;
+    in property <int> forward-picked;
+    in property <ComposerMode> mode;
+    in property <string> mode-title;
+    in property <string> mode-body;
+
+    in property <Settings> settings;
+    in property <bool> autostart;
+    in-out property <bool> settings-open;
+    in property <string> version;
+    in property <string> me-id;
+    in property <string> me-name;
+    in property <string> me-number;
+    in property <string> me-initials;
+    in property <int> me-tint;
+    callback open-settings();
+    callback close-settings();
+    callback change-settings(new: Settings);
+    callback change-autostart(on: bool);
+
+    // Like `picture`, for the photo of a person or group. Empty without one.
+    in property <int> avatar-version;
+    pure callback avatar(id: string, version: int) -> image;
+    callback view-avatar();
+    // The photo in the viewer belongs to a message.
+    in property <bool> viewer-can-save;
+
+    // 0 all, 1 unread, 2 groups, 3 archived, 4 messages with a star, 5 channels
+    in property <int> filter;
+    callback set-filter(filter: int);
+    callback chat-action(id: string, action: string);
+    callback star(row: int);
+    callback delete-for-me();
+
+    in property <bool> info-open;
+    in property <string> info-about;
+    in property <bool> info-blocked;
+    in property <[MemberRow]> info-members;
+    in property <bool> info-admin;
+    in property <int> info-timer;
+    callback member-action(id: string, action: string);
+    callback rename(name: string);
+    callback set-timer(seconds: int);
+    callback copy-invite();
+    callback leave-group();
+
+    in property <bool> shared-open;
+    in property <[ResultRow]> shared;
+    callback open-shared();
+    callback close-shared();
+    callback open-shared-item(index: int);
+
+    // Choosing people, for a new group or to add to the open one.
+    in property <bool> pick-open;
+    in property <bool> pick-naming;
+    in property <int> pick-count;
+    in property <[ForwardRow]> pick-people;
+    callback open-pick(new-group: bool);
+    callback pick-query(text: string);
+    callback pick-toggle(id: string);
+    callback pick-done(name: string);
+    callback close-pick();
+
+    in-out property <bool> making-poll;
+    callback make-poll(question: string, options: string, many: bool);
+    in property <bool> voting;
+    in property <string> vote-question;
+    in property <bool> vote-many;
+    in property <[VoteRow]> vote-options;
+    callback open-vote(row: int);
+    callback toggle-vote(index: int);
+    callback send-vote();
+    callback close-vote();
+
+    // The message pinned at the top of the open chat.
+    in property <string> pinned-text;
+    callback open-pinned();
+    callback unpin();
+    callback pin(row: int);
+
+    in property <string> me-about;
+    in property <[PrivacyRow]> privacy;
+    in property <[PersonRow]> blocked;
+    callback save-name(name: string);
+    callback save-about(about: string);
+    callback pick-photo();
+    callback set-privacy(index: int, audience: int);
+    callback unblock(id: string);
+
+    callback open-info();
+    callback close-info();
+
+    in property <bool> start-open;
+    in property <[PersonRow]> people;
+    callback open-start();
+    callback close-start();
+    callback start-query(text: string);
+    callback start-chat(who: string);
+    // The first person found for this text, or else the text as a number.
+    callback start-first(text: string);
+    pure callback is-link(text: string) -> bool;
+
+    // The voice message being played, -1 for none.
+    in property <int> playing-id: -1;
+    in property <bool> paused;
+    in property <float> played;
+    in property <string> played-time;
+    in property <string> speed: "1x";
+    in property <bool> recording;
+    in property <string> recorded-time;
+    callback play(row: int);
+    callback seek(part: float);
+    callback next-speed();
+    callback tick();
+    callback record();
+    callback record-cancel();
+    callback record-send();
+
+    // Files are held over the window.
+    in property <bool> dropping;
+    // Takes files or a picture from the clipboard; false if there is only text.
+    callback paste() -> bool;
+
+    callback insert(text: string, cursor: int, added: string);
+
+    // Changes whenever a picture arrived, so that `picture` is asked again.
+    in property <int> picture-version;
+    pure callback picture(id: int, version: int) -> PictureView;
+    callback retry-picture(id: int);
+    // Names of files about to be sent.
+    in property <[string]> attachments;
+    in property <bool> viewing;
+    in property <image> viewer-image;
+    in property <string> viewer-caption;
+
+    callback attach(photos: bool);
+    callback attach-files(paths: [string]);
+    callback detach(index: int);
+    callback open-media(row: int);
+    callback save-media(row: int);
+    callback save-viewed();
+    callback close-viewer();
+    callback wake();
+    callback open-chat(id: string);
+    callback open-result(index: int);
+    callback close-chat();
+    callback step-chat(delta: int);
+    callback query-changed(text: string);
+    callback send(text: string);
+    callback draft-changed(text: string, cursor: int);
+    callback pick-mention(index: int, text: string, cursor: int);
+    callback close-mentions();
+    callback retry(row: int);
+    callback forward(row: int);
+    callback forward-query(text: string);
+    callback forward-toggle(id: string);
+    callback forward-send();
+    callback forward-cancel();
+    callback new-qr();
+    callback near-top();
+    callback copy(row: int) -> string;
+    callback reply(row: int);
+    callback edit(row: int);
+    callback edit-last();
+    // The message is remembered when asking: rows can move while the question is open.
+    callback ask-revoke(row: int);
+    callback revoke();
+    callback react(row: int, emoji: string);
+    callback cancel-mode();
+    callback dismiss-error();
+    callback open-link(url: string);
+    callback log-out();
+}

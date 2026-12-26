@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" stroke-linecap="round" stroke-linejoin="round">
+  <defs><clipPath id="tile"><rect x="4" y="4" width="248" height="248" rx="60"/></clipPath></defs>
+  <g clip-path="url(#tile)">
+    <rect width="256" height="256" fill="#f5b81c"/>
+    <circle cx="128" cy="116" r="112" fill="#ffd257"/>
+    <g stroke="#3b1a0e" stroke-width="8">
+      <!-- shoulders -->
+      <path d="M22 270 C22 206 66 186 128 186 S234 206 234 270 Z" fill="#a5441f"/>
+      <!-- hair -->
+      <path d="M112 38 Q106 22 114 14 M128 35 Q126 18 136 10 M144 38 Q148 26 157 22" fill="none"/>
+      <!-- head -->
+      <path d="M128 34 C184 34 212 74 212 122 C212 172 178 200 128 200 S44 172 44 122 C44 74 72 34 128 34 Z" fill="#c9582b"/>
+      <!-- tusks -->
+      <path d="M84 170 C82 200 88 224 101 238 C112 222 116 200 113 172 Z" fill="#fffdf6"/>
+      <path d="M172 170 C174 200 168 224 155 238 C144 222 140 200 143 172 Z" fill="#fffdf6"/>
+      <!-- mouth -->
+      <path d="M110 172 Q128 214 146 172 Z" fill="#6d1f1a"/>
+      <!-- muzzle -->
+      <path d="M128 126 C108 108 54 116 54 152 C54 190 112 194 128 170 C144 194 202 190 202 152 C202 116 148 108 128 126 Z" fill="#ffe3bf"/>
+      <!-- nose -->
+      <path d="M106 116 C106 104 150 104 150 116 C150 130 136 138 128 138 S106 130 106 116 Z" fill="#3b1a0e"/>
+    </g>
+    <path d="M128 138 V168" stroke="#3b1a0e" stroke-width="7" fill="none"/>
+    <!-- shine -->
+    <path d="M70 84 C78 66 90 56 104 51" stroke="#ec8a55" stroke-width="10" fill="none"/>
+    <path d="M118 114 Q124 111 131 112" stroke="#a9786a" stroke-width="5" fill="none"/>
+    <!-- eyes -->
+    <g fill="#3b1a0e"><ellipse cx="90" cy="96" rx="12" ry="15"/><ellipse cx="166" cy="96" rx="12" ry="15"/></g>
+    <g fill="#fff"><circle cx="94" cy="90" r="5"/><circle cx="170" cy="90" r="5"/></g>
+    <!-- brows -->
+    <path d="M76 71 Q88 62 100 68 M156 68 Q168 62 180 71" stroke="#3b1a0e" stroke-width="7" fill="none"/>
+    <!-- whiskers -->
+    <g fill="#b9764f"><circle cx="80" cy="146" r="4.5"/><circle cx="98" cy="154" r="4.5"/><circle cx="78" cy="164" r="4.5"/><circle cx="176" cy="146" r="4.5"/><circle cx="158" cy="154" r="4.5"/><circle cx="178" cy="164" r="4.5"/></g>
+    <path d="M50 140 L26 132 M49 155 L24 157 M206 140 L230 132 M207 155 L232 157" stroke="#3b1a0e" stroke-width="6" fill="none"/>
+  </g>
+</svg>
