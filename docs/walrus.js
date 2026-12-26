@@ -8,7 +8,7 @@ export function walrus(canvas) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(30, 1, 1, 60);
-  camera.position.set(1.35, 0.4, 14.6);
+  camera.position.set(1.35, 0.4, 16);
   camera.lookAt(1.35, -0.75, 0);
   scene.add(new T.HemisphereLight(0xffffff, 0x4f8f78, 1.5));
   const sun = new T.DirectionalLight(0xfff1dc, 2.4);
