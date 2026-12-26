@@ -5,8 +5,9 @@ mod tests;
 
 use crate::lang::t;
 use crate::model::{
-    Chat, Cursor, Kind, Media, MediaInfo, Mention, Message, MessageKey, NewMessage, Paper, Pinned,
-    Poll, PollOption, Quote, STATUS, Settings, Status, Theme,
+    Chat, Community, Cursor, Kept, Kind, Media, MediaInfo, Mention, Message, MessageKey,
+    NewMessage, Paper, Pinned, Place, Poll, PollOption, Quote, STATUS, STICKERS, Settings, Status,
+    Sticker, Theme,
 };
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::path::Path;
@@ -25,7 +26,7 @@ pub struct Avatar {
 
 const MESSAGE_COLUMNS: &str = "m.row, m.timestamp, m.chat, m.sender, m.id, m.kind, m.body, \
     m.quoted_id, m.status, m.edited, m.revoked, m.address, m.mentions, m.forwarded, \
-    a.name, a.size, a.width, a.height, a.seconds, m.starred";
+    a.name, a.size, a.width, a.height, a.seconds, m.starred, a.hash, a.sounds";
 /// Between the options of a poll.
 const BETWEEN: &str = "\u{1f}";
 
@@ -120,6 +121,13 @@ impl Store {
     pub fn is_saved(&self, id: &str) -> Result<bool> {
         self.db
             .prepare_cached("SELECT 1 FROM people WHERE id = ?1 AND name <> ''")?
+            .exists([id])
+    }
+
+    /// Whether we know what to call this person.
+    pub fn has_name(&self, id: &str) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM people WHERE id = ?1 AND (name <> '' OR push <> '')")?
             .exists([id])
     }
 
@@ -348,8 +356,9 @@ impl Store {
             self.db
                 .prepare_cached(
                     "INSERT OR REPLACE INTO media
-                     (message, name, mime, size, width, height, file, source, thumbnail, seconds)
-                 SELECT row, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 FROM messages
+                     (message, name, mime, size, width, height, file, source, thumbnail, seconds,
+                      hash, moves, sounds, sound)
+                 SELECT row, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16 FROM messages
                  WHERE chat = ?1 AND sender = ?2 AND id = ?3",
                 )?
                 .execute(params![
@@ -364,7 +373,11 @@ impl Store {
                     media.file,
                     media.source,
                     media.thumbnail,
-                    media.seconds
+                    media.seconds,
+                    media.sticker.hash,
+                    media.sticker.moves,
+                    media.sticker.sounds,
+                    media.sticker.sound
                 ])?;
         }
         Ok(n == 1)
@@ -373,7 +386,8 @@ impl Store {
     pub fn media(&self, row: i64) -> Result<Option<Media>> {
         self.db
             .prepare_cached(
-                "SELECT name, mime, size, width, height, file, source, thumbnail, seconds
+                "SELECT name, mime, size, width, height, file, source, thumbnail, seconds,
+                 hash, moves, sounds, sound
              FROM media WHERE message = ?1",
             )?
             .query_row([row], |r| {
@@ -387,6 +401,12 @@ impl Store {
                     source: r.get(6)?,
                     thumbnail: r.get(7)?,
                     seconds: r.get(8)?,
+                    sticker: Sticker {
+                        hash: r.get(9)?,
+                        moves: r.get(10)?,
+                        sounds: r.get(11)?,
+                        sound: r.get(12)?,
+                    },
                 })
             })
             .optional()
@@ -479,6 +499,10 @@ impl Store {
                 "language" => found.language = value as i32,
                 "shown_in" => found.shown_in = value as i32,
                 "lock_after" => found.lock_after = value.clamp(0, 24 * 60) as u32,
+                "sidebar" => found.sidebar = value.clamp(0, 2000) as u32,
+                "check_updates" => found.check_updates = value != 0,
+                "own_emoji" => found.own_emoji = value != 0,
+                "font" => found.font = value as i32,
                 "text_size" => found.text_size = value.clamp(80, 160) as u32,
                 _ => {}
             }
@@ -491,7 +515,8 @@ impl Store {
             "INSERT OR REPLACE INTO settings (name, value) VALUES ('theme', ?1),
              ('notify', ?2), ('preview', ?3), ('enter_sends', ?4), ('keep_running', ?5),
              ('text_size', ?6), ('wallpaper', ?7), ('doodles', ?8), ('accent', ?9),
-             ('language', ?10), ('shown_in', ?11), ('lock_after', ?12)",
+             ('language', ?10), ('shown_in', ?11), ('lock_after', ?12), ('sidebar', ?13),
+             ('check_updates', ?14), ('own_emoji', ?15), ('font', ?16)",
             params![
                 s.theme as i64,
                 s.notify,
@@ -504,7 +529,11 @@ impl Store {
                 s.accent,
                 s.language,
                 s.shown_in,
-                s.lock_after
+                s.lock_after,
+                s.sidebar,
+                s.check_updates,
+                s.own_emoji,
+                s.font
             ],
         )?;
         Ok(())
@@ -606,10 +635,11 @@ impl Store {
     }
 
     /// Turns a text into the question of a poll; for the demo.
-    pub fn make_poll(&self, chat: &str, id: &str) -> Result<()> {
+    /// Turns a message into another kind; for the demo.
+    pub fn make(&self, chat: &str, id: &str, kind: Kind) -> Result<()> {
         self.db.execute(
             "UPDATE messages SET kind = ?3 WHERE chat = ?1 AND id = ?2",
-            params![chat, id, Kind::Poll as i64],
+            params![chat, id, kind as i64],
         )?;
         Ok(())
     }
@@ -712,16 +742,156 @@ impl Store {
         )
     }
 
-    /// Rows of stickers from all chats, the latest first and each only once.
-    pub fn stickers(&self) -> Result<Vec<i64>> {
+    /// Saved stickers, the latest first.
+    pub fn saved_stickers(&self) -> Result<Vec<Kept>> {
         self.db
             .prepare_cached(
-                "SELECT max(m.row) FROM messages m JOIN media a ON a.message = m.row
-             WHERE m.kind = ?1 AND m.revoked = 0 AND a.source <> x''
-             GROUP BY a.source ORDER BY max(m.timestamp) DESC LIMIT 40",
+                "SELECT m.row, a.hash, a.sounds FROM messages m JOIN media a ON a.message = m.row
+             WHERE m.chat = ?1 ORDER BY m.timestamp DESC, m.row DESC LIMIT 500",
             )?
-            .query_map([Kind::Sticker as i64], |r| r.get(0))?
+            .query_map([STICKERS], read_kept)?
             .collect()
+    }
+
+    /// Stickers we sent, the latest first and each only once.
+    pub fn used_stickers(&self) -> Result<Vec<Kept>> {
+        self.db
+            .prepare_cached(
+                "SELECT max(m.row), a.hash, a.sounds FROM messages m
+             JOIN media a ON a.message = m.row
+             WHERE a.hash <> '' AND m.sender = '' AND m.chat <> ?1 AND m.kind = ?2
+                 AND m.revoked = 0 AND a.source <> x''
+             GROUP BY a.hash ORDER BY max(m.timestamp) DESC LIMIT 24",
+            )?
+            .query_map(params![STICKERS, Kind::Sticker as i64], read_kept)?
+            .collect()
+    }
+
+    /// Saves a sticker, or moves it to the front. `None` if it was saved before.
+    pub fn save_sticker(&self, media: Media, now: i64) -> Result<Option<i64>> {
+        self.upsert_chat(STICKERS, "", false)?;
+        let key = MessageKey {
+            chat: STICKERS.into(),
+            sender: String::new(),
+            id: media.sticker.hash.clone(),
+        };
+        let new = self.insert_message(&NewMessage {
+            key: key.clone(),
+            timestamp: now,
+            kind: Kind::Sticker,
+            body: String::new(),
+            quoted_id: None,
+            status: Status::Read,
+            address: String::new(),
+            mentions: vec![],
+            forwarded: false,
+            expires_at: None,
+            media: Some(media),
+        })?;
+        Ok(if new { self.row_of(&key)? } else { None })
+    }
+
+    pub fn forget_sticker(&self, hash: &str) -> Result<bool> {
+        let n = self.db.execute(
+            "DELETE FROM messages WHERE chat = ?1 AND id = ?2",
+            [STICKERS, hash],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Where WhatsApp has the file of a saved sticker now.
+    pub fn sticker_uploaded(&self, hash: &str, source: &[u8]) -> Result<()> {
+        self.db.execute(
+            "UPDATE media SET source = ?3 WHERE hash = ?2 AND hash <> ''
+                 AND message = (SELECT row FROM messages WHERE chat = ?1 AND id = ?2)",
+            params![STICKERS, hash, source],
+        )?;
+        Ok(())
+    }
+
+    /// Stickers from before their hashes were stored: row and source.
+    pub fn unhashed(&self) -> Result<Vec<(i64, Vec<u8>)>> {
+        self.db
+            .prepare_cached(
+                "SELECT m.row, a.source FROM messages m JOIN media a ON a.message = m.row
+             WHERE m.kind = ?1 AND a.hash = '' AND a.source <> x''",
+            )?
+            .query_map([Kind::Sticker as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect()
+    }
+
+    pub fn describe_sticker(&self, row: i64, sticker: &Sticker) -> Result<()> {
+        self.db
+            .prepare_cached(
+                "UPDATE media SET hash = ?2, moves = ?3, sounds = ?4 WHERE message = ?1",
+            )?
+            .execute(params![row, sticker.hash, sticker.moves, sticker.sounds])?;
+        Ok(())
+    }
+
+    /// Where the sound of a sticker is; empty to have it downloaded again. Returns false if
+    /// the message is gone, or already has one.
+    pub fn set_sound(&self, row: i64, file: &str) -> Result<bool> {
+        let n = self.db.execute(
+            "UPDATE media SET sound = ?2 WHERE message = ?1 AND (sound = '' OR ?2 = '')",
+            params![row, file],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn use_emoji(&self, emoji: &str, now: i64) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO emoji (emoji, used) VALUES (?1, ?2)",
+            params![emoji, now],
+        )?;
+        self.db.execute(
+            "DELETE FROM emoji WHERE emoji NOT IN
+                 (SELECT emoji FROM emoji ORDER BY used DESC LIMIT 36)",
+            [],
+        )?;
+        Ok(())
+    }
+
+    /// The latest first.
+    pub fn used_emoji(&self) -> Result<Vec<String>> {
+        self.db
+            .prepare_cached("SELECT emoji FROM emoji ORDER BY used DESC, emoji")?
+            .query_map([], |r| r.get(0))?
+            .collect()
+    }
+
+    pub fn set_place(&self, key: &MessageKey, place: Place) -> Result<()> {
+        if let Some(row) = self.row_of(key)? {
+            self.db.execute(
+                "INSERT OR REPLACE INTO places (message, north, east) VALUES (?1, ?2, ?3)",
+                params![row, place.north, place.east],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn place(&self, row: i64) -> Result<Option<Place>> {
+        self.db
+            .prepare_cached("SELECT north, east FROM places WHERE message = ?1")?
+            .query_row([row], |r| {
+                Ok(Place {
+                    north: r.get(0)?,
+                    east: r.get(1)?,
+                })
+            })
+            .optional()
+    }
+
+    /// Returns whether this was news. `parent` is the community the group belongs to.
+    pub fn set_community(&self, chat: &str, parent: &str, community: Community) -> Result<bool> {
+        let n = self
+            .db
+            .prepare_cached(
+                "UPDATE chats SET parent = ?2, community = ?3
+             WHERE id = ?1 AND (parent <> ?2 OR community <> ?3)",
+            )?
+            .execute(params![chat, parent, community as i64])?;
+        Ok(n == 1)
     }
 
     pub fn channels(&self) -> Result<Vec<String>> {
@@ -764,16 +934,28 @@ impl Store {
             ..PollOption::default()
         };
         let mut options: Vec<PollOption> = names.into_iter().map(new).collect();
-        let mut votes = self
-            .db
-            .prepare_cached("SELECT voter, options FROM votes WHERE message = ?1")?;
+        let mut votes = self.db.prepare_cached(
+            "SELECT voter, options FROM votes WHERE message = ?1 ORDER BY time DESC",
+        )?;
         let mut votes = votes.query([row])?;
         while let Some(vote) = votes.next()? {
-            let mine = vote.get::<_, String>(0)?.is_empty();
+            let voter: String = vote.get(0)?;
+            let mine = voter.is_empty();
+            let voter = Mention {
+                name: if mine {
+                    String::new()
+                } else {
+                    self.person_name(&voter)?
+                },
+                address: voter,
+            };
             for chosen in split(&vote.get::<_, String>(1)?) {
                 if let Some(option) = options.iter_mut().find(|o| o.name == chosen) {
                     option.votes += 1;
                     option.mine |= mine;
+                    if !mine {
+                        option.voters.push(voter.clone());
+                    }
                 }
             }
         }
@@ -1163,12 +1345,13 @@ impl Store {
             "SELECT c.id, coalesce(nullif(p.name, ''), nullif(c.name, ''), p.push, ''), c.is_group,
                  c.unread, c.draft, m.body, m.kind, m.timestamp, m.mentions, c.marked, c.pinned > 0,
                  c.archived, c.muted_until, t.row, t.timestamp, t.kind, t.body, t.mentions,
-                 t.sender, t.id, m.sender, m.status
+                 t.sender, t.id, m.sender, m.status, c.parent, c.community
              FROM chats c LEFT JOIN messages t ON t.row = (SELECT row FROM messages
                  WHERE c.pinned_message <> '' AND chat = c.id AND id = c.pinned_message
                      AND revoked = 0 LIMIT 1) LEFT JOIN people p ON p.id = c.id LEFT JOIN messages m ON m.row = (
                  SELECT row FROM messages WHERE chat = c.id ORDER BY timestamp DESC, row DESC LIMIT 1)
-             WHERE m.row IS NOT NULL OR c.is_group OR c.draft <> '' OR c.started
+             WHERE c.id <> 'stickers@walrust'
+                 AND (m.row IS NOT NULL OR c.is_group OR c.pinned > 0 OR c.draft <> '' OR c.started)
              ORDER BY c.pinned DESC, m.timestamp DESC NULLS LAST, c.id",
         )?;
         let mut rows = chats.query([])?;
@@ -1228,6 +1411,8 @@ impl Store {
                 archived: r.get(11)?,
                 muted_until: r.get(12)?,
                 last_body,
+                parent: r.get(22)?,
+                community: Community::from_i64(r.get(23)?),
                 last_kind: r.get::<_, Option<i64>>(6)?.map(Kind::from_i64),
                 last_timestamp: r.get::<_, Option<i64>>(7)?.unwrap_or(0),
             });
@@ -1325,7 +1510,7 @@ impl Store {
     pub fn wipe(&self) -> Result<()> {
         self.db.execute_batch(
             "DELETE FROM chats; DELETE FROM lock; DELETE FROM people; DELETE FROM aliases; DELETE FROM trash;
-             DELETE FROM todo; DELETE FROM avatars; INSERT INTO messages_fts(messages_fts) VALUES ('rebuild');
+             DELETE FROM todo; DELETE FROM avatars; DELETE FROM emoji; INSERT INTO messages_fts(messages_fts) VALUES ('rebuild');
              VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
         )
     }
@@ -1377,12 +1562,16 @@ impl Store {
             }
             if !m.key.from_me() {
                 m.sender_name = self.person_name(&m.key.sender)?;
+                m.stranger = !self.is_saved(&m.key.sender)?;
             }
             if let Some(raw) = m.mentions.pop() {
                 m.mentions = self.name_mentions(&mut m.body, &raw.address)?;
             }
             if m.kind == Kind::Poll {
                 m.poll = self.poll_of(m.cursor.row)?;
+            }
+            if m.kind == Kind::Place {
+                m.place = self.place(m.cursor.row)?;
             }
             if m.kind == Kind::Text && m.body.contains("http") {
                 m.link = previews
@@ -1407,6 +1596,14 @@ impl Store {
     }
 }
 
+fn read_kept(r: &Row) -> Result<Kept> {
+    Ok(Kept {
+        row: r.get(0)?,
+        hash: r.get(1)?,
+        sounds: r.get(2)?,
+    })
+}
+
 fn read_message(r: &Row) -> Result<Message> {
     Ok(Message {
         cursor: Cursor {
@@ -1426,6 +1623,7 @@ fn read_message(r: &Row) -> Result<Message> {
             ..Quote::default()
         }),
         sender_name: String::new(),
+        stranger: false,
         address: r.get(11)?,
         forwarded: r.get(13)?,
         media: match r.get::<_, Option<String>>(14)? {
@@ -1435,6 +1633,8 @@ fn read_message(r: &Row) -> Result<Message> {
                 width: r.get(16)?,
                 height: r.get(17)?,
                 seconds: r.get(18)?,
+                hash: r.get(20)?,
+                sounds: r.get(21)?,
             }),
             None => None,
         },
@@ -1448,6 +1648,7 @@ fn read_message(r: &Row) -> Result<Message> {
         revoked: r.get(10)?,
         starred: r.get(19)?,
         poll: None,
+        place: None,
         link: None,
         paper: None,
         reactions: Vec::new(),

@@ -1,0 +1,210 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme, Icon, TextButton, Avatar, Field, Sheet } from "theme.slint";
+import { Glyphs } from "menu.slint";
+import { StickerView } from "emoji.slint";
+import { Bridge } from "bridge.slint";
+
+component Pick inherits TextButton {
+    in property <bool> on;
+    height: 34px;
+    fill: root.on ? Theme.accent : Theme.field;
+    ink: root.on ? Theme.on-accent : Theme.ink;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+}
+
+// Makes a sticker from a picture, GIF or video, with a sound if wanted.
+export component MakerPage inherits Sheet {
+    title: @tr("Buat stiker");
+    closed => { Bridge.close-maker(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        alignment: start;
+        padding: 24px;
+        padding-top: 0px;
+        spacing: 14px;
+        Rectangle {
+            height: 240px;
+            border-radius: 14px;
+            background: Theme.field;
+            if Bridge.maker-state == 2: StickerView { width: 220px; height: 220px; id: -1; sounds: Bridge.maker-sound != ""; }
+            if Bridge.maker-state != 2: Text {
+                width: parent.width - 32px;
+                text: Bridge.maker-state == 1 ? @tr("Sebentar…") : Bridge.maker-state == 3 ? @tr("File ini tidak bisa dijadikan stiker. Pilih yang lain.") : @tr("Pilih foto, GIF, atau video.\nVideo dan GIF jadi stiker bergerak, paling lama 6 detik.");
+                color: Theme.muted;
+                font-size: 14px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            TextButton { label: Bridge.maker-file == "" ? @tr("Pilih gambar…") : @tr("Ganti gambar…"); clicked => { Bridge.pick-maker-file(); } }
+            Text { horizontal-stretch: 1; text: Bridge.maker-file; color: Theme.muted; font-size: 13px; overflow: elide; vertical-alignment: center; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for name[i] in [@tr("Utuh"), @tr("Kotak"), @tr("Bulat")]: Pick { label: name; on: Bridge.maker-cut == i; clicked => { Bridge.cut-maker(i); } }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            TextButton { label: Bridge.maker-sound == "" ? @tr("Tambah suara…") : @tr("Ganti suara…"); clicked => { Bridge.pick-maker-sound(); } }
+            Text { horizontal-stretch: 1; text: Bridge.maker-sound; color: Theme.muted; font-size: 13px; overflow: elide; vertical-alignment: center; }
+            if Bridge.maker-sound != "": TextButton { label: @tr("Hapus suara"); ink: Theme.danger; clicked => { Bridge.drop-maker-sound(); } }
+        }
+        if Bridge.maker-sound != "": Text { text: @tr("WhatsApp versi lama mungkin menampilkan stiker bersuara sebagai pesan yang belum didukung."); color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
+        if Bridge.maker-state == 2: HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            TextButton { label: @tr("Simpan"); clicked => { Bridge.finish-maker(false); } }
+            if Bridge.current-id != "" && !Bridge.read-only: TextButton { label: @tr("Simpan dan kirim"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.finish-maker(true); } }
+        }
+    }
+}
+
+export component CameraPage inherits Sheet {
+    title: @tr("Kamera");
+    closed => { Bridge.close-camera(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        alignment: start;
+        padding: 24px;
+        padding-top: 0px;
+        spacing: 14px;
+        Rectangle {
+            height: 340px;
+            border-radius: 14px;
+            clip: true;
+            background: #101211;
+            if Bridge.camera-state == 1: Image { width: 100%; height: 100%; source: Bridge.camera-image; image-fit: contain; accessible-role: none; }
+            if Bridge.camera-state != 1: Text {
+                width: parent.width - 32px;
+                text: Bridge.camera-state == 2 ? @tr("Kamera tidak bisa dipakai. Cek kabelnya, lalu izinkan aplikasi desktop di Pengaturan Windows, Privasi, Kamera.") : @tr("Menyalakan kamera…");
+                color: #d8dcda;
+                font-size: 14px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if Bridge.camera-state == 1: HorizontalLayout { alignment: center; TextButton { label: @tr("Ambil foto"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.take-photo(); } } }
+        Text { text: @tr("Kamera mati lagi begitu halaman ini ditutup. Foto baru terkirim setelah kamu menekan kirim."); color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+    }
+}
+
+export component PlacePage inherits Sheet {
+    title: @tr("Kirim lokasi");
+    closed => { Bridge.close-place(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        alignment: start;
+        padding: 24px;
+        padding-top: 0px;
+        spacing: 12px;
+        HorizontalLayout { alignment: start; TextButton { label: @tr("Pakai lokasi PC ini"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.find-place(); } } }
+        Text { text: @tr("Atau buka Google Maps, salin link atau koordinat tempatnya, lalu tempel di sini. Link pendek dari HP tidak berisi koordinat."); color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+        Field { hint: @tr("Link atau koordinat, misalnya -6.2, 106.8"); edited(t) => { Bridge.read-place(t); } }
+        name := Field { hint: @tr("Nama tempat, boleh kosong"); accepted => { if Bridge.place-state == 2 { Bridge.send-place(self.text); } } }
+        if Bridge.place-state == 1: Text { text: @tr("Mencari lokasi…"); color: Theme.muted; font-size: 14px; }
+        if Bridge.place-state == 3: Text { text: @tr("Windows tidak memberi lokasi. Nyalakan di Pengaturan Windows, Privasi, Lokasi, atau tempel link."); color: Theme.danger; font-size: 13.5px; wrap: word-wrap; }
+        if Bridge.place-state == 2: Rectangle {
+            height: 52px;
+            border-radius: 12px;
+            background: Theme.field;
+            Icon { x: 14px; commands: Glyphs.place; stroke: Theme.accent; }
+            Text { x: 46px; width: parent.width - 58px; text: Bridge.place-words; color: Theme.ink; font-size: 14px; overflow: elide; }
+        }
+        if Bridge.place-state == 2: HorizontalLayout { alignment: end; TextButton { label: @tr("Kirim lokasi"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.send-place(name.text); } } }
+    }
+}
+
+// Who voted for what.
+export component VotesPage inherits Sheet {
+    title: @tr("Detail polling");
+    closed => { Bridge.close-votes(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: 14px;
+        padding-top: 0px;
+        spacing: 8px;
+        HorizontalLayout { padding-left: 10px; padding-right: 10px; Text { text: Bridge.vote-question; color: Theme.ink; font-size: 16px; font-weight: 600; wrap: word-wrap; } }
+        ListView {
+            vertical-stretch: 1;
+            for v in Bridge.votes: Rectangle {
+                height: v.id == "" ? 44px : 50px;
+                accessible-role: list-item;
+                accessible-label: v.id == "" ? v.name + ", " + v.votes + @tr(" suara") : v.name;
+                if v.id == "": HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 12px;
+                    spacing: 10px;
+                    Text { horizontal-stretch: 1; text: v.name; color: Theme.ink; font-size: 14.5px; font-weight: 600; overflow: elide; }
+                    Text { text: v.votes + @tr(" suara"); color: Theme.muted; font-size: 13px; }
+                }
+                if v.id != "": HorizontalLayout {
+                    padding-left: 10px;
+                    spacing: 12px;
+                    VerticalLayout { alignment: center; Avatar { width: 36px; height: 36px; chat: v.id; initials: v.initials; tint: v.tint; } }
+                    Text { horizontal-stretch: 1; text: v.name; color: Theme.ink; font-size: 14.5px; overflow: elide; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+}
+
+export component CommunityPage inherits Sheet {
+    title: Bridge.community-name;
+    closed => { Bridge.close-community(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: 14px;
+        padding-top: 0px;
+        spacing: 8px;
+        if Bridge.community-about != "": HorizontalLayout { padding-left: 10px; padding-right: 10px; Text { text: Bridge.community-about; color: Theme.muted; font-size: 13.5px; wrap: word-wrap; max-height: 120px; overflow: elide; } }
+        if Bridge.community-groups.length == 0: Text { vertical-stretch: 1; text: Bridge.community-loading ? @tr("Memuat grup…") : @tr("Belum ada grup di komunitas ini."); color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+        if Bridge.community-groups.length > 0: ListView {
+            vertical-stretch: 1;
+            accessible-label: @tr("Grup di komunitas ini");
+            for g in Bridge.community-groups: Rectangle {
+                height: 58px;
+                border-radius: 10px;
+                background: g.joined && hit.has-hover ? Theme.hover : transparent;
+                accessible-role: list-item;
+                accessible-label: g.name;
+                accessible-action-default => { hit.clicked(); }
+                hit := TouchArea { enabled: g.joined; mouse-cursor: pointer; clicked => { Bridge.close-community(); Bridge.open-chat(g.id); } }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 12px;
+                    VerticalLayout { alignment: center; Avatar { width: 40px; height: 40px; chat: g.id; initials: g.initials; tint: g.tint; } }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text { text: g.name; color: Theme.ink; font-size: 14.5px; overflow: elide; }
+                        if g.detail != "": Text { text: g.detail; color: Theme.muted; font-size: 12.5px; }
+                    }
+                    if !g.joined: VerticalLayout { alignment: center; TextButton { height: 32px; label: @tr("Gabung"); clicked => { Bridge.join-branch(g.id); } } }
+                }
+            }
+        }
+    }
+}
+
+export component NewCommunityPage inherits Sheet {
+    title: @tr("Komunitas baru");
+    takes-focus: false;
+    closed => { Bridge.making-community = false; }
+    VerticalLayout {
+        vertical-stretch: 1;
+        alignment: start;
+        padding: 24px;
+        padding-top: 0px;
+        spacing: 12px;
+        Text { text: @tr("Komunitas mengumpulkan beberapa grup di satu tempat, dengan grup pengumuman untuk semua anggota."); color: Theme.muted; font-size: 13.5px; wrap: word-wrap; }
+        name := Field { hint: @tr("Nama komunitas"); init => { self.take-focus(); } }
+        about := Field { hint: @tr("Deskripsi, boleh kosong"); multi-line: true; }
+        HorizontalLayout { alignment: end; TextButton { label: @tr("Buat komunitas"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.make-community(name.text, about.text); } } }
+    }
+}

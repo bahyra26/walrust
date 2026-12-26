@@ -66,6 +66,7 @@ export component StartPage inherits Sheet {
             alignment: start;
             spacing: 8px;
             TextButton { height: 34px; label: @tr("Grup baru"); clicked => { Bridge.close-start(); Bridge.open-pick(true); } }
+            TextButton { height: 34px; label: @tr("Komunitas baru"); clicked => { Bridge.close-start(); Bridge.making-community = true; } }
             TextButton { height: 34px; label: @tr("Kontak baru"); clicked => { Bridge.close-start(); Bridge.open-contact-form("", ""); } }
             if Bridge.connection == Connection.online: TextButton { height: 34px; label: "Meta AI"; clicked => { Bridge.open-meta(); } }
         }
@@ -177,44 +178,6 @@ export component PollPage inherits Sheet {
         HorizontalLayout {
             alignment: end;
             TextButton { label: @tr("Kirim polling"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.make-poll(question.text, options.text, root.many); } }
-        }
-    }
-}
-
-export component VotePage inherits Sheet {
-    title: Bridge.vote-question;
-    closed => { Bridge.close-vote(); }
-    VerticalLayout {
-        vertical-stretch: 1;
-        padding: 14px;
-        padding-top: 0px;
-        spacing: 8px;
-        ListView {
-            vertical-stretch: 1;
-            accessible-label: @tr("Pilihan");
-            for o[i] in Bridge.vote-options: Rectangle {
-                height: 46px;
-                border-radius: 10px;
-                background: touch.has-hover ? Theme.hover : transparent;
-                accessible-role: checkbox;
-                accessible-label: o.name + ", " + o.votes + @tr(" suara");
-                accessible-checkable: true;
-                accessible-checked: o.picked;
-                accessible-action-default => { Bridge.toggle-vote(i); }
-                touch := TouchArea { mouse-cursor: pointer; clicked => { Bridge.toggle-vote(i); } }
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 12px;
-                    VerticalLayout { alignment: center; Check { on: o.picked; round: !Bridge.vote-many; } }
-                    Text { horizontal-stretch: 1; text: o.name; color: Theme.ink; font-size: 14.5px; overflow: elide; vertical-alignment: center; }
-                    Text { text: o.votes; color: Theme.muted; font-size: 13.5px; vertical-alignment: center; }
-                }
-            }
-        }
-        HorizontalLayout {
-            alignment: end;
-            TextButton { label: @tr("Kirim suara"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.send-vote(); } }
         }
     }
 }

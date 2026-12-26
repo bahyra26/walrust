@@ -14,15 +14,24 @@ use slint::winit_030::{
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::{cell::RefCell, rc::Rc, sync::mpsc, thread::JoinHandle};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::mpsc,
+    thread::JoinHandle,
+};
+use stickers::{Maker, Stickers};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use ui::{AppWindow, Bridge, ComposerMode, Connection, Palette, Tray};
+use updates::replace;
 
 mod actions;
 mod connect;
+mod extras;
 mod guard;
 mod people;
 mod pictures;
+mod stickers;
 mod stories;
 mod updates;
 
@@ -90,6 +99,23 @@ struct State {
     notified: HashMap<String, bool>,
     pictures: Rc<RefCell<Pictures>>,
     avatars: Rc<RefCell<Avatars>>,
+    stickers: Rc<RefCell<Stickers>>,
+    maker: Option<Maker>,
+    camera: Option<crate::camera::Camera>,
+    used_emoji: Vec<String>,
+    /// The user's own, and whether it is used now.
+    emoji_font: Option<PathBuf>,
+    drawn_with: bool,
+    /// The newer version that was found.
+    release: RefCell<Option<model::Release>>,
+    /// The user asked for the newest version, not the clock.
+    update_asked: bool,
+    /// The program is to be started again once it has ended.
+    restart: Rc<Cell<bool>>,
+    /// The place about to be sent.
+    place: Option<model::Place>,
+    /// Whose voters are listed.
+    votes_of: Option<MessageKey>,
     /// Whose profile photo is in the viewer.
     viewing_avatar: Option<String>,
     settings: model::Settings,
@@ -137,8 +163,6 @@ struct State {
     recorder: Option<Recorder>,
     viewing: Option<i64>,
     picking: Option<Picking>,
-    /// The poll we are voting in, and per option whether it is chosen.
-    voting: Option<(MessageKey, model::Poll, Vec<bool>)>,
     shared: Vec<Message>,
     /// Searches for people that are not answered yet.
     finding: u32,
@@ -186,6 +210,8 @@ pub struct App {
     queue: Queue,
     backend: JoinHandle<()>,
     state: std::rc::Weak<RefCell<State>>,
+    restart: Rc<Cell<bool>>,
+    _looks: Option<[slint::Timer; 2]>,
 }
 
 impl App {
@@ -193,6 +219,24 @@ impl App {
     pub fn shower(&self) -> impl Fn() + Send + 'static {
         let queue = self.queue.clone();
         move || queue.send(UiUpdate::Show(None))
+    }
+
+    /// Opens the sticker maker as if this file was picked; for the screenshot run.
+    #[doc(hidden)]
+    pub fn sticker_for_test(&self) -> impl Fn(PathBuf) + use<> {
+        let state = self.state.clone();
+        move |file| {
+            let state = state.upgrade().expect("the app runs");
+            let mut state = state.borrow_mut();
+            state.maker = Some(Maker::default());
+            state.bridge(|b| b.set_making_sticker(true));
+            state.picked_for_maker(file, false);
+        }
+    }
+
+    /// Whether the user wants the program to start again after it has ended.
+    pub fn restart(&self) -> Rc<Cell<bool>> {
+        self.restart.clone()
     }
 
     /// Shows the window until the app is closed. The backend may still be saving then.
@@ -239,6 +283,9 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         waiting: HashSet::new(),
         clock: 0,
     }));
+    let stickers = Stickers::new(commands.clone(), window.as_weak());
+    let stickers = Rc::new(RefCell::new(stickers));
+    let restart = Rc::new(Cell::new(false));
     let tray = if desktop { Some(Tray::new()?) } else { None };
     let state = Rc::new(RefCell::new(State {
         window: window.as_weak(),
@@ -249,6 +296,17 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         notified: HashMap::new(),
         pictures: pictures.clone(),
         avatars: avatars.clone(),
+        stickers: stickers.clone(),
+        maker: None,
+        camera: None,
+        used_emoji: vec![],
+        emoji_font: None,
+        drawn_with: false,
+        release: Default::default(),
+        update_asked: false,
+        restart: restart.clone(),
+        place: None,
+        votes_of: None,
         viewing_avatar: None,
         settings: Default::default(),
         hidden: false,
@@ -278,7 +336,6 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         recorder: None,
         viewing: None,
         picking: None,
-        voting: None,
         shared: vec![],
         finding: 0,
         people: vec![],
@@ -320,11 +377,16 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         .on_avatar(move |id, _| avatars.borrow_mut().get(&id));
     window
         .global::<Bridge>()
+        .on_sticker(move |id, side, _, _| Stickers::get(&stickers, id, side));
+    window
+        .global::<Bridge>()
         .set_version(env!("CARGO_PKG_VERSION").into());
     let bridge = window.global::<Bridge>();
     let papers = crate::story::PAPERS.map(|p| actions::color(p.color));
     bridge.set_story_colors(ModelRc::new(VecModel::from(papers.to_vec())));
     bridge.set_story_fonts(ModelRc::new(VecModel::from(crate::story::FONTS.to_vec())));
+    let fonts = extras::FONTS.map(slint::SharedString::from);
+    bridge.set_fonts(ModelRc::new(VecModel::from(fonts.to_vec())));
     state.borrow().name_choices();
     if let Some(tray) = &tray {
         let show = queue.clone();
@@ -340,6 +402,9 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
                 let _ = slint::quit_event_loop();
             }
             state.set_focus(false);
+            if state.camera.is_some() {
+                state.close_camera();
+            }
             slint::CloseRequestResponse::HideWindow
         });
     }
@@ -414,12 +479,16 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     state.borrow().send(Command::LoadChats);
     state.borrow().send(Command::LoadAi);
     state.borrow().send(Command::Wallpaper(None));
+    state.borrow().send(Command::LoadEmoji);
+    state.borrow().send(Command::LoadStickers);
     Ok(App {
         window,
         tray,
         queue: shower,
         backend: thread,
         state: Rc::downgrade(&state),
+        restart,
+        _looks: desktop.then(|| extras::look_daily(&state)),
     })
 }
 

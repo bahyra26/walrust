@@ -20,7 +20,7 @@ fn limits() -> Limits {
     limits
 }
 
-fn decode(source: impl BufRead + Seek) -> image::ImageResult<DynamicImage> {
+pub fn decode(source: impl BufRead + Seek) -> image::ImageResult<DynamicImage> {
     let mut reader = ImageReader::new(source).with_guessed_format()?;
     reader.limits(limits());
     let mut decoder = reader.into_decoder()?;
@@ -58,7 +58,6 @@ fn picture(row: i64, image: DynamicImage, side: u32) -> Picture {
         width: rgb.width(),
         height: rgb.height(),
         rgb: rgb.into_raw(),
-        alpha: false,
         preview: false,
         full: false,
     }
@@ -70,23 +69,7 @@ pub fn load(row: i64, path: &Path, side: u32) -> Option<Picture> {
     Some(picture(row, image, side))
 }
 
-/// A sticker keeps its transparent parts. Of a moving one this is the first picture.
-pub fn load_sticker(row: i64, path: &Path, side: u32) -> Option<Picture> {
-    let file = std::fs::File::open(path).ok()?;
-    let image = decode(io::BufReader::new(file)).ok()?;
-    let rgba = shrink(image, side).into_rgba8();
-    Some(Picture {
-        row,
-        width: rgba.width(),
-        height: rgba.height(),
-        rgb: rgba.into_raw(),
-        alpha: true,
-        preview: false,
-        full: false,
-    })
-}
-
-/// Pictures from the clipboard wait here, as files, until they are sent.
+/// Pictures from the clipboard and the camera wait here, as files, until they are sent.
 fn pasted() -> PathBuf {
     std::env::temp_dir().join("walrust-tempel")
 }
@@ -111,12 +94,27 @@ pub fn paste() -> Option<Vec<PathBuf>> {
     let found = clipboard.get_image().ok()?;
     let (width, height) = (found.width as u32, found.height as u32);
     let image = image::RgbaImage::from_raw(width, height, found.bytes.into_owned())?;
-    let folder = pasted();
-    std::fs::create_dir_all(&folder).ok()?;
-    let number = (1..).find(|n| !folder.join(format!("Tempelan {n}.png")).exists())?;
-    let path = folder.join(format!("Tempelan {number}.png"));
+    let path = unused("Tempelan", "png")?;
     image.save(&path).ok()?;
     Some(vec![path])
+}
+
+/// A new name in the folder of what waits to be sent.
+fn unused(name: &str, extension: &str) -> Option<PathBuf> {
+    let folder = pasted();
+    std::fs::create_dir_all(&folder).ok()?;
+    (1..)
+        .map(|n| folder.join(format!("{name} {n}.{extension}")))
+        .find(|path| !path.exists())
+}
+
+/// A photo from the camera as a file, until it is sent.
+pub fn keep_shot(image: &image::RgbImage) -> Option<PathBuf> {
+    let path = unused("Foto", "jpg")?;
+    let mut file = io::BufWriter::new(std::fs::File::create(&path).ok()?);
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 90);
+    image.write_with_encoder(encoder).ok()?;
+    Some(path)
 }
 
 /// How a file is sent when it is to be shown in the chat.
@@ -135,7 +133,6 @@ pub fn dark(row: i64) -> Picture {
         width: 1,
         height: 1,
         rgb: vec![40, 44, 50],
-        alpha: false,
         preview: false,
         full: false,
     }
@@ -209,10 +206,9 @@ pub fn prepare_photo(folder: &Path, source: &Path) -> Result<Media, String> {
         size: bytes.len() as u64,
         width,
         height,
-        seconds: 0,
         file: name,
-        source: vec![],
         thumbnail,
+        ..Media::default()
     })
 }
 

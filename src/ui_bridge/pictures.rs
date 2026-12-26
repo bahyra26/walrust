@@ -50,6 +50,7 @@ impl Pictures {
                 Some(_) => 1,
                 None => 0,
             },
+            moves: false,
             image: shown.map_or_else(Image::default, |s| {
                 s.used = self.clock;
                 s.image.clone()
@@ -195,7 +196,6 @@ fn round_thumb(image: &Image) -> Image {
         width: SIDE,
         height: SIDE,
         rgb,
-        alpha: false,
         preview: false,
         full: false,
     })
@@ -218,11 +218,6 @@ pub(super) fn round_image(p: &Picture) -> Image {
 }
 
 pub(super) fn to_image(p: &Picture) -> Image {
-    if p.alpha {
-        return Image::from_rgba8(SharedPixelBuffer::clone_from_slice(
-            &p.rgb, p.width, p.height,
-        ));
-    }
     Image::from_rgb8(SharedPixelBuffer::clone_from_slice(
         &p.rgb, p.width, p.height,
     ))

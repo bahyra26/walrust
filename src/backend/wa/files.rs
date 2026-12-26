@@ -1,7 +1,7 @@
 //! Moves files between WhatsApp and the media folder.
 use super::Client;
 use crate::media;
-use crate::model::Media;
+use crate::model::{Media, Sticker};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use whatsapp_rust::download::{DownloadLimits, Downloadable, MediaType};
@@ -68,13 +68,28 @@ pub fn describe(base: &wa::Message) -> Option<Media> {
     } else if let Some(s) = base.sticker_message.as_option() {
         let mut sticker = s.clone();
         sticker.context_info = Default::default();
-        sticker.png_thumbnail = None;
+        let picture = sticker.png_thumbnail.take().unwrap_or_default();
+        let sounds = sound(s).is_some();
         kept.sticker_message = MessageField::some(sticker);
         Media {
             mime: "image/webp".into(),
             size: s.file_length.unwrap_or(0),
             width: s.width.unwrap_or(0),
             height: s.height.unwrap_or(0),
+            // Of a drawing we may not be able to draw.
+            thumbnail: match s.is_lottie {
+                Some(true) => picture,
+                _ => vec![],
+            },
+            sticker: Sticker {
+                hash: match &s.file_sha256 {
+                    Some(sum) if !sum.is_empty() => crate::sticker::name_of(sum),
+                    _ => crate::sticker::hash(s.direct_path.as_deref().unwrap_or("").as_bytes()),
+                },
+                moves: s.is_animated == Some(true) || s.is_lottie == Some(true),
+                sounds,
+                sound: String::new(),
+            },
             ..Media::default()
         }
     } else {
@@ -99,6 +114,87 @@ pub fn describe(base: &wa::Message) -> Option<Media> {
     }
     media.source = kept.encode_to_vec();
     Some(media)
+}
+
+fn sound(s: &wa::message::StickerMessage) -> Option<&wa::message::AudioMessage> {
+    use wa::message::sticker_message::Audio;
+    match s.audio.as_ref()? {
+        Audio::AudioMessage(audio) => Some(audio),
+        _ => None,
+    }
+}
+
+/// What the sticker in `source` is, for those stored before this was kept.
+pub fn sticker(source: &[u8]) -> Option<Sticker> {
+    Some(describe(&wa::Message::decode_from_slice(source).ok()?)?.sticker)
+}
+
+/// A favourite sticker as the phone tells about it.
+pub fn favourite(hash: &str, a: &wa::sync_action_value::StickerAction) -> Option<Media> {
+    use base64::prelude::{BASE64_STANDARD, Engine};
+    let mut sticker = wa::message::StickerMessage::default();
+    sticker.file_sha256 = Some(BASE64_STANDARD.decode(hash).ok()?);
+    sticker.url = a.url.clone();
+    sticker.direct_path = a.direct_path.clone();
+    sticker.file_enc_sha256 = a.file_enc_sha256.clone();
+    sticker.media_key = a.media_key.clone();
+    sticker.mimetype = a.mimetype.clone();
+    sticker.file_length = a.file_length;
+    sticker.width = a.width;
+    sticker.height = a.height;
+    sticker.is_lottie = a.is_lottie;
+    let mut message = wa::Message::default();
+    message.sticker_message = MessageField::some(sticker);
+    describe(&message)
+}
+
+/// The same the other way round.
+pub fn as_favourite(source: &[u8], on: bool) -> Option<wa::sync_action_value::StickerAction> {
+    let message = wa::Message::decode_from_slice(source).ok()?;
+    let s = message.sticker_message.as_option()?;
+    let mut action = wa::sync_action_value::StickerAction::default();
+    action.url = s.url.clone();
+    action.direct_path = s.direct_path.clone();
+    action.file_enc_sha256 = s.file_enc_sha256.clone();
+    action.media_key = s.media_key.clone();
+    action.mimetype = s.mimetype.clone();
+    action.file_length = s.file_length;
+    action.width = s.width;
+    action.height = s.height;
+    action.is_lottie = s.is_lottie;
+    action.is_favorite = Some(on);
+    Some(action)
+}
+
+/// Phones do not say of a favourite whether it moves; its file does.
+pub fn set_moving(source: &[u8]) -> Option<Vec<u8>> {
+    let mut message = wa::Message::decode_from_slice(source).ok()?;
+    message.sticker_message.as_option_mut()?.is_animated = Some(true);
+    Some(message.encode_to_vec())
+}
+
+/// Downloads the sound of a sticker into the media folder and returns its name there.
+pub async fn download_sound(
+    client: &Client,
+    folder: &Path,
+    row: i64,
+    media: &Media,
+) -> Option<String> {
+    let message = wa::Message::decode_from_slice(&media.source).ok()?;
+    let sound = sound(message.sticker_message.as_option()?)?;
+    let part = temporary(folder, "sound", row).ok()?;
+    let file = std::fs::File::create(&part.0).ok()?;
+    let limits = DownloadLimits::new(16 << 20, 16 << 20);
+    let done = client.download_to_writer(sound, file, limits).await;
+    done.ok()?;
+    let mime = typed(&sound.mimetype, "audio/ogg");
+    let (name, path) = media::new_file(folder, "", &mime).ok()?;
+    if std::fs::rename(&part.0, &path).is_err() {
+        media::delete(folder, &name);
+        return None;
+    }
+    media::mark_untrusted(&path);
+    Some(name)
 }
 
 /// The type WhatsApp named, as long as it is of the same family as `usual`.
@@ -159,6 +255,19 @@ pub fn message(
         audio.context_info = context;
     } else if let Some(sticker) = message.sticker_message.as_option_mut() {
         sticker.context_info = context;
+        let (drawn, sounds) = (sticker.is_lottie == Some(true), sound(sticker).is_some());
+        // Apps that do not know these kinds then ask for an update instead of showing
+        // nothing.
+        if drawn || sounds {
+            let mut around = wa::message::FutureProofMessage::default();
+            around.message = MessageField::some(message);
+            let around = MessageField::some(around);
+            message = wa::Message::default();
+            match drawn {
+                true => message.lottie_sticker_message = around,
+                false => message.audio_sticker_message = around,
+            }
+        }
     } else {
         let document = message.document_message.as_option_mut()?;
         document.caption = caption;
@@ -202,13 +311,13 @@ pub async fn download(
     folder: &Path,
     row: i64,
     media: &Media,
-    origin: Origin,
+    origin: Option<Origin>,
 ) -> Option<(String, Option<Vec<u8>>)> {
     let part = temporary(folder, "in", row).ok()?;
     let mut message = wa::Message::decode_from_slice(&media.source).ok()?;
     let mut renewed = false;
     if fetch(client, &part.0, &message).await.is_none() {
-        let path = ask_again(client, &message, &origin).await?;
+        let path = ask_again(client, &message, origin.as_ref()?).await?;
         set_path(&mut message, path);
         fetch(client, &part.0, &message).await?;
         renewed = true;
@@ -274,26 +383,31 @@ impl UploadSource for Encrypted {
 /// Uploads one of our own files, a piece at a time, and returns its source.
 pub async fn upload(client: &Client, folder: &Path, row: i64, media: &Media) -> Option<Vec<u8>> {
     let kind = match media.mime.split('/').next() {
+        _ if !media.sticker.hash.is_empty() => MediaType::Sticker,
         _ if !media.name.is_empty() => MediaType::Document,
         Some("video") => MediaType::Video,
         Some("audio") => MediaType::Ptt,
         _ => MediaType::Image,
     };
-    let part = temporary(folder, "out", row).ok()?;
-    let (from, to) = (folder.join(&media.file), part.0.clone());
-    let encrypted = tokio::task::spawn_blocking(move || {
-        let from = std::fs::File::open(from).ok()?;
-        let to = std::io::BufWriter::new(std::fs::File::create(to).ok()?);
-        encrypt_media_streaming(std::io::BufReader::new(from), to, kind).ok()
-    });
-    let info = encrypted.await.ok()??;
-    let size = std::fs::metadata(&part.0).ok()?.len();
-    let source = Encrypted {
-        path: part.0.clone(),
-        size,
-    };
-    let uploaded = client.upload_stream(source, info, kind).await.ok()?;
-    let message = if media.name.is_empty() && media.mime.starts_with("video/") {
+    let uploaded = send_up(client, folder, row, &media.file, kind).await?;
+    let message = if !media.sticker.hash.is_empty() {
+        let mut sticker = sticker_message(uploaded, media);
+        if !media.sticker.sound.is_empty() {
+            let sound = &media.sticker.sound;
+            let sent = send_up(client, folder, row, sound, MediaType::Audio).await?;
+            let mut options = AudioOptions::default();
+            options.mimetype = Some("audio/ogg; codecs=opus".into());
+            options.duration_seconds = Some(media.seconds);
+            let mut sound = audio_message(sent, options);
+            let sound = sound.audio_message.take()?;
+            sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(
+                sound.into(),
+            ));
+        }
+        let mut message = wa::Message::default();
+        message.sticker_message = MessageField::some(sticker);
+        message
+    } else if media.name.is_empty() && media.mime.starts_with("video/") {
         let mut options = VideoOptions::default();
         options.mimetype = Some(media.mime.clone());
         options.duration_seconds = Some(media.seconds);
@@ -328,4 +442,47 @@ pub async fn upload(client: &Client, folder: &Path, row: i64, media: &Media) -> 
         document_message(uploaded, options)
     };
     Some(message.encode_to_vec())
+}
+
+/// Encrypts a file in the media folder and uploads that.
+async fn send_up(
+    client: &Client,
+    folder: &Path,
+    row: i64,
+    file: &str,
+    kind: MediaType,
+) -> Option<whatsapp_rust::upload::UploadResponse> {
+    let part = temporary(folder, "out", row).ok()?;
+    let (from, to) = (folder.join(file), part.0.clone());
+    let encrypted = tokio::task::spawn_blocking(move || {
+        let from = std::fs::File::open(from).ok()?;
+        let to = std::io::BufWriter::new(std::fs::File::create(to).ok()?);
+        encrypt_media_streaming(std::io::BufReader::new(from), to, kind).ok()
+    });
+    let info = encrypted.await.ok()??;
+    let size = std::fs::metadata(&part.0).ok()?.len();
+    let source = Encrypted {
+        path: part.0.clone(),
+        size,
+    };
+    client.upload_stream(source, info, kind).await.ok()
+}
+
+fn sticker_message(
+    up: whatsapp_rust::upload::UploadResponse,
+    media: &Media,
+) -> wa::message::StickerMessage {
+    let mut sticker = wa::message::StickerMessage::default();
+    sticker.url = Some(up.url);
+    sticker.direct_path = Some(up.direct_path);
+    sticker.media_key = Some(up.media_key.to_vec());
+    sticker.file_sha256 = Some(up.file_sha256.to_vec());
+    sticker.file_enc_sha256 = Some(up.file_enc_sha256.to_vec());
+    sticker.file_length = Some(up.file_length);
+    sticker.media_key_timestamp = Some(up.media_key_timestamp);
+    sticker.mimetype = Some(media.mime.clone());
+    sticker.width = Some(media.width);
+    sticker.height = Some(media.height);
+    sticker.is_animated = Some(media.sticker.moves);
+    sticker
 }

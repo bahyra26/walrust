@@ -43,6 +43,8 @@ pub enum Kind {
     Poll = 7,
     /// A call nobody answered, told in words.
     Call = 8,
+    /// A place on the map. Its text is the name and, below it, the address.
+    Place = 9,
     /// Could not be decrypted yet; replaced if the sender's phone resends it.
     Waiting = 98,
     /// Not supported yet: shown as "open on your phone", never dropped.
@@ -61,6 +63,7 @@ impl Kind {
             6 => Self::Card,
             7 => Self::Poll,
             8 => Self::Call,
+            9 => Self::Place,
             98 => Self::Waiting,
             _ => Self::Unsupported,
         }
@@ -127,6 +130,70 @@ pub struct Media {
     pub source: Vec<u8>,
     /// A tiny JPEG, or empty.
     pub thumbnail: Vec<u8>,
+    /// Only of stickers.
+    pub sticker: Sticker,
+}
+
+/// What a sticker is besides its picture.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sticker {
+    /// SHA-256 of its file in Base64: the same sticker from anywhere has the same.
+    pub hash: String,
+    pub moves: bool,
+    pub sounds: bool,
+    /// Its sound inside the media folder; empty until downloaded.
+    pub sound: String,
+}
+
+/// One picture of a sticker.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Frame {
+    /// Four bytes per pixel, with the transparency already applied.
+    pub rgba: Vec<u8>,
+    /// When the next one follows, in milliseconds since the first.
+    pub until: u32,
+}
+
+/// A decoded sticker. One that does not move has a single frame.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Moving {
+    pub width: u32,
+    pub height: u32,
+    pub frames: Vec<Frame>,
+}
+
+impl std::fmt::Debug for Moving {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { width, height, .. } = self;
+        write!(f, "Moving({width}x{height}, {} frames)", self.frames.len())
+    }
+}
+
+/// How a picture is cut for a sticker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cut {
+    #[default]
+    Whole,
+    Square,
+    Circle,
+}
+
+/// A sticker about to be made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recipe {
+    /// A photo, GIF, WebP or MP4.
+    pub from: PathBuf,
+    pub cut: Cut,
+    /// Any sound file, or a video for the sound in it.
+    pub sound: Option<PathBuf>,
+}
+
+/// A saved or used sticker, as the panel lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub row: i64,
+    pub hash: String,
+    pub sounds: bool,
 }
 
 /// What the message list needs to know about a [`Media`].
@@ -137,6 +204,9 @@ pub struct MediaInfo {
     pub width: u32,
     pub height: u32,
     pub seconds: u32,
+    /// Only of stickers, as in [`Sticker`].
+    pub hash: String,
+    pub sounds: bool,
 }
 
 /// A decoded photo, already scaled for its place on screen.
@@ -145,9 +215,8 @@ pub struct Picture {
     pub row: i64,
     pub width: u32,
     pub height: u32,
-    /// Three bytes per pixel, or four with transparency.
+    /// Three bytes per pixel.
     pub rgb: Vec<u8>,
-    pub alpha: bool,
     /// Only the tiny preview; the real one is on its way.
     pub preview: bool,
     /// For the viewer rather than for a bubble.
@@ -185,6 +254,8 @@ pub struct Message {
     pub key: MessageKey,
     /// Empty for our own messages.
     pub sender_name: String,
+    /// The name is the one they gave themselves: they are not in the address book.
+    pub stranger: bool,
     pub address: String,
     pub kind: Kind,
     /// `None` for photos and documents stored before files were supported.
@@ -199,6 +270,7 @@ pub struct Message {
     pub revoked: bool,
     pub starred: bool,
     pub poll: Option<Poll>,
+    pub place: Option<Place>,
     /// Title and description of a link in the text, as its sender saw them.
     pub link: Option<(String, String)>,
     /// Only a status in words has one.
@@ -224,6 +296,9 @@ pub struct Chat {
     pub draft: String,
     /// Who wrote the last message; empty if it was us.
     pub last_sender: String,
+    /// The community this group belongs to; empty if none.
+    pub parent: String,
+    pub community: Community,
     /// How far our own last message has come.
     pub last_status: Option<Status>,
     pub last_body: String,
@@ -231,8 +306,73 @@ pub struct Chat {
     pub last_timestamp: i64,
 }
 
+/// A newer version of Walrust.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Release {
+    pub version: String,
+    /// What is new, as written on GitHub.
+    pub notes: String,
+    pub url: String,
+    /// Of the file at `url`, in small hexadecimal letters.
+    pub sha256: String,
+}
+
+/// What came out of looking for a newer version, or of installing it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Update {
+    /// This is the newest.
+    Newest,
+    Found(Release),
+    /// It runs from the next start on.
+    Installed,
+    /// Told in words.
+    Failed(String),
+}
+
 /// Where status updates of others arrive.
 pub const STATUS: &str = "status@broadcast";
+
+/// Saved stickers are the messages of this chat, which is never listed. Their ids are
+/// the hashes.
+pub const STICKERS: &str = "stickers@walrust";
+
+/// What a group is to a community.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Community {
+    #[default]
+    None = 0,
+    /// The community itself, where nobody can write.
+    Itself = 1,
+    /// Where its admins tell everybody something.
+    News = 2,
+}
+
+impl Community {
+    pub fn from_i64(v: i64) -> Self {
+        match v {
+            1 => Self::Itself,
+            2 => Self::News,
+            _ => Self::None,
+        }
+    }
+}
+
+/// A group of a community, joined or not.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Branch {
+    pub id: String,
+    pub name: String,
+    pub members: u32,
+    pub joined: bool,
+    pub news: bool,
+}
+
+/// Degrees north and east, in millionths.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    pub north: i32,
+    pub east: i32,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pinned {
@@ -256,6 +396,8 @@ pub struct PollOption {
     pub votes: u32,
     /// We voted for it.
     pub mine: bool,
+    /// Everybody else who did, the latest first.
+    pub voters: Vec<Mention>,
 }
 
 /// A recorded voice message.
@@ -394,6 +536,14 @@ pub struct Settings {
     pub shown_in: i32,
     /// Minutes without use until a set password is asked for again; 0 for never.
     pub lock_after: u32,
+    /// Width of the chat list, in logical pixels.
+    pub sidebar: u32,
+    /// Asks GitHub once a day whether there is a newer version.
+    pub check_updates: bool,
+    /// Draws emoji with the font the user gave us.
+    pub own_emoji: bool,
+    /// Index of a font for all texts; 0 is Windows' own.
+    pub font: i32,
 }
 
 /// Something that must not show up in logs.
@@ -428,6 +578,10 @@ impl Default for Settings {
             language: 0,
             shown_in: 0,
             lock_after: 0,
+            sidebar: 380,
+            check_updates: true,
+            own_emoji: false,
+            font: 0,
         }
     }
 }
@@ -608,11 +762,53 @@ pub enum Command {
     LoadViewers {
         row: i64,
     },
-    /// Stickers seen in chats, to be sent again.
+    /// Those the user saved, and those sent last.
     LoadStickers,
     SendSticker {
         chat: String,
         row: i64,
+        quoted: Option<MessageKey>,
+    },
+    /// Keeps the sticker of a message, or no longer.
+    KeepSticker {
+        row: i64,
+        on: bool,
+    },
+    /// Shows what would come out of it.
+    TrySticker(Recipe),
+    /// Saves it, and sends it to `chat` if there is one.
+    MakeSticker {
+        recipe: Recipe,
+        chat: Option<String>,
+    },
+    /// Fetches the sound of a sticker, to be played here.
+    PlaySticker {
+        row: i64,
+    },
+    /// Looks for a newer version of Walrust.
+    LookForUpdate,
+    InstallUpdate(Release),
+    LoadEmoji,
+    UseEmoji(String),
+    /// Takes over a font for emoji.
+    EmojiFont(PathBuf),
+    /// Asks Windows where this PC is.
+    FindPlace,
+    SendPlace {
+        chat: String,
+        place: Place,
+        name: String,
+    },
+    LoadCommunity {
+        id: String,
+    },
+    CreateCommunity {
+        name: String,
+        about: String,
+    },
+    JoinBranch {
+        community: String,
+        id: String,
     },
     SendContacts {
         chat: String,
@@ -765,8 +961,39 @@ pub enum UiUpdate {
     StatusFiles(Vec<PathBuf>),
     /// The photo behind the messages.
     Wallpaper(Picture),
-    /// Rows of messages, the latest first.
-    Stickers(Vec<i64>),
+    Update(Update),
+    /// The latest first.
+    Stickers {
+        saved: Vec<Kept>,
+        used: Vec<Kept>,
+    },
+    /// The sticker of a message, ready to be shown.
+    Sticker {
+        row: i64,
+        /// Echoes [`Command::LoadPicture`].
+        side: u32,
+        moving: Moving,
+    },
+    /// What the camera sees; `None` if there is none.
+    Camera(Option<Picture>),
+    /// Picked for the sticker being made, as its picture or (`true`) as its sound.
+    ForSticker(PathBuf, bool),
+    /// Answers [`Command::TrySticker`]; `None` if it cannot be made.
+    StickerTried(Option<Moving>),
+    /// It was made and saved, and sent if that was asked; `false` if that failed.
+    StickerMade(bool),
+    /// Used last, the latest first.
+    Emoji(Vec<String>),
+    /// A font for emoji is there; `true` if it was just picked.
+    EmojiFont(PathBuf, bool),
+    /// Where this PC is, and within how many metres; `None` if Windows does not tell.
+    Found(Option<(Place, u32)>),
+    Community {
+        id: String,
+        name: String,
+        about: String,
+        groups: Vec<Branch>,
+    },
     /// Whether the AI helper can be used.
     Ai(bool),
     /// `None` if that failed; why is told as an error.

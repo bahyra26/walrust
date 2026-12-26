@@ -71,6 +71,9 @@ impl State {
             self.guard.locked = true;
             // Nothing may go on behind it.
             self.recorder = None;
+            if self.camera.is_some() {
+                self.close_camera();
+            }
             self.player = None;
             self.show_playing();
             if let Some(toasts) = &self.toasts {

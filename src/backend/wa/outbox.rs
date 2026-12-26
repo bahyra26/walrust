@@ -1,7 +1,7 @@
 //! Everything we send, one at a time so messages keep their order.
-use super::{Client, From, files, status};
+use super::{Client, From, cards, files, status};
 use crate::lang::t;
-use crate::model::{Kind, Media, MessageKey, Paper, Quote};
+use crate::model::{Kind, Media, MessageKey, Paper, Place, Quote};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use whatsapp_rust::PinDuration;
@@ -31,6 +31,8 @@ pub enum Job {
         expiration: u32,
         /// Already uploaded; `body` is then its caption.
         media: Option<Media>,
+        /// `body` is then its name and address.
+        place: Option<Place>,
     },
     Change {
         chat: Jid,
@@ -113,12 +115,16 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
             forwarded,
             expiration,
             media,
+            place,
         } => {
             let own = match &quoted {
                 Some(q) if q.author.is_none() => own_address(client, &chat).await,
                 _ => None,
             };
             let mut message = match media {
+                None if let Some(place) = place => {
+                    cards::place_message(place, &body, context(mentions, quoted, own))
+                }
                 None => text_message(body, mentions, quoted, own),
                 Some(m) => files::message(&m, body, context(mentions, quoted, own)).ok_or(None)?,
             };

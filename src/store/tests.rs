@@ -245,8 +245,8 @@ fn history_from_earlier_versions_is_kept() {
         let kept = s.messages("a", None, PAGE).unwrap();
         assert!(!kept[0].forwarded && kept[1].media.is_none());
         assert_eq!(bodies(kept), ["halo", ""]);
-        // The last version that missed something the phone still has is number 4.
-        assert_eq!(s.has_todo("resync").unwrap(), version < 5);
+        // Every earlier version missed something the phone still has.
+        assert!(s.has_todo("resync").unwrap());
         s.todo_done("resync").unwrap();
         drop(s);
         let s = Store::open(&path).unwrap();
@@ -315,24 +315,92 @@ fn reloading_covers_everything_from_the_first_message_on() {
     assert_eq!(again[10].reactions.len(), 1);
 }
 
-#[test]
-fn stickers_are_listed_once_and_only_if_they_can_be_sent_again() {
-    let s = store();
-    for (id, time, source) in [("1", 1, "x"), ("2", 2, "y"), ("3", 3, "x"), ("4", 4, "")] {
-        let mut m = msg("x", id, time, "");
-        m.kind = Kind::Sticker;
-        m.media = Some(Media {
-            source: source.into(),
-            ..Media::default()
-        });
-        s.insert_message(&m).unwrap();
+fn sticker(hash: &str, file: &str, sound: &str) -> Media {
+    Media {
+        source: b"key".to_vec(),
+        file: file.into(),
+        sticker: Sticker {
+            hash: hash.into(),
+            sounds: !sound.is_empty(),
+            sound: sound.into(),
+            moves: true,
+        },
+        ..Media::default()
     }
-    let rows = s.stickers().unwrap();
-    let times: Vec<_> = rows
-        .iter()
-        .map(|r| s.message_at(*r).unwrap().unwrap().cursor.timestamp)
-        .collect();
-    assert_eq!(times, [3, 2]);
+}
+
+#[test]
+fn only_saved_and_sent_stickers_are_kept_at_hand() {
+    let s = store();
+    let send = |sender: &str, id: &str, time, hash: &str| {
+        let mut m = msg(sender, id, time, "");
+        m.kind = Kind::Sticker;
+        m.media = Some(sticker(hash, "", ""));
+        s.insert_message(&m).unwrap();
+    };
+    send("x", "1", 1, "theirs");
+    send("", "2", 2, "cat");
+    send("", "3", 3, "dog");
+    send("", "4", 4, "cat");
+    assert!(s.saved_stickers().unwrap().is_empty());
+    let hashes = |kept: Vec<Kept>| kept.into_iter().map(|k| k.hash).collect::<Vec<_>>();
+    assert_eq!(hashes(s.used_stickers().unwrap()), ["cat", "dog"]);
+
+    let saved = s.save_sticker(sticker("theirs", "a.webp", "a.ogg"), 5);
+    assert!(saved.unwrap().is_some());
+    let again = s.save_sticker(sticker("theirs", "b.webp", ""), 6);
+    assert_eq!(again.unwrap(), None, "saved once");
+    let kept = s.saved_stickers().unwrap();
+    assert!(kept.len() == 1 && kept[0].sounds);
+    // Its chat is nobody's business.
+    assert!(s.chats().unwrap().iter().all(|c| c.id != STICKERS));
+    assert!(s.pending().unwrap().iter().all(|m| m.key.chat != STICKERS));
+    assert_eq!(s.used_stickers().unwrap().len(), 2);
+
+    assert!(s.forget_sticker("theirs").unwrap());
+    assert_eq!(s.trash().unwrap(), ["a.ogg", "a.webp"]);
+}
+
+#[test]
+fn emoji_used_last_come_first() {
+    let s = store();
+    for (time, emoji) in [(1, "😀"), (2, "👍"), (3, "😀")] {
+        s.use_emoji(emoji, time).unwrap();
+    }
+    assert_eq!(s.used_emoji().unwrap(), ["😀", "👍"]);
+    for time in 0..50u8 {
+        s.use_emoji(&time.to_string(), 10 + i64::from(time))
+            .unwrap();
+    }
+    assert_eq!(s.used_emoji().unwrap().len(), 36);
+}
+
+#[test]
+fn polls_tell_who_voted_and_places_where() {
+    let s = store();
+    s.set_person("x", "Dina").unwrap();
+    let mut poll = msg("x", "1", 1, "Kapan?");
+    poll.kind = Kind::Poll;
+    s.insert_message(&poll).unwrap();
+    let options = ["Sabtu".to_string(), "Minggu".to_string()];
+    s.add_poll(&poll.key, &options, false, b"k").unwrap();
+    s.vote(&poll.key, "x", &options[..1], 1).unwrap();
+    s.vote(&poll.key, "", &options[..1], 2).unwrap();
+    let mut place = msg("x", "2", 2, "Rumah");
+    place.kind = Kind::Place;
+    s.insert_message(&place).unwrap();
+    let at = Place {
+        north: -6_200_000,
+        east: 106_800_000,
+    };
+    s.set_place(&place.key, at).unwrap();
+
+    let found = s.messages("a", None, PAGE).unwrap();
+    let first = &found[0].poll.as_ref().unwrap().options[0];
+    assert_eq!((first.votes, first.mine), (2, true));
+    assert_eq!(first.voters.len(), 1);
+    assert_eq!(first.voters[0].name, "Dina");
+    assert_eq!(found[1].place, Some(at));
 }
 
 #[test]

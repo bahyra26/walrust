@@ -1,7 +1,8 @@
 //! Messages without a file that are told in words, and polls.
 use crate::lang::t;
+use crate::model::Place;
 use crate::say;
-use whatsapp_rust::waproto::whatsapp as wa;
+use whatsapp_rust::waproto::{protobuf::MessageField, whatsapp as wa};
 
 fn lines(parts: &[&str]) -> String {
     let filled: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
@@ -58,15 +59,33 @@ pub fn poll_options(p: &wa::message::PollCreationMessage) -> (Vec<String>, bool)
     (names.collect(), p.selectable_options_count != Some(1))
 }
 
+/// Where a shared place is, and its name and address below each other.
+pub fn place(m: &wa::Message) -> Option<(Place, String)> {
+    let l = m.location_message.as_option()?;
+    let place = crate::place::at(l.degrees_latitude?, l.degrees_longitude?)?;
+    let name = l.name.as_deref().unwrap_or_default();
+    // Some apps repeat the name there.
+    let address = l.address.as_deref().filter(|a| *a != name);
+    Some((place, lines(&[name, address.unwrap_or_default()])))
+}
+
+/// A message about a place, the other way round.
+pub fn place_message(place: Place, body: &str, context: Option<wa::ContextInfo>) -> wa::Message {
+    let (north, east) = crate::place::north_east(place);
+    let (name, address) = body.split_once('\n').unwrap_or((body, ""));
+    let mut l = wa::message::LocationMessage::default();
+    l.degrees_latitude = Some(north);
+    l.degrees_longitude = Some(east);
+    l.name = (!name.is_empty()).then(|| name.into());
+    l.address = (!address.is_empty()).then(|| address.into());
+    l.context_info = context.map(MessageField::some).unwrap_or_default();
+    let mut message = wa::Message::default();
+    message.location_message = MessageField::some(l);
+    message
+}
+
 /// The message in words, if it is one of these.
 pub fn card(m: &wa::Message) -> Option<String> {
-    if let Some(l) = m.location_message.as_option() {
-        let link = map(l.degrees_latitude, l.degrees_longitude);
-        let name = l.name.as_deref().unwrap_or_default();
-        let title = say!("Lokasi {name}", name);
-        let address = l.address.as_deref().unwrap_or_default();
-        return Some(lines(&[title.trim(), address, &link]));
-    }
     if let Some(l) = m.live_location_message.as_option() {
         let link = map(l.degrees_latitude, l.degrees_longitude);
         let caption = l.caption.as_deref().unwrap_or_default();
@@ -127,7 +146,6 @@ pub fn business_text(m: &wa::Message) -> Option<&str> {
 mod tests {
     use super::*;
     use whatsapp_rust::prelude::MessageBuilderExt;
-    use whatsapp_rust::waproto::protobuf::MessageField;
 
     #[test]
     fn places_contacts_and_polls_are_read() {
@@ -137,8 +155,11 @@ mod tests {
         l.degrees_longitude = Some(106.8);
         l.name = Some("Monas".into());
         m.location_message = MessageField::some(l);
-        let link = "https://www.google.com/maps?q=-6.200000,106.800000";
-        assert_eq!(card(&m).unwrap(), format!("Lokasi Monas\n{link}"));
+        let (at, words) = place(&m).unwrap();
+        assert_eq!((at.north, at.east), (-6_200_000, 106_800_000));
+        assert_eq!(words, "Monas");
+        // Sent on, it says the same.
+        assert_eq!(place(&place_message(at, &words, None)), Some((at, words)));
 
         let mut m = wa::Message::default();
         let mut c = wa::message::ContactMessage::default();

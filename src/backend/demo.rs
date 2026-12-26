@@ -1,8 +1,9 @@
 //! Fake data, no network: for UI work, tests, benchmarks and screenshots.
 use super::{Backend, Updates, handle_local};
 use crate::model::{
-    Audience, Call, ChatAction, Command, Connection, Info, Kind, Media, Member, Mention,
-    MessageKey, NewMessage, Paper, Picture, PrivacyItem, STATUS, Stage, Status, UiUpdate, Wish,
+    Audience, Branch, Call, ChatAction, Command, Community, Connection, Frame, Info, Kind, Media,
+    Member, Mention, MessageKey, Moving, NewMessage, Paper, Picture, Place, PrivacyItem, Release,
+    STATUS, Stage, Status, Sticker, UiUpdate, Update, Wish,
 };
 use crate::say;
 use crate::store::Store;
@@ -59,9 +60,45 @@ fn landscape(row: i64, width: u32, height: u32) -> Picture {
         width,
         height,
         rgb,
-        alpha: false,
         preview: false,
         full: false,
+    }
+}
+
+/// A sticker drawn here: a face that hops if it moves.
+fn face(side: u32, hash: &str, moves: bool) -> Moving {
+    let colors = [
+        [250, 204, 21],
+        [74, 222, 128],
+        [96, 165, 250],
+        [251, 113, 133],
+    ];
+    let color: [u8; 3] = colors[hash.bytes().map(usize::from).sum::<usize>() % 4];
+    let count = if moves { 12 } else { 1 };
+    let frame = |i: u32| {
+        let turn = i as f32 / count as f32 * std::f32::consts::TAU;
+        let middle = 0.55 - 0.08 * turn.sin().abs();
+        let mut rgba = Vec::with_capacity((side * side * 4) as usize);
+        for p in 0..side * side {
+            let (x, y) = (p % side, p / side);
+            let x = (x as f32 + 0.5) / side as f32 - 0.5;
+            let y = (y as f32 + 0.5) / side as f32 - middle;
+            let eye = (x.abs() - 0.13).hypot(y + 0.08) < 0.045;
+            let mouth = y > 0.05 && (x.hypot(y - 0.03) - 0.17).abs() < 0.025;
+            let cover = ((0.4 - x.hypot(y)) * side as f32).clamp(0., 1.);
+            let shown = if eye || mouth { [40, 30, 20] } else { color };
+            rgba.extend(shown.map(|c| (f32::from(c) * cover) as u8));
+            rgba.push((255. * cover) as u8);
+        }
+        Frame {
+            rgba,
+            until: (i + 1) * 80,
+        }
+    };
+    Moving {
+        width: side,
+        height: side,
+        frames: (0..count).map(frame).collect(),
     }
 }
 
@@ -173,13 +210,35 @@ impl DemoBackend {
                     let voice = of("audio/ogg", 14, 0, 0);
                     let mut sticker = of("image/webp", 0, 512, 512);
                     sticker.source = b"demo".to_vec();
+                    let named = |hash: &str, moves, sounds| Media {
+                        sticker: Sticker {
+                            hash: hash.into(),
+                            moves,
+                            sounds,
+                            sound: String::new(),
+                        },
+                        ..sticker.clone()
+                    };
+                    for (i, (hash, moves, sounds)) in
+                        [("a", true, true), ("b", false, false), ("c", true, false)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        s.save_sticker(named(hash, moves, sounds), EPOCH + i as i64)?;
+                    }
+                    let sticker = named("d", true, true);
                     s.insert_message(&file(2, "Gladi bersih kemarin", Kind::Video, video))?;
                     s.insert_message(&file(3, "", Kind::Audio, voice))?;
                     s.insert_message(&file(4, "", Kind::Sticker, sticker))?;
-                    let place = "Lokasi Balai Warga\nJl. Melati 5\nhttps://example.com/peta";
-                    let mut place = file(5, place, Kind::Card, Media::default());
+                    let place = "Balai Warga\nJl. Melati 5";
+                    let mut place = file(5, place, Kind::Place, Media::default());
                     place.media = None;
                     s.insert_message(&place)?;
+                    let at = Place {
+                        north: -6_175_392,
+                        east: 106_827_153,
+                    };
+                    s.set_place(&place.key, at)?;
                     let mut poll = file(6, "Kumpul di mana?", Kind::Poll, Media::default());
                     poll.media = None;
                     s.insert_message(&poll)?;
@@ -250,6 +309,14 @@ impl DemoBackend {
                 }
             }
             s.upsert_chat("demo@newsletter", "Info Cuaca", true)?;
+            s.upsert_chat("demo-warga", "Warga RT 05", true)?;
+            s.set_community("demo-warga", "", Community::Itself)?;
+            for (chat, community) in [("demo-2", Community::None), ("demo-4", Community::News)] {
+                s.set_community(chat, "demo-warga", community)?;
+            }
+            for (i, emoji) in ["😂", "🙏", "👍", "❤️"].iter().enumerate() {
+                s.use_emoji(emoji, -(i as i64))?;
+            }
             s.set_pinned("demo-0", 1)?;
             s.set_muted("demo-6", i64::MAX)?;
             s.set_archived("demo-7", true)
@@ -288,6 +355,14 @@ impl DemoBackend {
             expires_at: None,
             media,
         })?;
+        Ok(())
+    }
+
+    fn show_stickers(&self, updates: &Updates) -> Result<()> {
+        updates(UiUpdate::Stickers {
+            saved: self.store.saved_stickers()?,
+            used: self.store.used_stickers()?,
+        });
         Ok(())
     }
 
@@ -376,6 +451,11 @@ impl DemoBackend {
                     updates(UiUpdate::PictureFailed(row));
                     return Ok(());
                 };
+                if !media.sticker.hash.is_empty() {
+                    let moving = face(side.min(240), &media.sticker.hash, media.sticker.moves);
+                    updates(UiUpdate::Sticker { row, side, moving });
+                    return Ok(());
+                }
                 let picture = if media.mime.starts_with("video/") && !media.file.is_empty() {
                     Some(crate::media::dark(row))
                 } else if media.file.is_empty() {
@@ -500,7 +580,7 @@ impl DemoBackend {
             } => {
                 self.send(&chat, question, None, false, None)?;
                 let id = format!("sent-{}", self.clock);
-                self.store.make_poll(&chat, &id)?;
+                self.store.make(&chat, &id, Kind::Poll)?;
                 let sender = String::new();
                 let key = MessageKey {
                     chat: chat.clone(),
@@ -646,10 +726,99 @@ impl DemoBackend {
                 updates(UiUpdate::Digest { chat, text });
                 return Ok(());
             }
-            Command::SendSticker { chat, row } => {
+            Command::SendSticker { chat, row, quoted } => {
                 let sticker = self.store.media(row)?.map(|m| (Kind::Sticker, m));
-                self.send(&chat, String::new(), None, false, sticker)?;
+                self.send(&chat, String::new(), quoted.map(|q| q.id), false, sticker)?;
+                self.show_stickers(updates)?;
                 chat
+            }
+            Command::LoadStickers => return self.show_stickers(updates),
+            Command::KeepSticker { row, on } => {
+                if let Some(media) = self.store.media(row)? {
+                    self.clock += 1;
+                    match on {
+                        true => {
+                            self.store.save_sticker(media, self.clock)?;
+                        }
+                        false => {
+                            self.store.forget_sticker(&media.sticker.hash)?;
+                        }
+                    }
+                }
+                return self.show_stickers(updates);
+            }
+            Command::TrySticker(recipe) => {
+                let tried = crate::sticker::preview(&recipe, 240);
+                updates(UiUpdate::StickerTried(tried.ok()));
+                return Ok(());
+            }
+            Command::MakeSticker { .. } => {
+                updates(UiUpdate::StickerMade(true));
+                return Ok(());
+            }
+            // Nothing is asked for: the demo never uses the network.
+            Command::LookForUpdate => {
+                updates(UiUpdate::Update(Update::Found(Release {
+                    version: "9.9.9".into(),
+                    notes: "Contoh catatan rilis.\n- Stiker bergerak\n- Pilihan font".into(),
+                    ..Release::default()
+                })));
+                return Ok(());
+            }
+            Command::InstallUpdate(_) => {
+                updates(UiUpdate::Update(Update::Installed));
+                return Ok(());
+            }
+            Command::FindPlace => {
+                let place = Place {
+                    north: -6_175_392,
+                    east: 106_827_153,
+                };
+                updates(UiUpdate::Found(Some((place, 35))));
+                return Ok(());
+            }
+            Command::SendPlace { chat, place, name } => {
+                self.send(&chat, name, None, false, None)?;
+                let id = format!("sent-{}", self.clock);
+                self.store.make(&chat, &id, Kind::Place)?;
+                let sender = String::new();
+                let key = MessageKey {
+                    chat: chat.clone(),
+                    sender,
+                    id,
+                };
+                self.store.set_place(&key, place)?;
+                chat
+            }
+            Command::LoadCommunity { id } => {
+                let chats = self.store.chats()?.into_iter();
+                let joined = chats.filter(|c| c.parent == id).map(|c| Branch {
+                    id: c.id,
+                    name: c.name,
+                    members: 24,
+                    joined: true,
+                    news: c.community == Community::News,
+                });
+                let other = Branch {
+                    id: "demo-other".into(),
+                    name: "Ronda Malam".into(),
+                    members: 11,
+                    ..Branch::default()
+                };
+                let groups = joined.chain([other]).collect();
+                updates(UiUpdate::Community {
+                    name: self.store.chat_name(&id)?,
+                    id,
+                    about: "Semua kegiatan warga di satu tempat.".into(),
+                    groups,
+                });
+                return Ok(());
+            }
+            Command::CreateCommunity { name, .. } => {
+                let id = format!("demo-community-{}", self.clock);
+                self.store.upsert_chat(&id, &name, true)?;
+                self.store.set_community(&id, "", Community::Itself)?;
+                id
             }
             Command::SendContacts { chat, people } => {
                 for p in people {
@@ -671,6 +840,9 @@ impl DemoBackend {
             }
             Command::PlayFile { .. } | Command::OpenFile { .. } | Command::SaveFile { .. } => {
                 updates(UiUpdate::Error("File di mode demo cuma contoh.".into()));
+                return Ok(());
+            }
+            Command::PlaySticker { .. } | Command::EmojiFont(_) | Command::JoinBranch { .. } => {
                 return Ok(());
             }
             Command::Focus(_) | Command::NewQr | Command::Retry { .. } => return Ok(()),
@@ -764,7 +936,7 @@ mod tests {
             panic!("{:?}", updates[2])
         };
         // Below the one that is pinned.
-        assert_eq!((chats.len(), chats[1].last_body.as_str()), (10, "tes"));
+        assert_eq!((chats.len(), chats[1].last_body.as_str()), (11, "tes"));
         let UiUpdate::Messages { messages, .. } = &updates[3] else {
             panic!("{:?}", updates[3])
         };

@@ -3,6 +3,8 @@ export struct ChatRow {
     time: string, unread: int, typing: bool,
     // Of our own last message, as in `MessageRow`; -2 if it is not ours.
     status: int, marked: bool, pinned: bool, archived: bool, muted: bool,
+    // The community of a group. `roof` is a community itself, which only lists its groups.
+    parent: string, roof: bool,
 }
 // One line of a menu; `line` draws a separator instead.
 export struct MenuRow { label: string, action: string, icon: string, danger: bool, line: bool, hidden: bool }
@@ -30,7 +32,13 @@ export struct SharedItem { name: string, detail: string, index: int }
 export struct MemberRow { number: string, name: string, initials: string, tint: int, admin: bool, me: bool, id: string }
 // `audience`: 0 everyone, 1 contacts, 2 contacts with exceptions, 3 nobody
 export struct PrivacyRow { title: string, audience: int }
-export struct VoteRow { name: string, votes: int, picked: bool }
+// A voter, or the option that the ones below chose; then only `name` and `votes` are set.
+export struct VoteRow { id: string, name: string, votes: int, initials: string, tint: int }
+export struct Voter { id: string, initials: string, tint: int }
+// `part` of all votes; the name takes `lines` lines.
+export struct PollRow { name: string, votes: int, mine: bool, part: float, lines: int, voters: [Voter] }
+export struct StickerRow { id: int, saved: bool, sounds: bool }
+export struct BranchRow { id: string, name: string, detail: string, initials: string, tint: int, joined: bool }
 export struct ForwardRow { id: string, number: string, name: string, initials: string, tint: int, picked: bool }
 export struct ResultRow { chat: string, name: string, preview: string, time: string }
 export struct MessageRow {
@@ -42,16 +50,20 @@ export struct MessageRow {
     answer: string, long: bool,
     body: styled-text, single-line: bool, big: bool, placeholder: bool,
     time: string, mine: bool, starts-run: bool,
-    author: string, author-tint: int,
+    // The number is told only of people who are not in the address book.
+    author: string, author-tint: int, author-number: string,
     has-quote: bool, quote-author: string, quote-body: string,
     // -1 failed, 0 pending, 1 sent, 2 delivered, 3 read
     has-text: bool,
-    // 0 none, 1 photo, 2 document, 3 video, 4 sound, 5 sticker. Sizes are for a photo, before it is made to fit.
+    // 0 none, 1 photo, 2 document, 3 video, 4 sound, 5 sticker, 6 a place. Sizes are for a photo, before it is made to fit.
     media: int, media-id: int, media-width: float, media-height: float, file-name: string, file-info: string,
+    // Of a sticker: it has a sound, and it is saved. Of a place: where to look at it.
+    sounds: bool, kept: bool, place: string,
+    poll-many: bool, poll-lines: int, poll-options: [PollRow],
     status: int, edited: bool, can-edit: bool, poll: bool, can-forward: bool, actionable: bool, forwarded: bool, starred: bool, reactions: string, spoken: string, focused: bool,
 }
 // state: 0 loading, 1 shown, 2 failed
-export struct PictureView { image: image, state: int }
+export struct PictureView { image: image, state: int, moves: bool }
 export enum Connection { connecting, online, offline, logged-out }
 export struct Settings {
     // 0 as Windows, 1 light, 2 dark
@@ -60,6 +72,8 @@ export struct Settings {
     wallpaper: int, doodles: bool, accent: color, language: int,
     // What the app is written in, and minutes until it locks itself (0 for never).
     shown-in: int, lock-after: int,
+    // Width of the chat list, and which of `fonts`.
+    sidebar: int, font: int, check-updates: bool, own-emoji: bool,
 }
 // Colours made from the chosen one, for light and dark.
 export struct Look {
@@ -131,10 +145,80 @@ export global Bridge {
 
     in-out property <bool> emoji-open;
     in property <[EmojiRow]> emoji;
-    in property <[int]> stickers;
-    callback emoji-query(text: string);
+    // 0 used last, then by subject
+    in-out property <int> emoji-tab: 1;
+    callback emoji-query(text: string, tab: int);
+    callback use-emoji(emoji: string);
+    in property <bool> has-emoji-font;
+    callback pick-emoji-font();
+
+    // The panel opens where it was left.
+    in-out property <bool> sticker-tab;
+    in property <[StickerRow]> stickers;
+    in property <[StickerRow]> used-stickers;
     callback load-stickers();
     callback send-sticker(id: int);
+    callback keep-sticker(id: int, on: bool);
+    callback play-sticker(id: int);
+    // `side` in logical pixels. `beat` goes on while something moves.
+    in property <int> sticker-beat;
+    pure callback sticker(id: int, side: int, version: int, beat: int) -> PictureView;
+    // Making one. state: 0 nothing chosen, 1 working, 2 ready, 3 not possible
+    in property <bool> making-sticker;
+    in property <int> maker-state;
+    in property <int> maker-cut;
+    in property <string> maker-file;
+    in property <string> maker-sound;
+    callback open-maker();
+    callback close-maker();
+    callback pick-maker-file();
+    callback pick-maker-sound();
+    callback drop-maker-sound();
+    callback cut-maker(cut: int);
+    callback finish-maker(send: bool);
+
+    in property <[string]> fonts: ["Segoe UI"];
+
+    // A newer version. state: 0 not asked, 1 asking, 2 this is the newest, 3 there is one,
+    // 4 installing, 5 installed, 6 failed
+    in property <int> update-state;
+    in property <string> update-version;
+    in property <string> update-notes;
+    in property <string> update-problem;
+    in-out property <bool> update-later;
+    callback look-for-update();
+    callback install-update();
+    callback restart();
+
+    // Taking a photo. state: 0 starting, 1 on, 2 there is none
+    in property <bool> camera-open;
+    in property <int> camera-state;
+    in property <image> camera-image;
+    callback open-camera();
+    callback close-camera();
+    callback take-photo();
+
+    // Sending a place. state: 0 none, 1 looking, 2 there is one, 3 Windows does not tell
+    in property <bool> placing;
+    in property <int> place-state;
+    in property <string> place-words;
+    callback open-place();
+    callback close-place();
+    callback find-place();
+    callback read-place(text: string);
+    callback send-place(name: string);
+
+    in property <bool> community-open;
+    in property <string> community-id;
+    in property <string> community-name;
+    in property <string> community-about;
+    in property <bool> community-loading;
+    in property <[BranchRow]> community-groups;
+    in-out property <bool> making-community;
+    callback open-community(id: string);
+    callback close-community();
+    callback join-branch(id: string);
+    callback make-community(name: string, about: string);
 
     // Several messages at once.
     in property <bool> selecting;
@@ -222,7 +306,7 @@ export global Bridge {
     // The photo in the viewer belongs to a message.
     in property <bool> viewer-can-save;
 
-    // 0 all, 1 unread, 2 groups, 3 archived, 4 messages with a star, 5 channels, 6 status
+    // 0 all, 1 unread, 2 groups, 3 archived, 4 messages with a star, 5 channels, 6 status, 7 communities
     in property <int> filter;
     callback set-filter(filter: int);
     callback chat-action(id: string, action: string);
@@ -308,14 +392,13 @@ export global Bridge {
 
     in-out property <bool> making-poll;
     callback make-poll(question: string, options: string, many: bool);
-    in property <bool> voting;
+    // Who voted for what.
+    in property <bool> votes-open;
     in property <string> vote-question;
-    in property <bool> vote-many;
-    in property <[VoteRow]> vote-options;
-    callback open-vote(row: int);
-    callback toggle-vote(index: int);
-    callback send-vote();
-    callback close-vote();
+    in property <[VoteRow]> votes;
+    callback vote(row: int, option: int);
+    callback open-votes(row: int);
+    callback close-votes();
 
     // The message pinned at the top of the open chat.
     in property <string> pinned-text;

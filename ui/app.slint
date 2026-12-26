@@ -1,6 +1,6 @@
 import { Palette } from "std-widgets.slint";
-import { Theme, TextButton, IconButton, Logo } from "theme.slint";
-import { Bridge, Connection, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
+import { Theme, TextButton, IconButton, Logo, Check } from "theme.slint";
+import { Bridge, Connection, Voter, PollRow, StickerRow, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
 import { StatusList, StatusHome, StatusWriter, StatusFiles, StatusViewer } from "status.slint";
 import { CallCard } from "call.slint";
 import { LockScreen } from "lock.slint";
@@ -12,9 +12,10 @@ import { Viewer } from "viewer.slint";
 import { SettingsPage } from "settings.slint";
 import { Rail } from "rail.slint";
 import { InfoPage, SharedPage, ContactPage } from "info.slint";
-import { StartPage, PickPage, PollPage, VotePage, DigestPage } from "pages.slint";
+import { StartPage, PickPage, PollPage, DigestPage } from "pages.slint";
+import { MakerPage, CameraPage, PlacePage, VotesPage, CommunityPage, NewCommunityPage } from "extras.slint";
 
-export { Theme, Bridge, Connection, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, Palette }
+export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, Palette }
 
 export component Tray inherits SystemTrayIcon {
     in property <int> unread;
@@ -35,6 +36,9 @@ component Confirm inherits Rectangle {
     in property <string> action;
     // A second, wider choice; not shown when empty.
     in property <string> more;
+    // Must be ticked first; not shown when empty.
+    in property <string> promise;
+    property <bool> promised;
     callback chose-more();
     callback confirmed();
     callback cancelled();
@@ -59,13 +63,28 @@ component Confirm inherits Rectangle {
                 spacing: 10px;
                 Text { text: root.title; color: Theme.ink; font-size: 18px; font-weight: 700; wrap: word-wrap; }
                 Text { text: root.body; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                if root.promise != "": TouchArea {
+                    height: 44px;
+                    mouse-cursor: pointer;
+                    accessible-role: checkbox;
+                    accessible-label: root.promise;
+                    accessible-checkable: true;
+                    accessible-checked: root.promised;
+                    accessible-action-default => { root.promised = !root.promised; }
+                    clicked => { root.promised = !root.promised; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout { alignment: center; Check { on: root.promised; } }
+                        Text { horizontal-stretch: 1; text: root.promise; color: Theme.ink; font-size: 14px; wrap: word-wrap; vertical-alignment: center; }
+                    }
+                }
                 HorizontalLayout {
                     alignment: end;
                     spacing: 8px;
                     padding-top: 10px;
                     cancel := TextButton { label: @tr("Batal"); clicked => { root.cancelled(); } }
                     if root.more != "": TextButton { label: root.more; fill: Theme.danger; ink: Theme.dark ? #2b0804 : white; clicked => { root.chose-more(); } }
-                    if root.action != "": TextButton { label: root.action; fill: Theme.danger; ink: Theme.dark ? #2b0804 : white; clicked => { root.confirmed(); } }
+                    if root.action != "" && (root.promise == "" || root.promised): TextButton { label: root.action; fill: Theme.danger; ink: Theme.dark ? #2b0804 : white; clicked => { root.confirmed(); } }
                 }
             }
         }
@@ -80,7 +99,7 @@ export component AppWindow inherits Window {
     min-width: 380px;
     min-height: 420px;
     background: Theme.canvas;
-    default-font-family: "Segoe UI";
+    default-font-family: Bridge.fonts[Bridge.settings.font];
     default-font-size: 14px;
 
     property <bool> narrow: root.width < 720px;
@@ -91,6 +110,12 @@ export component AppWindow inherits Window {
     property <bool> confirm-leave;
     property <bool> confirm-selected;
     property <length> rail-width: 64px;
+    // Room for the chat stays in any case.
+    property <length> list-width: clamp(root.dragging ? root.dragged : Bridge.settings.sidebar * 1px, 260px, max(260px, root.width - root.rail-width - 360px));
+    property <length> dragged;
+    property <length> grabbed;
+    property <bool> dragging;
+    property <Settings> now;
     property <bool> confirm-log-out;
     out property <bool> at-bottom: conversation.at-bottom;
 
@@ -133,8 +158,7 @@ export component AppWindow inherits Window {
         chats := ChatList {
             visible: Bridge.connection != Connection.logged-out && !(root.narrow && root.chat-open);
             x: root.rail-width;
-            width: root.narrow ? root.width - root.rail-width : 380px;
-            ask-log-out => { root.confirm-log-out = true; }
+            width: root.narrow ? root.width - root.rail-width : root.list-width;
             ask-delete(id) => { root.confirm-delete = id; }
         }
         if Bridge.filter == 6 && chats.visible: StatusList { x: chats.x; width: chats.width; }
@@ -143,7 +167,7 @@ export component AppWindow inherits Window {
             x: root.narrow ? 0px : chats.x + chats.width + 1px;
             width: root.width - self.x;
             show-back: root.narrow;
-            covered: Bridge.info-open || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.voting || Bridge.making-poll || Bridge.contact-open || Bridge.emoji-open;
+            covered: Bridge.info-open || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.community-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open;
             ask-revoke(r) => { root.revoke-all = Bridge.rows[r].mine; Bridge.ask-revoke(r); root.confirm-revoke = true; }
             copy-text(t) => { root.copy(t); }
             ask-delete-selected => { root.confirm-selected = true; }
@@ -160,7 +184,36 @@ export component AppWindow inherits Window {
             HorizontalLayout { alignment: center; Logo { width: 96px; height: 96px; } }
             Text { horizontal-alignment: center; text: @tr("Pilih chat untuk mulai"); color: Theme.muted; font-size: 15px; }
         }
+        // Between the list and the chat. A double click takes it back to where it was at first.
+        divider := TouchArea {
+            function wide(w: int) { root.now = Bridge.settings; root.now.sidebar = w; Bridge.change-settings(root.now); }
+            enabled: chats.visible && !root.narrow;
+            visible: self.enabled;
+            // Stays where it was pressed, or the pointer would lose it.
+            x: chats.x + (root.dragging ? root.grabbed : chats.width) - 3px;
+            width: 7px;
+            mouse-cursor: ew-resize;
+            accessible-role: slider;
+            accessible-label: @tr("Lebar daftar chat");
+            accessible-value: round(root.list-width / 1px);
+            accessible-action-increment => { self.wide(round(root.list-width / 1px) + 20); }
+            accessible-action-decrement => { self.wide(round(root.list-width / 1px) - 20); }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.grabbed = chats.width; root.dragged = chats.width; root.dragging = true; }
+                if e.kind == PointerEventKind.up && root.dragging { self.wide(round(root.list-width / 1px)); }
+                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel { root.dragging = false; }
+            }
+            moved => { if root.dragging { root.dragged = root.grabbed + self.mouse-x - self.pressed-x; } }
+            double-clicked => { self.wide(380); }
+            Rectangle {
+                property <bool> active: divider.has-hover || root.dragging;
+                x: chats.x + chats.width - divider.x - self.width / 2;
+                width: self.active ? 3px : 1px;
+                background: self.active ? Theme.accent : Theme.line;
+            }
+        }
         if Bridge.settings-open: SettingsPage {
+            list-width: root.list-width;
             narrow: root.narrow;
             x: root.narrow && Bridge.settings-page >= 0 ? 0px : root.rail-width;
             width: root.width - self.x;
@@ -173,7 +226,12 @@ export component AppWindow inherits Window {
         if Bridge.pick-open: PickPage { }
         if Bridge.contact-open: ContactPage { }
         if Bridge.making-poll: PollPage { }
-        if Bridge.voting: VotePage { }
+        if Bridge.votes-open: VotesPage { }
+        if Bridge.making-sticker: MakerPage { }
+        if Bridge.placing: PlacePage { }
+        if Bridge.camera-open: CameraPage { }
+        if Bridge.community-open: CommunityPage { }
+        if Bridge.making-community: NewCommunityPage { }
         if Bridge.start-open: StartPage { }
         // Above the pages: it can be opened from them.
         if Bridge.viewing: Viewer { }
@@ -231,7 +289,8 @@ export component AppWindow inherits Window {
     if Bridge.locked || !Bridge.lock-known: LockScreen { ask-log-out => { root.confirm-log-out = true; } }
     if root.confirm-log-out: Confirm {
         title: @tr("Keluar dari Walrust?");
-        body: @tr("Perangkat ini dilepas dari WhatsApp, dan semua chat yang tersimpan di PC ini dihapus. Chat di HP tetap ada.");
+        body: @tr("Perangkat ini dilepas dari WhatsApp, dan semua chat yang tersimpan di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi.");
+        promise: @tr("Aku mengerti, chat di PC ini dihapus.");
         action: @tr("Keluar dan hapus");
         cancelled => { root.confirm-log-out = false; }
         confirmed => { root.confirm-log-out = false; Bridge.close-settings(); Bridge.log-out(); }

@@ -171,9 +171,7 @@ fn content(message: &wa::Message) -> Content<'_> {
     if base.audio_message.is_set() {
         return new(Kind::Audio, "", context);
     }
-    if let Some(s) = base.sticker_message.as_option()
-        && s.is_lottie != Some(true)
-    {
+    if base.sticker_message.is_set() {
         return new(Kind::Sticker, "", context);
     }
     if let Some(p) = super::cards::poll(base) {
@@ -193,6 +191,9 @@ fn content(message: &wa::Message) -> Content<'_> {
             (Some(key), Some(Pin::UNPIN_FOR_ALL)) => Content::Pin(key, false),
             _ => Content::Nothing,
         };
+    }
+    if let Some((_, words)) = super::cards::place(base) {
+        return new(Kind::Place, &words, context);
     }
     if let Some(words) = super::cards::card(base) {
         return new(Kind::Card, &words, context);
@@ -391,9 +392,12 @@ impl Ingest<'_> {
         }
     }
 
-    /// Keeps what is needed to show a poll and to read its votes.
+    /// Keeps where a place is, or what is needed to show a poll and to read its votes.
     fn poll(&self, key: &MessageKey, m: &wa::Message, secret: Option<&[u8]>) -> Result<()> {
         let base = m.get_base_message();
+        if let Some((place, _)) = super::cards::place(base) {
+            return self.store.set_place(key, place);
+        }
         let Some(poll) = super::cards::poll(base) else {
             return Ok(());
         };
@@ -605,7 +609,8 @@ impl Ingest<'_> {
         }
         let is_group = jid.server == Server::Group || is_status(&jid);
         let chat = self.chat_id(&id(&jid))?;
-        let known = self.store.has_chat(&chat)?;
+        // The phone can tell that a chat is pinned before it sends the chat itself.
+        let known = self.store.newest(&chat)? > 0;
         let name = c.name.as_deref().or(c.display_name.as_deref());
         // A stranger's number with dots in the middle; the whole one is known.
         let name = name.filter(|n| !n.contains("∙∙"));
@@ -616,11 +621,15 @@ impl Ingest<'_> {
             self.store.set_muted(&chat, muted_until(until as i64))?;
         }
         if !known {
-            let pinned = c.pinned.unwrap_or(0).into();
-            self.store.set_pinned(&chat, pinned)?;
-            self.store.set_archived(&chat, c.archived == Some(true))?;
-            self.store
-                .set_marked(&chat, c.marked_as_unread == Some(true))?;
+            if let Some(pinned) = c.pinned.filter(|p| *p > 0) {
+                self.store.set_pinned(&chat, pinned.into())?;
+            }
+            if c.archived == Some(true) {
+                self.store.set_archived(&chat, true)?;
+            }
+            if c.marked_as_unread == Some(true) {
+                self.store.set_marked(&chat, true)?;
+            }
         }
         let mut messages: Vec<&wa::WebMessageInfo> = c
             .messages

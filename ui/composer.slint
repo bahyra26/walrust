@@ -94,21 +94,25 @@ export component Composer inherits Rectangle {
                     IconButton {
                         label: @tr("Lampirkan");
                         icon: "M 12 5 V 19 M 5 12 H 19";
-                        clicked => { files.show-at(-4px, -192px); }
+                        clicked => { files.show-at(-4px, -268px); }
                     }
                     files := ActionMenu {
                         x: 0px;
                         y: 0px;
                         rows: [
                             { label: @tr("Foto dan video"), action: "photos", icon: Glyphs.photo },
+                            { label: @tr("Kamera"), action: "camera", icon: Glyphs.camera },
                             { label: @tr("Dokumen"), action: "documents", icon: Glyphs.document },
                             { label: @tr("Kontak"), action: "contacts", icon: Glyphs.person },
+                            { label: @tr("Lokasi"), action: "place", icon: Glyphs.place },
                             { label: @tr("Polling"), action: "poll", icon: Glyphs.poll },
                         ];
                         picked(action) => {
                             if action == "photos" { Bridge.attach(true); }
+                            else if action == "camera" { Bridge.open-camera(); }
                             else if action == "documents" { Bridge.attach(false); }
                             else if action == "contacts" { Bridge.open-contacts(); }
+                            else if action == "place" { Bridge.open-place(); }
                             else { Bridge.making-poll = true; }
                         }
                     }

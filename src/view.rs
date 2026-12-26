@@ -1,9 +1,12 @@
 //! Pure conversion from stored data to what the UI shows.
 use crate::lang::t;
-use crate::model::{Chat, Cursor, Kind, Mention, Message, Poll, PrivacyItem, STATUS, Status};
+use crate::model::{
+    Chat, Community, Cursor, Kind, Mention, Message, Poll, PrivacyItem, STATUS, Status,
+};
 use crate::say;
 use crate::ui_bridge::ui::{
-    ChatRow, ForwardRow, MessageRow, ResultRow, SharedItem, ShelfItem, ShelfRow,
+    ChatRow, ForwardRow, MessageRow, PollRow, ResultRow, SharedItem, ShelfItem, ShelfRow, VoteRow,
+    Voter,
 };
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone};
 use slint::StyledText;
@@ -100,6 +103,8 @@ pub fn one_line(kind: Kind, body: &str) -> String {
         (Kind::Video, false) => say!("Video: {text}", text),
         (Kind::Audio, _) => t("Pesan suara").into(),
         (Kind::Sticker, _) => t("Stiker").into(),
+        (Kind::Place, true) => t("Lokasi").into(),
+        (Kind::Place, false) => say!("Lokasi: {text}", text),
         (Kind::Document, true) => t("Dokumen").into(),
         (Kind::Image, false) => say!("Foto: {text}", text),
         (Kind::Document, false) => say!("Dokumen: {text}", text),
@@ -107,6 +112,19 @@ pub fn one_line(kind: Kind, body: &str) -> String {
         (Kind::Call, _) => t(&text).into(),
         (Kind::Unsupported, _) => t("Pesan ini hanya bisa dibuka di HP").into(),
     }
+}
+
+/// Release notes without the marks of their headings and lists.
+pub fn one_text(notes: &str) -> String {
+    let line = |l: &str| {
+        let l = l.trim_start_matches('#').trim();
+        match l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")) {
+            Some(point) => format!("• {point}"),
+            None => l.to_string(),
+        }
+    };
+    let lines: Vec<_> = notes.lines().map(line).collect();
+    lines.join("\n").replace("**", "").replace('`', "")
 }
 
 /// The text below a file. A document's body starts with its name, so it can be found.
@@ -198,9 +216,10 @@ pub fn matching_members<'a>(members: &'a [Mention], query: &str) -> Vec<&'a Ment
     members.iter().filter(matches).take(6).collect()
 }
 
-/// The updates of others, and channels, are not chats: nobody can be answered there.
+/// The updates of others, channels and communities are not chats: nobody can be answered
+/// there.
 pub fn is_apart(c: &Chat) -> bool {
-    c.id == STATUS || is_channel(&c.id)
+    c.id == STATUS || is_channel(&c.id) || c.community == Community::Itself
 }
 
 pub fn is_channel(id: &str) -> bool {
@@ -234,23 +253,47 @@ pub fn poll_options(question: &str, options: &str) -> Result<Vec<String>, &'stat
     }
 }
 
-/// The question, and per option a bar and how many chose it.
-pub fn poll_text(question: &str, poll: &Poll) -> String {
+/// The options of a poll as a bubble shows them.
+fn poll_rows(poll: &Poll) -> Vec<PollRow> {
     let all: u32 = poll.options.iter().map(|o| o.votes).sum();
-    let mut text = format!("*{}*", question.trim());
+    let row = |o: &crate::model::PollOption| PollRow {
+        name: o.name.as_str().into(),
+        votes: o.votes as i32,
+        mine: o.mine,
+        part: o.votes as f32 / all.max(1) as f32,
+        // About as much as fits next to the circle and the faces.
+        lines: o.name.chars().count().div_ceil(28).clamp(1, 4) as i32,
+        voters: slint::ModelRc::new(slint::VecModel::from_iter(o.voters.iter().take(3).map(
+            |v| Voter {
+                id: v.address.as_str().into(),
+                initials: initials(&v.name).into(),
+                tint: tint(&v.address),
+            },
+        ))),
+    };
+    poll.options.iter().map(row).collect()
+}
+
+/// Every option with the people below it who chose it. `me` is our own id.
+pub fn vote_rows(poll: &Poll, me: &str) -> Vec<VoteRow> {
+    let mut rows = vec![];
     for o in &poll.options {
-        let full = (o.votes * 8).checked_div(all).unwrap_or(0) as usize;
-        let mark = if o.mine { " ✓" } else { "" };
-        let _ = write!(
-            text,
-            "\n{}{mark}\n{}{} {}",
-            o.name,
-            "●".repeat(full),
-            "○".repeat(8 - full),
-            o.votes
-        );
+        rows.push(VoteRow {
+            name: o.name.as_str().into(),
+            votes: o.votes as i32,
+            ..Default::default()
+        });
+        let own = o.mine.then(|| (me, t("Kamu")));
+        let others = o.voters.iter().map(|v| (&*v.address, &*v.name));
+        rows.extend(own.into_iter().chain(others).map(|(id, name)| VoteRow {
+            id: id.into(),
+            name: name.into(),
+            votes: 0,
+            initials: initials(name).into(),
+            tint: tint(id),
+        }));
     }
-    text
+    rows
 }
 
 /// What was shared in a chat, sorted for its page. Indices are those of the messages.
@@ -354,6 +397,8 @@ pub enum Filter {
     Channels,
     /// People with status updates instead of chats.
     Status,
+    /// Each with its groups below it.
+    Communities,
 }
 
 impl Filter {
@@ -365,6 +410,7 @@ impl Filter {
             4 => Self::Starred,
             5 => Self::Channels,
             6 => Self::Status,
+            7 => Self::Communities,
             _ => Self::All,
         }
     }
@@ -421,6 +467,8 @@ pub fn chat_rows<Tz: TimeZone>(
         _ if c.id == STATUS => false,
         Filter::Channels => is_channel(&c.id),
         _ if is_channel(&c.id) => false,
+        Filter::Communities => c.community == Community::Itself || !c.parent.is_empty(),
+        _ if c.community == Community::Itself => false,
         _ if !query.is_empty() => c.name.to_lowercase().contains(&query),
         Filter::All => !c.archived,
         Filter::Unread => !c.archived && (c.unread > 0 || c.marked),
@@ -428,12 +476,28 @@ pub fn chat_rows<Tz: TimeZone>(
         Filter::Archived => c.archived,
         Filter::Starred | Filter::Status => false,
     };
-    chats
-        .iter()
-        .filter(wanted)
+    let name_of = |id: &str| chats.iter().find(|c| c.id == id).map_or("", |c| &c.name);
+    let mut shown: Vec<&Chat> = chats.iter().filter(wanted).collect();
+    if filter == Filter::Communities {
+        // The groups keep their order, which is by their last message.
+        shown.sort_by_cached_key(|c| {
+            let roof = c.community == Community::Itself;
+            let id = if roof { &c.id } else { &c.parent };
+            let news = c.community == Community::News;
+            (name_of(id).to_lowercase(), id.clone(), !roof, !news)
+        });
+    }
+    shown
+        .into_iter()
         .map(|c| ChatRow {
             id: c.id.as_str().into(),
-            name: c.name.as_str().into(),
+            roof: c.community == Community::Itself,
+            parent: name_of(&c.parent).into(),
+            // It is called like the community otherwise.
+            name: match c.community {
+                Community::News => t("Pengumuman").into(),
+                _ => c.name.as_str().into(),
+            },
             initials: initials(&c.name).into(),
             tint: tint(&c.id),
             typing: typing.contains_key(&c.id),
@@ -489,6 +553,8 @@ pub struct Marks {
     /// Files being fetched.
     pub busy: HashSet<i64>,
     pub selected: HashSet<i64>,
+    /// Hashes of the saved stickers.
+    pub kept: HashSet<String>,
     /// From the AI helper; `None` while it is working.
     pub answers: HashMap<i64, Option<String>>,
     /// The first message that was not read when the chat was opened, and how many there were.
@@ -535,14 +601,19 @@ pub fn message_rows<Tz: TimeZone>(
             &m.sender_name
         };
         let media = m.media.as_ref().filter(|_| !m.revoked);
-        let told = matches!(m.kind, Kind::Text | Kind::Card | Kind::Poll | Kind::Call);
+        let told = matches!(
+            m.kind,
+            Kind::Text | Kind::Card | Kind::Poll | Kind::Call | Kind::Place
+        );
+        let poll = m.poll.as_ref().filter(|_| !m.revoked);
+        let place = m.place.filter(|_| !m.revoked);
         let placeholder = m.revoked || (!told && media.is_none());
         let text = if m.revoked {
             t("Pesan ini dihapus").into()
         } else if placeholder {
             one_line(m.kind, &m.body)
-        } else if let Some(poll) = &m.poll {
-            poll_text(&m.body, poll)
+        } else if poll.is_some() {
+            format!("*{}*", m.body.trim())
         } else {
             caption(&m.body, media.map_or("", |f| &f.name)).to_string()
         };
@@ -550,8 +621,10 @@ pub fn message_rows<Tz: TimeZone>(
         let link = m.link.as_ref().filter(|_| m.quote.is_none() && !m.revoked);
         let spoken = match media {
             Some(_) => one_line(m.kind, &m.body),
+            None if place.is_some() => one_line(m.kind, &m.body),
             None => text.clone(),
         };
+        let options = poll.map_or(vec![], poll_rows);
         let size = media.map_or((0., 0.), |f| photo_size(f.width, f.height));
         let size = match m.kind {
             Kind::Sticker => (150., 150.),
@@ -573,10 +646,19 @@ pub fn message_rows<Tz: TimeZone>(
             mine,
             starts_run,
             author: if is_group && !mine && starts_run {
-                name.as_str().into()
+                match m.stranger && !name.starts_with('+') {
+                    true => format!("~{name}").into(),
+                    false => name.as_str().into(),
+                }
             } else {
                 "".into()
             },
+            author_number: match is_group && !mine && starts_run && m.stranger {
+                true => Some(number(&m.key.sender)).filter(|n| n != name),
+                false => None,
+            }
+            .unwrap_or_default()
+            .into(),
             author_tint: tint(&m.key.sender),
             has_quote: (m.quote.is_some() || link.is_some()) && !m.revoked,
             quote_author: match (&m.quote, link) {
@@ -585,7 +667,13 @@ pub fn message_rows<Tz: TimeZone>(
                 (Some(q), _) => q.author.as_str().into(),
                 _ => "".into(),
             },
-            poll: m.poll.is_some() && !placeholder,
+            poll: poll.is_some() && !placeholder,
+            poll_many: poll.is_some_and(|p| p.many),
+            poll_lines: options.iter().map(|o| o.lines).sum(),
+            poll_options: slint::ModelRc::new(slint::VecModel::from(options)),
+            sounds: media.is_some_and(|f| f.sounds),
+            kept: media.is_some_and(|f| marks.kept.contains(&f.hash)),
+            place: place.map_or(String::new(), crate::place::link).into(),
             quote_body: m
                 .quote
                 .as_ref()
@@ -602,6 +690,7 @@ pub fn message_rows<Tz: TimeZone>(
             edited: m.edited && !m.revoked,
             has_text: !text.is_empty(),
             media: match (media, m.kind) {
+                (None, _) if place.is_some() => 6,
                 (None, _) => 0,
                 (Some(_), Kind::Image) => 1,
                 (Some(_), Kind::Video) => 3,
@@ -832,6 +921,7 @@ mod tests {
                 id: timestamp.to_string(),
             },
             sender_name: String::new(),
+            stranger: false,
             address: String::new(),
             mentions: vec![],
             media: None,
@@ -843,6 +933,7 @@ mod tests {
             edited: false,
             revoked: false,
             poll: None,
+            place: None,
             link: None,
             paper: None,
             starred: false,
@@ -1096,17 +1187,27 @@ mod tests {
             name: name.into(),
             votes,
             mine,
+            voters: vec![],
         };
         let mut poll = Poll {
             options: vec![option("Soto", 3, true), option("Bakso", 1, false)],
             many: false,
         };
         assert_eq!(
-            poll_text("Makan apa?", &poll),
-            "*Makan apa?*\nSoto ✓\n●●●●●●○○ 3\nBakso\n●●○○○○○○ 1"
+            poll_rows(&poll).iter().map(|r| r.part).collect::<Vec<_>>(),
+            [0.75, 0.25]
+        );
+        let told = |poll: &Poll| -> Vec<_> {
+            let rows = vote_rows(poll, "me").into_iter();
+            rows.map(|r| (r.name.to_string(), r.votes)).collect()
+        };
+        let row = |name: &str, votes| (name.to_string(), votes);
+        assert_eq!(
+            told(&poll),
+            [row("Soto", 3), row("Kamu", 0), row("Bakso", 1)]
         );
         poll.options.iter_mut().for_each(|o| o.votes = 0);
-        assert!(poll_text("?", &poll).contains("○○○○○○○○ 0"));
+        assert!(poll_rows(&poll).iter().all(|r| r.part == 0.));
     }
 
     #[test]

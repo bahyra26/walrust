@@ -277,6 +277,52 @@ fn speak(pieces: &Receiver<Vec<i16>>, started: &std::sync::mpsc::Sender<bool>) {
     }
 }
 
+/// The first `seconds` of the sound in any file Windows can play, films too.
+pub fn convert(path: &Path, seconds: u32) -> Option<Voice> {
+    let wave = to_wave(path, seconds).ok()?;
+    let samples = samples(&wave)?;
+    (samples.len() >= RATE as usize / 10).then(|| encode(&samples))
+}
+
+fn to_wave(path: &Path, seconds: u32) -> Result<Vec<u8>> {
+    use windows::Media::MediaProperties::{
+        AudioEncodingProperties, AudioEncodingQuality, MediaEncodingProfile,
+    };
+    use windows::Media::Transcoding::MediaTranscoder;
+    use windows::Storage::Streams::InMemoryRandomAccessStream;
+    use windows::Storage::{FileAccessMode, StorageFile};
+    let path = windows::core::HSTRING::from(std::path::absolute(path)?.as_path());
+    let file = StorageFile::GetFileFromPathAsync(&path)?.join()?;
+    let from = file.OpenAsync(FileAccessMode::Read)?.join()?;
+    let profile = MediaEncodingProfile::CreateWav(AudioEncodingQuality::Low)?;
+    profile.SetAudio(&AudioEncodingProperties::CreatePcm(RATE, 1, 16)?)?;
+    let work = MediaTranscoder::new()?;
+    work.SetTrimStopTime(TimeSpan {
+        Duration: i64::from(seconds) * 10_000_000,
+    })?;
+    let to = InMemoryRandomAccessStream::new()?;
+    let ready = work
+        .PrepareStreamTranscodeAsync(&from, &to, &profile)?
+        .join()?;
+    ready.TranscodeAsync()?.join()?;
+    crate::video::bytes(&to)
+}
+
+/// What is in a WAV file with 16 bits per sample.
+fn samples(wave: &[u8]) -> Option<Vec<i16>> {
+    let mut rest = wave.get(12..).filter(|_| wave.starts_with(b"RIFF"))?;
+    while let Some((head, body)) = rest.split_first_chunk::<8>() {
+        let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        if head.starts_with(b"data") {
+            let sound = &body[..size.min(body.len())];
+            let pairs = sound.as_chunks::<2>().0.iter();
+            return Some(pairs.map(|p| i16::from_le_bytes(*p)).collect());
+        }
+        rest = body.get(size + size % 2..)?;
+    }
+    None
+}
+
 /// How loud each part is, from 0 to 100.
 fn waveform(samples: &[i16]) -> Vec<u8> {
     let part = samples.len().div_ceil(WAVEFORM).max(1);

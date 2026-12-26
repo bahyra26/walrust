@@ -68,6 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("usage: screenshots <folder>")?,
     );
     let app = ui_bridge::start(Box::new(DemoBackend::new(700)?), false)?;
+    let make_sticker = app.sticker_for_test();
     let window = &app.window;
     window.window().set_size(LogicalSize::new(1080., 720.));
     window
@@ -366,19 +367,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             87 => {
                 assert_eq!(b.get_pinned_text(), "Dokumen: Susunan acara.pdf");
                 let poll = b.get_rows().iter().position(|r| r.poll).unwrap();
-                b.invoke_open_vote(poll as i32);
-                b.invoke_toggle_vote(2);
-                b.invoke_toggle_vote(0);
+                b.invoke_vote(poll as i32, 2);
+                b.invoke_vote(poll as i32, 0);
+                w.invoke_scroll_to_top(poll as i32);
             }
             88 => {
-                let picked: Vec<_> = b.get_vote_options().iter().map(|o| o.picked).collect();
+                let poll = b.get_rows().iter().position(|r| r.poll).unwrap();
+                let options = b.get_rows().row_data(poll).unwrap().poll_options;
+                let picked: Vec<_> = options.iter().map(|o| o.mine).collect();
                 assert_eq!(picked, [true, false, false], "only one can be chosen");
-                save(&w, dir.join("23-vote.ppm"));
-                b.invoke_send_vote();
+                save(&w, dir.join("23-poll.ppm"));
+                b.invoke_open_votes(poll as i32);
             }
             89 => {
-                assert!(!b.get_voting());
-                save(&w, dir.join("24-poll.ppm"));
+                assert!(b.get_votes_open());
+                assert!(b.get_votes().iter().any(|v| v.name == "Kamu"));
+                save(&w, dir.join("24-votes.ppm"));
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_votes_open());
                 b.set_making_poll(true);
             }
             90 => {
@@ -557,7 +563,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 b.set_emoji_open(true);
             }
             105 => {
-                assert!(b.get_emoji().row_count() > 20);
+                assert!(b.get_emoji().row_count() > 10);
                 save(&w, dir.join("33-emoji.ppm"));
                 b.invoke_load_stickers();
                 type_text(&w, "\u{1b}");
@@ -567,7 +573,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 b.invoke_digest(100);
             }
             106 => {
-                assert_eq!(b.get_stickers().row_count(), 1);
+                assert_eq!(b.get_stickers().row_count(), 3);
                 let answered = |r: &MessageRow| r.answer.contains("terjemahan");
                 let row = b.get_rows().iter().position(|r| answered(&r)).unwrap();
                 assert!(b.get_digest_open() && b.get_digest_text().contains("Jumat"));
@@ -691,6 +697,133 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 save(&w, dir.join("55-spanish-settings.ppm"));
                 let mut new = b.get_settings();
                 new.shown_in = 1;
+                b.invoke_change_settings(new);
+                b.invoke_close_settings();
+                step = 148;
+            }
+            149 => b.invoke_open_chat("demo-2".into()),
+            150 => {
+                b.set_sticker_tab(true);
+                b.set_emoji_open(true);
+                let sticker = b.get_rows().iter().position(|r| r.media == 5).unwrap();
+                w.invoke_scroll_to_top(sticker as i32);
+            }
+            151 => {
+                // Asked for again while it moves, never by itself when nothing does.
+                assert!(b.get_sticker_beat() > 2, "{}", b.get_sticker_beat());
+                save(&w, dir.join("56-stickers.ppm"));
+                let id = b.get_stickers().row_data(0).unwrap().id;
+                b.invoke_send_sticker(id);
+            }
+            152 => {
+                let row = b.get_rows().iter().last().unwrap();
+                assert!(row.mine && row.media == 5 && row.kept, "{}", row.spoken);
+                // Taken away from the saved ones, it is still among those sent last.
+                b.invoke_keep_sticker(row.media_id, false);
+            }
+            153 => {
+                assert_eq!(b.get_stickers().row_count(), 2);
+                assert!(!b.get_rows().iter().last().unwrap().kept);
+                save(&w, dir.join("57-sticker-sent.ppm"));
+                b.set_sticker_tab(false);
+                b.invoke_use_emoji("🎉".into());
+                b.set_emoji_tab(0);
+                b.set_emoji_open(true);
+            }
+            154 => {
+                let first = b.get_emoji().row_data(0).unwrap().items;
+                assert_eq!(first.row_data(0).unwrap(), "🎉");
+                save(&w, dir.join("58-emoji-used.ppm"));
+                b.set_emoji_open(false);
+                b.invoke_open_place();
+                b.invoke_read_place("https://maps.google.com/?q=-6.175,106.827".into());
+            }
+            155 => {
+                assert_eq!(b.get_place_state(), 2, "{}", b.get_place_words());
+                save(&w, dir.join("59-place.ppm"));
+                b.invoke_send_place("Monas".into());
+            }
+            156 => {
+                let row = b.get_rows().iter().last().unwrap();
+                assert!(row.media == 6 && row.place.starts_with("https://"));
+                save(&w, dir.join("60-place-sent.ppm"));
+                // Only how it looks: tests must not turn on the camera.
+                b.set_camera_open(true);
+                b.set_camera_state(2);
+                save(&w, dir.join("68-camera.ppm"));
+                b.set_camera_open(false);
+                b.invoke_set_filter(7);
+            }
+            157 => {
+                let first = b.get_chats().row_data(0).unwrap();
+                assert!(first.roof && b.get_chats().row_count() == 3);
+                b.invoke_open_community(first.id);
+            }
+            158 => {
+                assert!(b.get_community_open() && b.get_community_groups().row_count() == 3);
+                save(&w, dir.join("61-community.ppm"));
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_community_open());
+                b.invoke_set_filter(0);
+                make_sticker("assets/logo.png".into());
+            }
+            159 => {
+                assert_eq!(b.get_maker_state(), 2);
+                save(&w, dir.join("62-sticker-maker.ppm"));
+                b.invoke_cut_maker(2);
+            }
+            160 => {
+                save(&w, dir.join("63-sticker-round.ppm"));
+                b.invoke_finish_maker(false);
+                b.invoke_look_for_update();
+            }
+            161 => {
+                assert!(!b.get_making_sticker());
+                assert_eq!(
+                    (b.get_update_state(), b.get_update_version().as_str()),
+                    (3, "9.9.9")
+                );
+                save(&w, dir.join("64-update-told.ppm"));
+                // The chat list is made wider by its edge.
+                let at = |x| LogicalPosition::new(x, 400.);
+                let button = PointerEventButton::Left;
+                let edge = 64. + b.get_settings().sidebar as f32;
+                for event in [
+                    WindowEvent::PointerMoved { position: at(edge) },
+                    WindowEvent::PointerPressed {
+                        position: at(edge),
+                        button,
+                    },
+                    WindowEvent::PointerMoved {
+                        position: at(edge + 60.),
+                    },
+                    WindowEvent::PointerReleased {
+                        position: at(edge + 60.),
+                        button,
+                    },
+                ] {
+                    w.window().dispatch_event(event);
+                }
+            }
+            162 => {
+                let wide = b.get_settings().sidebar;
+                assert!((435..=445).contains(&wide), "{wide}");
+                save(&w, dir.join("65-wide.ppm"));
+                b.invoke_open_settings();
+                b.set_settings_page(8);
+            }
+            163 => {
+                save(&w, dir.join("66-update.ppm"));
+                b.set_settings_page(1);
+                let mut new = b.get_settings();
+                new.font = 4;
+                new.sidebar = 380;
+                b.invoke_change_settings(new);
+            }
+            164 => {
+                save(&w, dir.join("67-font.ppm"));
+                let mut new = b.get_settings();
+                new.font = 0;
                 b.invoke_change_settings(new);
                 b.invoke_close_settings();
                 b.invoke_open_chat("demo-0".into());

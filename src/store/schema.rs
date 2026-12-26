@@ -166,6 +166,29 @@ CREATE TABLE lock (one INTEGER PRIMARY KEY CHECK (one = 1), proof TEXT NOT NULL)
 -- WhatsApp sends numbers of strangers with dots in the middle; the whole one is known.
 UPDATE chats SET name = '' WHERE NOT is_group AND name LIKE '%∙∙%';
 ",
+    "
+-- Of stickers only: SHA-256 of the file, whether it moves, whether it has a sound, and the
+-- file of that.
+ALTER TABLE media ADD COLUMN hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE media ADD COLUMN moves INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE media ADD COLUMN sounds INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE media ADD COLUMN sound TEXT NOT NULL DEFAULT '';
+CREATE INDEX media_by_hash ON media (hash) WHERE hash <> '';
+CREATE TRIGGER media_sound_ad AFTER DELETE ON media WHEN old.sound <> '' BEGIN
+    INSERT OR IGNORE INTO trash (file) VALUES (old.sound);
+END;
+-- Stickers from before have no hash, and those saved on the phone have not been asked for.
+INSERT OR IGNORE INTO todo SELECT 'hashes' WHERE EXISTS (SELECT 1 FROM chats);
+INSERT OR IGNORE INTO todo SELECT 'resync' WHERE EXISTS (SELECT 1 FROM chats);
+-- When each emoji was last used.
+CREATE TABLE emoji (emoji TEXT PRIMARY KEY, used INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+-- In millionths of a degree.
+CREATE TABLE places (message INTEGER PRIMARY KEY REFERENCES messages (row) ON DELETE CASCADE,
+    north INTEGER NOT NULL, east INTEGER NOT NULL) STRICT;
+-- The community a group belongs to, and what it is to it: 1 the community itself, 2 its news.
+ALTER TABLE chats ADD COLUMN parent TEXT NOT NULL DEFAULT '';
+ALTER TABLE chats ADD COLUMN community INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 pub fn migrate(db: &mut Connection) -> Result<()> {

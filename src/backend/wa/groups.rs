@@ -18,9 +18,22 @@ impl Engine<'_> {
             i.store.upsert_chat(&chat, name, true)?;
             i.store
                 .set_members(&chat, group.participants.len() as u32)?;
+            let (parent, community) = communities::place_in(&group.hierarchy());
+            i.store.set_community(&chat, &parent, community)?;
             for p in &group.participants {
                 for alias in [&p.phone_number, &p.lid].into_iter().flatten() {
                     i.link(&p.jid, alias)?;
+                }
+            }
+            for p in &group.participants {
+                let shown = p.details.as_ref().and_then(|d| d.display_name.as_deref());
+                // For people without a name WhatsApp shows part of their number there.
+                let named = shown.filter(|n| n.chars().any(char::is_alphabetic));
+                let id = i.store.canonical(&ingest::id(&p.jid))?;
+                if let Some(name) = named
+                    && !i.store.has_name(&id)?
+                {
+                    i.store.set_push_name(&id, name)?;
                 }
             }
             let mut admins = Vec::new();

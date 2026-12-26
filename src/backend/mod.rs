@@ -59,7 +59,10 @@ pub(crate) fn handle_local(
             row: *row,
             people: store.viewers(*row)?,
         }),
-        Command::LoadStickers => updates(UiUpdate::Stickers(store.stickers()?)),
+        Command::LoadEmoji => updates(UiUpdate::Emoji(store.used_emoji()?)),
+        Command::UseEmoji(emoji) => {
+            store.use_emoji(emoji, chrono::Utc::now().timestamp_millis())?;
+        }
         Command::LoadStarred => updates(UiUpdate::Starred(store.starred()?)),
         Command::LoadShared { chat } => updates(UiUpdate::Shared(store.shared(chat)?)),
         Command::FindPeople { query } => updates(UiUpdate::People(store.find_people(query)?)),

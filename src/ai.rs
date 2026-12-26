@@ -2,10 +2,11 @@
 //! for it, with a key of their own. Neither texts nor the key are ever logged.
 use crate::lang::t;
 use crate::model::{Message, Secret, Wish};
+use crate::net::agent;
 use crate::view;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 /// Google keeps this name pointing at its current small model.
 const URL: &str = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent";
@@ -143,7 +144,8 @@ pub fn ask(key: &Secret, question: &Question) -> Result<String, String> {
         "generationConfig": { "temperature": 0.2, "maxOutputTokens": 8192 },
     });
     let offline = |_| t("Google tidak bisa dihubungi. Cek internetmu, lalu coba lagi.").to_string();
-    let mut answer = agent()
+    // The key must not follow to another address.
+    let mut answer = agent(0, TIMEOUT)
         .post(URL)
         .header("x-goog-api-key", &key.0)
         .header("content-type", "application/json")
@@ -153,25 +155,6 @@ pub fn ask(key: &Secret, question: &Question) -> Result<String, String> {
     let text = answer.body_mut().with_config().limit(1 << 20);
     read(status, &text.read_to_string().map_err(offline)?)
         .map(|text| with_names(&text, &question.names))
-}
-
-fn agent() -> ureq::Agent {
-    use ureq::tls::{RootCerts, TlsConfig};
-    // The one the WhatsApp library uses: another would only make the app larger.
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let tls = TlsConfig::builder()
-        .unversioned_rustls_crypto_provider(provider)
-        .root_certs(RootCerts::WebPki);
-    ureq::Agent::config_builder()
-        .tls_config(tls.build())
-        .https_only(true)
-        // The key must not follow to another address.
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(TIMEOUT))
-        .build()
-        .into()
 }
 
 fn read(status: u16, body: &str) -> Result<String, String> {
@@ -274,6 +257,7 @@ mod tests {
                 id: "1".into(),
             },
             sender_name: sender.into(),
+            stranger: false,
             address: sender.into(),
             kind: Kind::Text,
             media: None,
@@ -286,6 +270,7 @@ mod tests {
             revoked: false,
             starred: false,
             poll: None,
+            place: None,
             link: None,
             paper: None,
             reactions: vec![],

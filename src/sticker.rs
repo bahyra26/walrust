@@ -1,0 +1,514 @@
+//! Stickers: reading those people send, moving or not, and making new ones. Everything
+//! received is untrusted.
+use crate::lang::t;
+use crate::media::{decode, extension, file_name};
+use crate::model::{Cut, Frame, Moving, Recipe, Voice};
+use crate::say;
+use crate::{video, voice};
+use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
+use image::{AnimationDecoder, ImageDecoder, RgbaImage, imageops};
+use std::io::{Cursor, Read};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// Both sides of every sticker, set by WhatsApp.
+pub const SIDE: u32 = 512;
+/// Largest file read as a sticker or made into one.
+const MAX_FILE: u64 = 64 << 20;
+/// Pictures of one sticker in memory; of a longer one some are left out.
+const BUDGET: usize = 6 << 20;
+/// Decoding a hostile file must end some day.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// SHA-256 in Base64, by which WhatsApp tells stickers apart.
+pub fn hash(file: &[u8]) -> String {
+    name_of(ring::digest::digest(&ring::digest::SHA256, file).as_ref())
+}
+
+/// The same for a sum that is already known.
+pub fn name_of(sha256: &[u8]) -> String {
+    use base64::prelude::{BASE64_STANDARD, Engine};
+    BASE64_STANDARD.encode(sha256)
+}
+
+/// Collects pictures within a budget: when it is full, every other one goes.
+struct Reel {
+    side: u32,
+    budget: usize,
+    frames: Vec<(RgbaImage, u32)>,
+    now: u32,
+    seen: usize,
+    step: usize,
+}
+
+impl Reel {
+    fn new(side: u32, budget: usize) -> Self {
+        Self {
+            side,
+            budget,
+            frames: vec![],
+            now: 0,
+            seen: 0,
+            step: 1,
+        }
+    }
+
+    fn push(&mut self, image: RgbaImage, shown: u32) {
+        // Browsers slow down what claims to be faster than anybody can see.
+        self.now += if shown < 11 { 100 } else { shown };
+        if self.seen.is_multiple_of(self.step) {
+            self.frames.push((smaller(image, self.side), self.now));
+        } else if let Some(last) = self.frames.last_mut() {
+            last.1 = self.now;
+        }
+        self.seen += 1;
+        let one = self.frames.first().map_or(0, |f| f.0.len());
+        if self.frames.len() > 1 && self.frames.len() * one > self.budget {
+            let ends: Vec<u32> = self.frames.iter().map(|f| f.1).collect();
+            let mut at = 0;
+            self.frames.retain_mut(|f| {
+                at += 1;
+                f.1 = *ends.get(at).unwrap_or(&f.1);
+                at % 2 == 1
+            });
+            self.step *= 2;
+        }
+    }
+}
+
+fn smaller(image: RgbaImage, side: u32) -> RgbaImage {
+    let (w, h) = image.dimensions();
+    let most = w.max(h);
+    if most <= side {
+        return image;
+    }
+    let to = |v: u32| (u64::from(v) * u64::from(side) / u64::from(most)).max(1) as u32;
+    // Without this, dark or bright edges appear around transparent parts.
+    let mut image = image;
+    premultiply(&mut image);
+    let mut small = imageops::thumbnail(&image, to(w), to(h));
+    for p in small.pixels_mut() {
+        let a = u32::from(p.0[3]);
+        for c in &mut p.0[..3] {
+            *c = (u32::from(*c) * 255)
+                .checked_div(a)
+                .map_or(0, |c| c.min(255) as u8);
+        }
+    }
+    small
+}
+
+fn premultiply(image: &mut RgbaImage) {
+    for p in image.pixels_mut() {
+        let a = u32::from(p.0[3]);
+        for c in &mut p.0[..3] {
+            *c = ((u32::from(*c) * a + 127) / 255) as u8;
+        }
+    }
+}
+
+fn shown(frames: Vec<(RgbaImage, u32)>) -> Option<Moving> {
+    let (width, height) = frames.first()?.0.dimensions();
+    let frame = |(mut image, until): (RgbaImage, u32)| {
+        premultiply(&mut image);
+        Frame {
+            rgba: image.into_raw(),
+            until,
+        }
+    };
+    let frames = frames.into_iter().map(frame).collect();
+    Some(Moving {
+        width,
+        height,
+        frames,
+    })
+}
+
+/// All pictures of an animation, or the single one of anything else.
+fn pictures(bytes: &[u8], side: u32, budget: usize, longest: u32) -> Option<Reel> {
+    let mut reel = Reel::new(side, budget);
+    let frames = if bytes.starts_with(b"GIF8") {
+        let decoder = GifDecoder::new(Cursor::new(bytes)).ok()?;
+        fits(decoder.dimensions())?;
+        Some(decoder.into_frames())
+    } else if bytes.starts_with(b"RIFF") {
+        let decoder = WebPDecoder::new(Cursor::new(bytes)).ok()?;
+        fits(decoder.dimensions())?;
+        decoder.has_animation().then(|| decoder.into_frames())
+    } else {
+        None
+    };
+    let started = Instant::now();
+    if let Some(frames) = frames {
+        // What comes before a broken part is still worth showing.
+        for frame in frames.map_while(Result::ok) {
+            let (top, bottom) = frame.delay().numer_denom_ms();
+            let shown = top.checked_div(bottom).unwrap_or(0).min(10_000);
+            reel.push(frame.into_buffer(), shown);
+            if reel.now >= longest || started.elapsed() > PATIENCE {
+                break;
+            }
+        }
+    } else {
+        let image = decode(Cursor::new(bytes)).ok()?;
+        reel.push(image.into_rgba8(), 0);
+    }
+    (!reel.frames.is_empty()).then_some(reel)
+}
+
+fn fits((width, height): (u32, u32)) -> Option<()> {
+    (u64::from(width) * u64::from(height) <= 4096 * 4096).then_some(())
+}
+
+fn read(path: &Path) -> Option<Vec<u8>> {
+    let size = std::fs::metadata(path).ok()?.len();
+    (size <= MAX_FILE).then(|| std::fs::read(path).ok())?
+}
+
+/// A received sticker with sides of at most `side`.
+pub fn load(path: &Path, side: u32) -> Option<Moving> {
+    let bytes = read(path)?;
+    if bytes.starts_with(b"PK") {
+        return drawn(&bytes, side);
+    }
+    show(&bytes, side)
+}
+
+/// Whether the file holds more than one picture.
+pub fn moves(path: &Path) -> bool {
+    let mut head = [0; 21];
+    let read = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    // A zip archive holds a drawing; a WebP file says it in its first part.
+    read.is_ok() && (head.starts_with(b"PK") || (&head[12..16] == b"VP8X" && head[20] & 2 != 0))
+}
+
+pub fn show(bytes: &[u8], side: u32) -> Option<Moving> {
+    shown(pictures(bytes, side, BUDGET, u32::MAX)?.frames)
+}
+
+/// WhatsApp's own moving stickers are drawings (Lottie) in a zip archive.
+fn drawn(archive: &[u8], side: u32) -> Option<Moving> {
+    use rasterlottie::{Animation, RenderConfig, Renderer, Rgba8};
+    let mut archive = zip::ZipArchive::new(Cursor::new(archive)).ok()?;
+    let mut json = String::new();
+    let file = archive.by_name("animation/animation.json").ok()?;
+    file.take(8 << 20).read_to_string(&mut json).ok()?;
+    let animation = Animation::from_json_str(&json).ok()?;
+    let largest = animation.width.max(animation.height) as f32;
+    let seconds = animation.duration_seconds();
+    if !(1. ..=4096.).contains(&largest) || !(0. ..=30.).contains(&seconds) {
+        return None;
+    }
+    let ready = Renderer::default().prepare(&animation).ok()?;
+    let config = RenderConfig::new(Rgba8::TRANSPARENT, side as f32 / largest);
+    let started = Instant::now();
+    let first = ready.render_frame(animation.in_point, config).ok()?;
+    let each = first.pixels.len().max(1);
+    // As many as there is room and time for, 25 per second at most.
+    let time = PATIENCE.as_secs_f32() / 2. / started.elapsed().as_secs_f32().max(0.001);
+    let most = ((BUDGET / each) as f32).min(time).max(1.);
+    let count = (seconds * 25.).clamp(1., most) as u32;
+    let mut moving = Moving {
+        width: first.width,
+        height: first.height,
+        frames: vec![],
+    };
+    for i in 0..count {
+        let part = i as f32 / count as f32;
+        let at = animation.in_point + animation.duration_frames() * part;
+        let pixels = match i {
+            0 => first.pixels.clone(),
+            _ => ready.render_frame(at, config).ok()?.pixels,
+        };
+        moving.frames.push(Frame {
+            rgba: pixels,
+            until: (seconds * 1000. * (i + 1) as f32 / count as f32) as u32,
+        });
+        if started.elapsed() > PATIENCE {
+            break;
+        }
+    }
+    Some(moving)
+}
+
+/// Longest moving sticker we make, and longest sound, in seconds.
+const LONGEST: u32 = 6;
+/// Pictures of a sticker while it is made.
+const WORKING: usize = 64 << 20;
+/// What other apps accept without complaint.
+const MAX_STILL: usize = 100 << 10;
+const MAX_MOVING: usize = 500 << 10;
+
+fn is_film(path: &Path) -> bool {
+    let film = ["mp4", "mov", "m4v", "webm", "mkv", "avi", "wmv", "3gp"];
+    film.contains(&extension(&file_name(path)).as_str())
+}
+
+fn prepare(recipe: &Recipe, side: u32) -> Result<Vec<(RgbaImage, u32)>, String> {
+    let name = file_name(&recipe.from);
+    let unreadable = || say!("{name} tidak bisa dijadikan stiker.", name);
+    let reel = if is_film(&recipe.from) {
+        let mut reel = Reel::new(side * 2, WORKING);
+        for picture in video::pictures(&recipe.from, LONGEST).map_err(|_| unreadable())? {
+            let image = decode(Cursor::new(picture)).map_err(|_| unreadable())?;
+            reel.push(image.into_rgba8(), 1000 / video::PER_SECOND);
+        }
+        reel
+    } else {
+        let bytes = read(&recipe.from).ok_or_else(unreadable)?;
+        // Twice as large, since cutting takes a part of it.
+        let longest = LONGEST * 1000;
+        pictures(&bytes, side * 2, WORKING, longest).ok_or_else(unreadable)?
+    };
+    if reel.frames.is_empty() {
+        return Err(unreadable());
+    }
+    let cut = |(image, until)| (cut(image, recipe.cut, side), until);
+    Ok(reel.frames.into_iter().map(cut).collect())
+}
+
+/// Puts a picture into a square of `side`.
+fn cut(image: RgbaImage, how: Cut, side: u32) -> RgbaImage {
+    let (w, h) = image.dimensions();
+    let least = w.min(h);
+    let image = match how {
+        Cut::Whole => image,
+        _ => imageops::crop_imm(&image, (w - least) / 2, (h - least) / 2, least, least).to_image(),
+    };
+    let most = image.width().max(image.height());
+    let image = if most > side {
+        smaller(image, side)
+    } else {
+        let to = |v: u32| (v * side / most).max(1);
+        let (w, h) = (to(image.width()), to(image.height()));
+        imageops::resize(&image, w, h, imageops::FilterType::Triangle)
+    };
+    let mut square = RgbaImage::new(side, side);
+    let (x, y) = ((side - image.width()) / 2, (side - image.height()) / 2);
+    imageops::replace(&mut square, &image, x.into(), y.into());
+    if how == Cut::Circle {
+        let middle = side as f32 / 2.;
+        for (x, y, p) in square.enumerate_pixels_mut() {
+            let away = (x as f32 + 0.5 - middle).hypot(y as f32 + 0.5 - middle);
+            let inside = (middle - away + 0.5).clamp(0., 1.);
+            p.0[3] = (f32::from(p.0[3]) * inside) as u8;
+        }
+    }
+    square
+}
+
+/// What a recipe would give, small enough to be shown.
+pub fn preview(recipe: &Recipe, side: u32) -> Result<Moving, String> {
+    let mut frames = prepare(recipe, side)?;
+    while frames.len() > 1 && frames.len() * frames[0].0.len() > BUDGET {
+        halve(&mut frames);
+    }
+    shown(frames).ok_or_else(|| t("Stiker tidak bisa dibuat.").into())
+}
+
+fn halve(frames: &mut Vec<(RgbaImage, u32)>) {
+    let ends: Vec<u32> = frames.iter().map(|f| f.1).collect();
+    let mut at = 0;
+    frames.retain_mut(|f| {
+        at += 1;
+        f.1 = *ends.get(at).unwrap_or(&f.1);
+        at % 2 == 1
+    });
+}
+
+#[derive(Debug)]
+pub struct Made {
+    pub webp: Vec<u8>,
+    pub moves: bool,
+    pub sound: Option<Voice>,
+}
+
+/// Blocks for as long as it takes, up to some seconds for a long video.
+pub fn make(recipe: &Recipe) -> Result<Made, String> {
+    let mut frames = prepare(recipe, SIDE)?;
+    let moves = frames.len() > 1;
+    let limit = if moves { MAX_MOVING } else { MAX_STILL };
+    let failed = || t("Stiker tidak bisa dibuat.").to_string();
+    let mut quality = 80.;
+    let webp = loop {
+        let webp = encode(&frames, quality).ok_or_else(failed)?;
+        if webp.len() <= limit {
+            break webp;
+        }
+        if quality > 30. {
+            // Straight towards the right size: files shrink about as fast as this.
+            let over = limit as f32 / webp.len() as f32;
+            quality = (quality * over.clamp(0.5, 0.85)).max(30.);
+        } else if frames.len() > 8 {
+            halve(&mut frames);
+        } else if quality > 5. {
+            quality /= 2.;
+        } else {
+            return Err(failed());
+        }
+    };
+    let sound = match &recipe.sound {
+        Some(from) => Some(voice::convert(from, LONGEST).ok_or_else(|| {
+            say!(
+                "Suara dari {name} tidak bisa dibaca.",
+                name = file_name(from)
+            )
+        })?),
+        None => None,
+    };
+    Ok(Made { webp, moves, sound })
+}
+
+fn encode(frames: &[(RgbaImage, u32)], quality: f32) -> Option<Vec<u8>> {
+    if let [(image, _)] = frames {
+        let (w, h) = image.dimensions();
+        let encoder = webp::Encoder::from_rgba(image, w, h);
+        return Some(encoder.encode_simple(false, quality).ok()?.to_vec());
+    }
+    let mut config = webp::WebPConfig::new().ok()?;
+    config.quality = quality;
+    // Half the usual effort: a sticker of many pictures would take too long.
+    config.method = 2;
+    let mut encoder = webp::AnimEncoder::new(SIDE, SIDE, &config);
+    let mut starts = 0;
+    for (image, until) in frames {
+        let (w, h) = image.dimensions();
+        encoder.add_frame(webp::AnimFrame::from_rgba(image, w, h, starts));
+        starts = *until as i32;
+    }
+    Some(encoder.try_encode().ok()?.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let name = format!("walrust-sticker-{name}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    fn gif(path: &Path, count: u8) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut encoder = image::codecs::gif::GifEncoder::new(file);
+        for i in 0..count {
+            let color = Rgba([i.wrapping_mul(40), 90, 200, 255]);
+            let image = RgbaImage::from_pixel(300, 200, color);
+            let delay = image::Delay::from_numer_denom_ms(100, 1);
+            let frame = image::Frame::from_parts(image, 0, 0, delay);
+            encoder.encode_frame(frame).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_moving_picture_becomes_a_moving_sticker() {
+        let folder = folder("moving");
+        let from = folder.join("gerak.gif");
+        gif(&from, 5);
+        let recipe = Recipe {
+            from,
+            cut: Cut::Whole,
+            sound: None,
+        };
+        let made = make(&recipe).unwrap();
+        assert!(made.moves && made.sound.is_none() && made.webp.len() <= MAX_MOVING);
+        let back = show(&made.webp, 200).unwrap();
+        assert_eq!((back.width, back.height, back.frames.len()), (200, 200, 5));
+        assert!((450..=550).contains(&back.frames[4].until));
+        // Above and below a wide picture nothing is drawn.
+        assert_eq!(back.frames[0].rgba[3], 0);
+        assert_eq!(back.frames[0].rgba[(100 * 200 + 100) * 4 + 3], 255);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_photo_can_be_cut_round_and_stays_small() {
+        let folder = folder("still");
+        let from = folder.join("foto.png");
+        // Noise is the hardest thing to make small.
+        let mut seed = 7u32;
+        let noise = RgbaImage::from_fn(900, 700, |_, _| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let [r, g, b, _] = seed.to_be_bytes();
+            Rgba([r, g, b, 255])
+        });
+        noise.save(&from).unwrap();
+        let recipe = Recipe {
+            from: from.clone(),
+            cut: Cut::Circle,
+            sound: None,
+        };
+        let made = make(&recipe).unwrap();
+        assert!(!made.moves && made.webp.len() <= MAX_STILL);
+        let image = image::load_from_memory(&made.webp).unwrap().into_rgba8();
+        assert_eq!(image.dimensions(), (SIDE, SIDE));
+        assert_eq!(image.get_pixel(3, 3).0[3], 0, "a corner");
+        assert_eq!(image.get_pixel(256, 256).0[3], 255);
+        let small = preview(&recipe, 120).unwrap();
+        assert_eq!((small.width, small.frames.len()), (120, 1));
+        std::fs::write(&from, "bukan gambar").unwrap();
+        assert!(make(&recipe).is_err() && load(&from, 100).is_none());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn long_animations_lose_pictures_but_not_time() {
+        let mut reel = Reel::new(100, 100 * 100 * 4 * 10);
+        for _ in 0..200 {
+            reel.push(RgbaImage::new(100, 100), 50);
+        }
+        assert!(reel.frames.len() <= 10 && reel.frames.len() > 4);
+        assert_eq!(reel.frames.last().unwrap().1, 200 * 50);
+        assert!(reel.frames.is_sorted_by_key(|f| f.1));
+    }
+
+    #[test]
+    fn drawings_in_an_archive_are_drawn() {
+        use std::io::Write;
+        let circle = r#"{"v":"5.7.6","fr":25,"ip":0,"op":25,"w":100,"h":100,"layers":[
+            {"ty":4,"ip":0,"op":25,"st":0,"ks":{"p":{"a":0,"k":[50,50]}},"shapes":[
+              {"ty":"gr","it":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[60,60]}},
+                {"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}]}"#;
+        let mut archive = zip::ZipWriter::new(Cursor::new(vec![]));
+        let plain = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        archive
+            .start_file("animation/animation.json", plain)
+            .unwrap();
+        archive.write_all(circle.as_bytes()).unwrap();
+        let bytes = archive.finish().unwrap().into_inner();
+        let found = drawn(&bytes, 50).unwrap();
+        assert_eq!((found.width, found.height), (50, 50));
+        assert!(found.frames.len() > 1);
+        assert_eq!(found.frames.last().unwrap().until, 1000);
+        let middle = (25 * 50 + 25) * 4;
+        assert_eq!(found.frames[0].rgba[middle..middle + 4], [255, 0, 0, 255]);
+        assert!(drawn(&bytes[..40], 50).is_none());
+    }
+
+    #[test]
+    fn hashes_are_written_as_whatsapp_does() {
+        let empty = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+        assert_eq!(hash(b""), empty);
+    }
+
+    /// With a film and a sound that come with Windows.
+    #[test]
+    #[ignore = "needs files that not every Windows has"]
+    fn a_film_becomes_a_moving_sticker_with_sound() {
+        let film = r"C:\Windows\SystemApps\Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy\media\oobe-intro.mp4";
+        let recipe = Recipe {
+            from: film.into(),
+            cut: Cut::Square,
+            sound: Some(r"C:\Windows\Media\tada.wav".into()),
+        };
+        let started = Instant::now();
+        let made = make(&recipe).unwrap();
+        let sound = made.sound.unwrap();
+        println!("{} kB in {:?}", made.webp.len() >> 10, started.elapsed());
+        assert!(made.moves && sound.seconds > 0 && sound.ogg.starts_with(b"OggS"));
+    }
+}

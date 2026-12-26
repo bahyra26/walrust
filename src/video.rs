@@ -1,9 +1,12 @@
 //! What Windows knows about a video file, so that nothing has to decode it here.
 use std::path::Path;
+use windows::Foundation::TimeSpan;
+use windows::Media::Editing::{MediaClip, MediaComposition, VideoFramePrecision};
 use windows::Storage::FileProperties::ThumbnailMode;
 use windows::Storage::StorageFile;
-use windows::Storage::Streams::DataReader;
-use windows::core::{HSTRING, Result};
+use windows::Storage::Streams::{DataReader, IRandomAccessStream};
+use windows::core::{HSTRING, Interface, Result};
+use windows_collections::IIterable;
 
 #[derive(Debug, Default)]
 pub struct Probed {
@@ -33,12 +36,42 @@ pub fn probe(path: &Path) -> Result<Probed> {
     })
 }
 
+/// Pictures taken from a film for every second.
+pub const PER_SECOND: u32 = 10;
+
+/// Pictures from the first `seconds` of a film, in any common format.
+pub fn pictures(path: &Path, seconds: u32) -> Result<Vec<Vec<u8>>> {
+    let path = std::path::absolute(path)?;
+    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_path()))?.join()?;
+    let clip = MediaClip::CreateFromFileAsync(&file)?.join()?;
+    let film = MediaComposition::new()?;
+    film.Clips()?.Append(&clip)?;
+    let step = 10_000_000 / i64::from(PER_SECOND);
+    let length = film.Duration()?.Duration;
+    let count = (length / step).clamp(1, i64::from(seconds * PER_SECOND));
+    let times: Vec<TimeSpan> = (0..count)
+        .map(|i| TimeSpan { Duration: i * step })
+        .collect();
+    let times: IIterable<TimeSpan> = times.into();
+    // Only the height is given, so the shape stays.
+    let found = film
+        .GetThumbnailsAsync(&times, 0, 540, VideoFramePrecision::NearestFrame)?
+        .join()?;
+    found.into_iter().map(|p| bytes(&p)).collect()
+}
+
 fn picture(file: &StorageFile) -> Result<Vec<u8>> {
     let stream = file
         .GetThumbnailAsyncOverloadDefaultOptions(ThumbnailMode::SingleItem, 640)?
         .join()?;
+    bytes(&stream)
+}
+
+/// Everything in a stream, from the start.
+pub fn bytes(stream: &impl Interface) -> Result<Vec<u8>> {
+    let stream: IRandomAccessStream = stream.cast()?;
     let size = stream.Size()? as u32;
-    let reader = DataReader::CreateDataReader(&stream)?;
+    let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
     reader.LoadAsync(size)?.join()?;
     let mut bytes = vec![0; size as usize];
     reader.ReadBytes(&mut bytes)?;

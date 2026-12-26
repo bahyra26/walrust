@@ -1222,6 +1222,66 @@ fn chats_follow_what_the_phone_does_with_them() {
 }
 
 #[test]
+fn a_pin_told_before_its_chat_is_kept() {
+    use whatsapp_rust::types::events::PinUpdate;
+    // Right after linking: first the pin, under either id, and then the history.
+    for told in [RANI, RANI_LID] {
+        with_engine(|e, _| {
+            let mut pin = wa::sync_action_value::PinAction::default();
+            pin.pinned = Some(true);
+            let pin = PinUpdate::builder()
+                .jid(jid(told))
+                .timestamp(whatsapp_rust::time::from_secs(T).unwrap())
+                .action(Box::new(pin))
+                .from_full_sync(true)
+                .build();
+            e.input(From::Event(Arc::new(Event::PinUpdate(pin))))
+                .unwrap();
+            let mut w = wa::WebMessageInfo::default();
+            w.key = MessageField::some(key(false, None, "1"));
+            w.message = MessageField::some(wa::Message::text("halo"));
+            w.message_timestamp = Some(T as u64);
+            let mut m = wa::HistorySyncMsg::default();
+            m.message = MessageField::some(w);
+            let mut c = wa::Conversation::default();
+            c.id = RANI_LID.into();
+            c.pn_jid = Some(RANI.into());
+            c.pinned = Some(0);
+            c.unread_count = Some(3);
+            c.messages = vec![m];
+            e.ingest(|i| i.history(&c)).unwrap();
+            let chats = e.store.chats().unwrap();
+            assert_eq!(chats.len(), 1, "{told}");
+            assert!(chats[0].pinned, "{told}");
+            assert_eq!(chats[0].unread, 3);
+        });
+    }
+}
+
+#[test]
+fn being_logged_out_is_believed_only_the_second_time() {
+    with_engine(|e, _| {
+        e.sent_away(ConnectFailureReason::TempBanned).unwrap();
+        assert_eq!(e.end, None, "nothing is deleted");
+        e.sent_away(ConnectFailureReason::LoggedOut).unwrap();
+        assert_eq!(e.end, Some(End::Doubted));
+        e.doubted = true;
+        e.sent_away(ConnectFailureReason::LoggedOut).unwrap();
+        assert_eq!(e.end, Some(End::LoggedOut));
+    });
+}
+
+#[test]
+fn strangers_are_told_apart_from_contacts() {
+    with_engine(|e, _| {
+        e.receive(inbound(GROUP, RANI, "", "A", wa::Message::text("halo")));
+        assert!(e.all(GROUP)[0].stranger);
+        e.store.set_person(RANI, "Rani").unwrap();
+        assert!(!e.all(GROUP)[0].stranger);
+    });
+}
+
+#[test]
 fn chat_actions_need_a_connection() {
     with_engine(|e, updates| {
         e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("halo")));

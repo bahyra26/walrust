@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, Icon, IconButton, Avatar } from "theme.slint";
+import { Theme, Icon, IconButton, TextButton, Avatar } from "theme.slint";
 import { StatusMark } from "status_mark.slint";
 import { ActionMenu, Glyphs } from "menu.slint";
 import { Bridge, ChatRow, Connection, MenuRow } from "bridge.slint";
@@ -48,7 +48,8 @@ component ChatItem inherits Rectangle {
     accessible-label: root.chat.name + ", " + root.chat.preview
         + (root.chat.unread > 0 ? ", " + root.chat.unread + @tr(" belum dibaca") : "");
     accessible-item-selected: root.selected;
-    accessible-action-default => { Bridge.open-chat(root.chat.id); }
+    function open() { if root.chat.roof { Bridge.open-community(root.chat.id); } else { Bridge.open-chat(root.chat.id); } }
+    accessible-action-default => { root.open(); }
     Rectangle {
         x: 8px;
         width: parent.width - 16px;
@@ -57,9 +58,9 @@ component ChatItem inherits Rectangle {
         background: root.selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
         touch := TouchArea {
             mouse-cursor: pointer;
-            clicked => { Bridge.open-chat(root.chat.id); }
+            clicked => { root.open(); }
             pointer-event(e) => {
-                if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                if !root.chat.roof && e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
                     root.muting = false;
                     menu.show-at(self.mouse-x, self.mouse-y);
                 }
@@ -79,6 +80,8 @@ component ChatItem inherits Rectangle {
         again := Timer { interval: 1ms; running: false; triggered => { self.running = false; menu.show-at(touch.mouse-x, touch.mouse-y); } }
         HorizontalLayout {
             padding: 10px;
+            padding-top: 6px;
+            padding-bottom: 6px;
             spacing: 12px;
             VerticalLayout {
                 alignment: center;
@@ -86,7 +89,12 @@ component ChatItem inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                spacing: 3px;
+                spacing: root.chat.parent != "" ? 0px : 3px;
+                if root.chat.parent != "": HorizontalLayout {
+                    spacing: 5px;
+                    VerticalLayout { alignment: center; Icon { width: 13px; height: 13px; commands: Glyphs.community; } }
+                    Text { horizontal-stretch: 1; text: root.chat.parent; color: Theme.muted; font-size: 11.5px; overflow: elide; }
+                }
                 HorizontalLayout {
                     spacing: 8px;
                     Text {
@@ -138,7 +146,6 @@ component ChatItem inherits Rectangle {
 }
 
 export component ChatList inherits Rectangle {
-    callback ask-log-out();
     callback ask-delete(id: string);
     background: Theme.panel;
 
@@ -153,7 +160,7 @@ export component ChatList inherits Rectangle {
             padding-left: 16px;
             spacing: 10px;
             Text {
-                text: Bridge.filter == 3 ? @tr("Arsip") : Bridge.filter == 4 ? @tr("Pesan berbintang") : Bridge.filter == 5 ? @tr("Saluran") : "Walrust";
+                text: Bridge.filter == 3 ? @tr("Arsip") : Bridge.filter == 4 ? @tr("Pesan berbintang") : Bridge.filter == 5 ? @tr("Saluran") : Bridge.filter == 7 ? @tr("Komunitas") : "Walrust";
                 color: Bridge.filter < 3 ? Theme.accent : Theme.ink;
                 font-size: 22px;
                 font-weight: 700;
@@ -177,19 +184,18 @@ export component ChatList inherits Rectangle {
                     rows: [
                         { label: @tr("Chat baru"), action: "chat", icon: Glyphs.chat },
                         { label: @tr("Grup baru"), action: "group", icon: Glyphs.group },
+                        { label: @tr("Komunitas baru"), action: "community", icon: Glyphs.community },
                         { label: @tr("Kontak baru"), action: "contact", icon: Glyphs.person },
                         { label: @tr("Kunci Walrust"), action: "lock", icon: Glyphs.lock, hidden: !Bridge.has-lock },
                         { label: @tr("Pengaturan"), action: "settings", icon: Glyphs.gear },
-                        { line: true },
-                        { label: @tr("Keluar dan hapus data…"), action: "leave", icon: Glyphs.leave, danger: true },
                     ];
                     picked(action) => {
                         if action == "chat" { Bridge.open-start(); }
                         else if action == "group" { Bridge.open-pick(true); }
                         else if action == "contact" { Bridge.open-contact-form("", ""); }
                         else if action == "lock" { Bridge.lock(); }
-                        else if action == "settings" { Bridge.open-settings(); }
-                        else { root.ask-log-out(); }
+                        else if action == "community" { Bridge.making-community = true; }
+                        else { Bridge.open-settings(); }
                     }
                 }
             }
@@ -257,6 +263,18 @@ export component ChatList inherits Rectangle {
             Tab { label: @tr("Belum dibaca"); filter: 1; }
             Tab { label: @tr("Grup"); filter: 2; }
         }
+        if (Bridge.update-state == 3 || Bridge.update-state == 5) && !Bridge.update-later: Rectangle {
+            height: 46px;
+            background: Theme.mine;
+            HorizontalLayout {
+                padding: 6px;
+                padding-left: 16px;
+                spacing: 4px;
+                Text { horizontal-stretch: 1; text: Bridge.update-state == 5 ? @tr("Pembaruan siap dipakai") : @tr("Walrust {} sudah ada", Bridge.update-version); color: Theme.ink; font-size: 13.5px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+                TextButton { height: 34px; label: Bridge.update-state == 5 ? @tr("Mulai ulang") : @tr("Lihat"); fill: Theme.accent; ink: Theme.on-accent; clicked => { if Bridge.update-state == 5 { Bridge.restart(); } else { Bridge.open-settings(); Bridge.settings-page = 8; } } }
+                IconButton { height: 34px; label: @tr("Nanti saja"); icon: Glyphs.close; clicked => { Bridge.update-later = true; } }
+            }
+        }
         if Bridge.connection != Connection.online: Rectangle {
             height: 34px;
             background: Theme.field;
@@ -273,6 +291,7 @@ export component ChatList inherits Rectangle {
                 : Bridge.filter == 3 ? @tr("Arsip kosong.")
                 : Bridge.filter == 5 ? @tr("Belum mengikuti saluran.\nTempel link saluran di Chat baru untuk mengikutinya.")
                 : Bridge.filter == 4 ? @tr("Belum ada pesan berbintang.")
+                : Bridge.filter == 7 ? @tr("Belum ada komunitas.\nKomunitas yang kamu ikuti di HP muncul di sini.")
                 : @tr("Belum ada chat.\nSetelah ditautkan, riwayat dari HP masuk bertahap.");
             color: Theme.muted;
             font-size: 14px;

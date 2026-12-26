@@ -20,8 +20,11 @@ impl State {
                 if c == model::Connection::Online {
                     // What could not be loaded before may work now.
                     let mut pictures = self.pictures.borrow_mut();
-                    let retry = !pictures.failed.is_empty();
+                    let mut stickers = self.stickers.borrow_mut();
+                    let retry = !pictures.failed.is_empty() || !stickers.failed.is_empty();
                     pictures.failed.clear();
+                    stickers.failed.clear();
+                    drop(stickers);
                     drop(pictures);
                     if retry {
                         self.pictures_changed();
@@ -39,6 +42,8 @@ impl State {
                     self.avatars.borrow_mut().clear();
                     self.bridge(|b| b.set_settings_open(false));
                     self.pictures.borrow_mut().clear();
+                    self.stickers.borrow_mut().clear();
+                    self.used_emoji.clear();
                     self.marks = Default::default();
                     self.presence.clear();
                     self.group_names.clear();
@@ -51,6 +56,7 @@ impl State {
                         b.set_story_files(0);
                         b.set_story_writing(false);
                         b.set_stickers(Default::default());
+                        b.set_used_stickers(Default::default());
                         b.set_wallpaper(Image::default());
                     });
                     // Deleted with everything else.
@@ -188,11 +194,15 @@ impl State {
                 }
             }
             UiUpdate::Play { row, path } => {
-                let shown = self.messages.iter().any(|m| m.cursor.row == row);
+                let message = self.messages.iter().find(|m| m.cursor.row == row);
+                // Those in the panel are of no message here. Only speech is played faster.
+                let sticker = message.is_none_or(|m| m.kind == model::Kind::Sticker);
+                let shown = message.is_some() || self.has_sticker(row);
+                let speed = if sticker { 1. } else { self.speed };
                 if shown && self.recorder.is_none() {
                     // The one before must be silent first.
                     self.player = None;
-                    match Player::play(&path, self.speed) {
+                    match Player::play(&path, speed) {
                         Ok(player) => self.player = Some((row, player)),
                         Err(e) => self.error(&say!("Suara tidak bisa diputar: {e}", e)),
                     }
@@ -262,6 +272,7 @@ impl State {
                 self.speak();
                 self.show_settings();
                 self.apply_theme();
+                self.draw_emoji();
             }
             UiUpdate::Me { id, name } => {
                 self.me = id.clone();
@@ -304,6 +315,7 @@ impl State {
             }
             UiUpdate::PictureFailed(row) => {
                 self.pictures.borrow_mut().fail(row as i32);
+                self.stickers.borrow_mut().fail(row as i32);
                 self.pictures_changed();
             }
             UiUpdate::Busy { row, busy } => {
@@ -377,11 +389,26 @@ impl State {
             } => self.ring(call, chat, &name, &what, can_answer),
             UiUpdate::Call(call) => self.call_changed(call),
             UiUpdate::RingingOver(call) => self.stop_ringing(&call),
-            UiUpdate::Stickers(rows) => {
-                let rows = rows.into_iter().map(|r| r as i32);
-                let rows = ModelRc::new(VecModel::from_iter(rows));
-                self.bridge(|b| b.set_stickers(rows));
+            UiUpdate::Stickers { saved, used } => self.show_stickers(saved, used),
+            UiUpdate::Sticker { row, side, moving } => {
+                self.stickers.borrow_mut().add(row as i32, side, moving);
+                self.pictures_changed();
             }
+            UiUpdate::Camera(seen) => self.show_camera(seen.as_ref()),
+            UiUpdate::ForSticker(file, sound) => self.picked_for_maker(file, sound),
+            UiUpdate::StickerTried(moving) => self.sticker_tried(moving),
+            UiUpdate::StickerMade(worked) => self.sticker_made(worked),
+            UiUpdate::Update(update) => self.update_told(update),
+            UiUpdate::Emoji(used) => self.used_emoji = used,
+            UiUpdate::EmojiFont(font, picked) => self.emoji_font_there(font, picked),
+            UiUpdate::Found(Some((place, within))) => self.show_place(Some((place, Some(within)))),
+            UiUpdate::Found(None) => self.bridge(|b| b.set_place_state(3)),
+            UiUpdate::Community {
+                id,
+                name,
+                about,
+                groups,
+            } => self.show_community(&id, &name, &about, &groups),
             UiUpdate::Wallpaper(p) => {
                 self.bridge(|b| b.set_wallpaper(to_image(&p)));
                 if std::mem::take(&mut self.new_wallpaper) {
@@ -518,6 +545,20 @@ impl State {
         let (rows, index) = view::message_rows(&self.messages, group, &self.marks, &now);
         self.index = index;
         self.bridge(|b| replace(b.get_rows(), rows, |m| b.set_rows(m)));
+        if self.votes_of.is_some() {
+            self.show_votes();
+        }
+    }
+
+    /// Whether the panel lists this one.
+    fn has_sticker(&self, row: i64) -> bool {
+        self.window.upgrade().is_some_and(|w| {
+            let b = w.global::<Bridge>();
+            let lists = [b.get_stickers(), b.get_used_stickers()];
+            lists
+                .iter()
+                .any(|l| l.iter().any(|s| i64::from(s.id) == row))
+        })
     }
 }
 
@@ -635,6 +676,7 @@ mod tests {
                 id: row.to_string(),
             },
             sender_name: String::new(),
+            stranger: false,
             address: String::new(),
             kind: model::Kind::Text,
             media: None,
@@ -647,6 +689,7 @@ mod tests {
             revoked: false,
             starred: false,
             poll: None,
+            place: None,
             link: None,
             paper: None,
             reactions: vec![],

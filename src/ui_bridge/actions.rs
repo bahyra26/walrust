@@ -68,34 +68,32 @@ impl State {
         });
     }
 
-    pub(super) fn show_voting(&self) {
-        self.bridge(|b| {
-            let Some((_, poll, picked)) = &self.voting else {
-                return b.set_voting(false);
-            };
-            let rows = poll
-                .options
-                .iter()
-                .zip(picked)
-                .map(|(o, picked)| ui::VoteRow {
-                    name: o.name.as_str().into(),
-                    votes: o.votes as i32,
-                    picked: *picked,
-                });
-            replace(b.get_vote_options(), rows.collect(), |m| {
-                b.set_vote_options(m)
-            });
-            b.set_vote_many(poll.many);
-            b.set_voting(true);
+    pub(super) fn show_emoji(&self, query: &str, tab: usize) {
+        let rows = crate::emoji::rows(query, tab, &self.used_emoji);
+        let rows = rows.into_iter().map(|row| ui::EmojiRow {
+            items: ModelRc::new(VecModel::from_iter(row.into_iter().map(Into::into))),
         });
+        let rows = ModelRc::new(VecModel::from_iter(rows));
+        self.bridge(|b| b.set_emoji(rows));
+    }
+
+    pub(super) fn use_emoji(&mut self, emoji: &str) {
+        self.used_emoji.retain(|e| e != emoji);
+        self.used_emoji.insert(0, emoji.into());
+        self.used_emoji.truncate(crate::emoji::ACROSS * 4);
+        self.send(Command::UseEmoji(emoji.into()));
     }
 
     /// Everything about one chat that lies over the window.
     pub(super) fn close_pages(&mut self) {
         self.picking = None;
-        self.voting = None;
+        self.votes_of = None;
+        self.camera = None;
         self.show_picking();
-        self.show_voting();
+        self.show_votes();
+        if self.maker.is_some() {
+            self.close_maker();
+        }
         self.stop_select();
         self.close_find();
         self.bridge(|b| {
@@ -104,6 +102,10 @@ impl State {
             b.set_info_open(false);
             b.set_shared_open(false);
             b.set_making_poll(false);
+            b.set_placing(false);
+            b.set_camera_open(false);
+            b.set_community_open(false);
+            b.set_making_community(false);
         });
     }
 
@@ -256,6 +258,7 @@ impl State {
         self.speak();
         self.show_settings();
         self.apply_theme();
+        self.draw_emoji();
         self.send(Command::SaveSettings(new));
     }
 
@@ -340,6 +343,11 @@ impl State {
 
     pub(super) fn set_focus(&mut self, focused: bool) {
         self.focused = focused;
+        let resting = std::mem::replace(&mut self.stickers.borrow_mut().resting, !focused);
+        if resting && focused {
+            // Asks for the stickers again, which starts them.
+            self.bridge(|b| b.set_sticker_beat(b.get_sticker_beat().wrapping_add(1)));
+        }
         // Fails only while closing.
         let _ = self.commands.send(Command::Focus(focused));
         self.mark_seen();
@@ -675,6 +683,10 @@ impl State {
             language: s.language,
             shown_in: s.shown_in,
             lock_after: s.lock_after as i32,
+            sidebar: s.sidebar as i32,
+            font: s.font.clamp(0, extras::FONTS.len() as i32 - 1),
+            check_updates: s.check_updates,
+            own_emoji: s.own_emoji,
         };
         let light = crate::look::look(s.accent, false);
         let dark = crate::look::look(s.accent, true);

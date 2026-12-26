@@ -10,6 +10,11 @@ fn main() {
     resource
         .set_icon("assets/app.ico")
         .set("ProductName", "Walrust")
-        .set("FileDescription", "Walrust");
+        // Complete, so that Windows and virus scanners can tell what this is.
+        .set("FileDescription", "Walrust, an unofficial WhatsApp client")
+        .set("CompanyName", "Walrust (open source)")
+        .set("LegalCopyright", "GPL-3.0, github.com/bahyra26/walrust")
+        .set("InternalName", "walrust")
+        .set("OriginalFilename", "walrust.exe");
     resource.compile().expect("icon should be added to the exe");
 }

@@ -1,20 +1,154 @@
-//! The emoji to pick from, with the words they are found by.
+//! The emoji to pick from, and the font that draws them.
+use crate::lang::t;
+use crate::say;
+use emojis::{Emoji, Group};
+use slint::fontique_012::{fontique, shared_collection};
+use std::path::Path;
+use std::sync::Arc;
 
 /// How many are next to each other in the window.
-const ACROSS: usize = 9;
+pub const ACROSS: usize = 9;
 
-/// Rows of the emoji with a word that starts with each word of `query`.
-pub fn rows(query: &str) -> Vec<Vec<&'static str>> {
-    let query = query.trim().to_lowercase();
-    let matches = |(emoji, words): &&(&str, &str)| {
-        let mut asked = query.split_whitespace();
-        query == *emoji || asked.all(|q| words.split([' ', '-']).any(|w| w.starts_with(q)))
-    };
-    let found: Vec<_> = EMOJI.iter().filter(matches).map(|e| e.0).collect();
-    found.chunks(ACROSS).map(<[_]>::to_vec).collect()
+/// The tabs after the first, which holds those used last.
+const GROUPS: [Group; 9] = [
+    Group::SmileysAndEmotion,
+    Group::PeopleAndBody,
+    Group::AnimalsAndNature,
+    Group::FoodAndDrink,
+    Group::Activities,
+    Group::TravelAndPlaces,
+    Group::Objects,
+    Group::Symbols,
+    Group::Flags,
+];
+
+/// Windows draws newer ones as empty boxes, and this one in black and white.
+fn is_known(emoji: &Emoji) -> bool {
+    let version = emoji.emoji_version();
+    emoji.as_str() != "☺️" && (version.major(), version.minor()) <= (15, 0)
 }
 
-const EMOJI: &[(&str, &str)] = &[
+fn words(emoji: &Emoji) -> &'static str {
+    let found = WORDS.iter().find(|w| w.0 == emoji.as_str());
+    found.map_or("", |w| w.1)
+}
+
+/// Those with a word that starts with each word of `query`.
+fn search(query: &str) -> Vec<&'static str> {
+    let query = query.trim().to_lowercase();
+    let starts = |text: &str, asked: &str| {
+        let mut words = text.split([' ', '-', '_', ':']);
+        words.any(|w| w.to_lowercase().starts_with(asked))
+    };
+    let matches = |emoji: &&'static Emoji| {
+        let names = || emoji.shortcodes().chain([emoji.name(), words(emoji)]);
+        query == emoji.as_str()
+            || query
+                .split_whitespace()
+                .all(|asked| names().any(|name| starts(name, asked)))
+    };
+    let all = emojis::iter().filter(|e| is_known(e));
+    // The words of this app come first: they are what most people mean.
+    let (mut own, others): (Vec<_>, Vec<_>) = all.filter(matches).partition(|e| {
+        query
+            .split_whitespace()
+            .all(|asked| starts(words(e), asked))
+    });
+    own.extend(others);
+    own.into_iter().map(Emoji::as_str).collect()
+}
+
+/// Rows of what `query` finds, or else of a tab: 0 for those used last, then [`GROUPS`].
+pub fn rows(query: &str, tab: usize, used: &[String]) -> Vec<Vec<String>> {
+    let shown: Vec<String> = if !query.trim().is_empty() {
+        search(query).into_iter().map(String::from).collect()
+    } else if let Some(group) = tab.checked_sub(1).and_then(|i| GROUPS.get(i)) {
+        let all = group.emojis().filter(|e| is_known(e));
+        all.map(|e| e.as_str().into()).collect()
+    } else {
+        used.to_vec()
+    };
+    shown.chunks(ACROSS).map(<[_]>::to_vec).collect()
+}
+
+/// Larger than any emoji font there is.
+const LARGEST: u64 = 400 << 20;
+
+/// Whether a font, or the first one of a collection, has this table.
+fn has_table(font: &[u8], tag: &[u8; 4]) -> bool {
+    let number = |at: usize, bytes: usize| -> Option<usize> {
+        let found = font.get(at..at.checked_add(bytes)?)?;
+        Some(found.iter().fold(0, |n, b| n << 8 | usize::from(*b)))
+    };
+    let start = match font.starts_with(b"ttcf") {
+        true => number(12, 4),
+        false => Some(0),
+    };
+    let Some((start, count)) = start.and_then(|s| Some((s, number(s.checked_add(4)?, 2)?))) else {
+        return false;
+    };
+    (0..count).any(|i| {
+        font.get(start + 12 + i * 16..)
+            .is_some_and(|t| t.starts_with(tag))
+    })
+}
+
+/// Read by Windows only where it is needed: these files are large.
+fn mapped(path: &Path) -> std::io::Result<memmap2::Mmap> {
+    let file = std::fs::File::open(path)?;
+    // SAFETY: Windows refuses to shorten a mapped file, and only we write to our folder.
+    unsafe { memmap2::Mmap::map(&file) }
+}
+
+fn draws_emoji(font: memmap2::Mmap) -> bool {
+    let pictures = [b"sbix", b"CBDT", b"COLR"];
+    if !pictures.iter().any(|t| has_table(&font, t)) {
+        return false;
+    }
+    let mut fonts = fontique::Collection::new(fontique::CollectionOptions {
+        shared: false,
+        system_fonts: false,
+    });
+    let found = fonts.register_fonts(fontique::Blob::new(Arc::new(font)), None);
+    !found.is_empty()
+}
+
+/// Copies a font with emoji to `kept`, or tells why not.
+pub fn keep_font(from: &Path, kept: &Path) -> Result<(), String> {
+    let odd = || t("File ini bukan font emoji berwarna yang bisa dipakai.").to_string();
+    let failed = |e: std::io::Error| say!("Font tidak bisa disimpan: {e}", e);
+    let size = std::fs::metadata(from).map_err(failed)?.len();
+    if size == 0 || size > LARGEST || !draws_emoji(mapped(from).map_err(failed)?) {
+        return Err(odd());
+    }
+    // The one before can be in use, so it is only moved out of the way.
+    let old = kept.with_extension("old");
+    let _ = std::fs::remove_file(&old);
+    let _ = std::fs::rename(kept, &old);
+    std::fs::copy(from, kept).map_err(failed)?;
+    let _ = std::fs::remove_file(&old);
+    Ok(())
+}
+
+/// Draws emoji with this font from now on, or with that of Windows again. Only on the
+/// thread of the window.
+pub fn use_font(font: Option<&Path>) -> bool {
+    let mut fonts = shared_collection();
+    let family = match font {
+        Some(path) => mapped(path).ok().and_then(|font| {
+            let found = fonts.register_fonts(fontique::Blob::new(Arc::new(font)), None);
+            found.first().map(|f| f.0)
+        }),
+        None => fonts.family_id("Segoe UI Emoji"),
+    };
+    if let Some(family) = family {
+        fonts.set_generic_families(fontique::GenericFamily::Emoji, [family].into_iter());
+    }
+    family.is_some()
+}
+
+/// What people here look for them by. The library knows only English.
+const WORDS: &[(&str, &str)] = &[
     ("😀", "senyum senang"),
     ("😃", "senang gembira"),
     ("😄", "tertawa senang"),
@@ -368,10 +502,46 @@ mod tests {
 
     #[test]
     fn emoji_are_found_by_words() {
-        assert_eq!(rows("").concat().len(), EMOJI.len());
-        assert!(rows("").iter().all(|r| r.len() <= ACROSS));
-        assert_eq!(rows("terima kas").concat(), ["🙏"]);
-        assert!(rows(" SENANG ").concat().contains(&"😀"));
-        assert!(rows("xyz").is_empty());
+        let find = |query| rows(query, 1, &[]).concat();
+        assert_eq!(find("terima kas"), ["🙏"]);
+        assert!(find(" SENANG ").contains(&"😀".into()));
+        assert!(find("rocket").contains(&"🚀".into()));
+        assert_eq!(find("🚀"), ["🚀"]);
+        assert!(find("xyzxyz").is_empty());
+    }
+
+    #[test]
+    fn every_tab_has_emoji() {
+        for tab in 1..=GROUPS.len() {
+            let rows = rows("", tab, &[]);
+            assert!(!rows.is_empty() && rows.iter().all(|r| r.len() <= ACROSS));
+        }
+        assert_eq!(rows(" ", 0, &["🌊".into()]), [["🌊"]]);
+        assert!(rows("", 0, &[]).is_empty());
+    }
+
+    #[test]
+    fn our_words_belong_to_real_emoji() {
+        for (emoji, _) in WORDS {
+            let found = emojis::get(emoji).unwrap_or_else(|| panic!("{emoji}"));
+            assert_eq!(words(found).is_empty(), found.as_str() != *emoji, "{emoji}");
+        }
+    }
+
+    #[test]
+    fn only_fonts_with_pictures_are_taken() {
+        let name = format!("walrust-font-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let kept = folder.join("emoji.ttf");
+        let windows = Path::new("C:/Windows/Fonts");
+        assert!(keep_font(&windows.join("arial.ttf"), &kept).is_err());
+        let text = folder.join("a.ttf");
+        std::fs::write(&text, b"ttcf\0\0").unwrap();
+        assert!(keep_font(&text, &kept).is_err() && !kept.exists());
+        keep_font(&windows.join("seguiemj.ttf"), &kept).unwrap();
+        keep_font(&windows.join("seguiemj.ttf"), &kept).unwrap();
+        assert!(kept.is_file());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

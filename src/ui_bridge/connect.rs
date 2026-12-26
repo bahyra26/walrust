@@ -48,6 +48,10 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             language: new.language,
             shown_in: new.shown_in,
             lock_after: new.lock_after as u32,
+            sidebar: new.sidebar.clamp(240, 900) as u32,
+            check_updates: new.check_updates,
+            own_emoji: new.own_emoji,
+            font: new.font,
         });
     });
     on!(on_theme_code, |s| crate::look::code(&s.settings).into());
@@ -76,29 +80,74 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_translate, |s, row| s.ask_ai(row, model::Wish::Translate));
     on!(on_shorten, |s, row| s.ask_ai(row, model::Wish::Shorten));
     on!(on_digest, |s, count| s.digest(count));
-    bridge.on_emoji_query({
-        let window = window.as_weak();
-        move |query| {
-            let rows = crate::emoji::rows(&query).into_iter().map(|row| {
-                let items = row.into_iter().map(Into::into);
-                ui::EmojiRow {
-                    items: ModelRc::new(VecModel::from_iter(items)),
-                }
-            });
-            if let Some(w) = window.upgrade() {
-                let rows = ModelRc::new(VecModel::from_iter(rows));
-                w.global::<Bridge>().set_emoji(rows);
-            }
-        }
+    on!(on_emoji_query, |s, query, tab| {
+        let tab = usize::try_from(tab).unwrap_or(0);
+        s.show_emoji(&query, tab);
     });
+    on!(on_use_emoji, |s, emoji| s.use_emoji(&emoji));
+    on!(on_pick_emoji_font, |s| s.pick_emoji_font());
     on!(on_load_stickers, |s| s.send(Command::LoadStickers));
-    on!(on_send_sticker, |s, row| {
-        s.send(Command::SendSticker {
-            chat: s.current.clone(),
-            row: row.into(),
+    on!(on_send_sticker, |s, row| s.send_sticker(row));
+    on!(on_keep_sticker, |s, row, on| s.send(Command::KeepSticker {
+        row: row.into(),
+        on,
+    }));
+    on!(on_play_sticker, |s, row| s.play_sticker(row.into()));
+    on!(on_open_maker, |s| s.open_maker());
+    on!(on_close_maker, |s| s.close_maker());
+    on!(on_pick_maker_file, |s| s.pick_for_maker(false));
+    on!(on_pick_maker_sound, |s| s.pick_for_maker(true));
+    on!(on_drop_maker_sound, |s| {
+        if let Some(maker) = &mut s.maker {
+            maker.sound = None;
+        }
+        s.show_maker(-1);
+    });
+    on!(on_cut_maker, |s, cut| s.cut_maker(cut));
+    on!(on_finish_maker, |s, send| s.finish_maker(send));
+    on!(on_look_for_update, |s| s.look_for_update(true));
+    on!(on_install_update, |s| s.install_update());
+    on!(on_restart, |s| {
+        s.restart.set(true);
+        let _ = slint::quit_event_loop();
+    });
+    on!(on_open_camera, |s| s.open_camera());
+    on!(on_close_camera, |s| s.close_camera());
+    on!(on_take_photo, |s| s.take_photo());
+    on!(on_open_place, |s| s.open_place());
+    on!(on_close_place, |s| s.close_place());
+    on!(on_find_place, |s| {
+        s.bridge(|b| b.set_place_state(1));
+        s.send(Command::FindPlace);
+    });
+    on!(on_read_place, |s, text| {
+        let found = crate::place::read(&text);
+        s.show_place(found.map(|place| (place, None)));
+    });
+    on!(on_send_place, |s, name| s.send_place(&name));
+    on!(on_open_community, |s, id| s.open_community(&id));
+    on!(on_close_community, |s| {
+        s.bridge(|b| b.set_community_open(false));
+        s.focus_back();
+    });
+    on!(on_join_branch, |s, id| {
+        let community = s.window.upgrade();
+        let community = community.map(|w| w.global::<Bridge>().get_community_id());
+        s.bridge(|b| b.set_community_open(false));
+        s.send(Command::JoinBranch {
+            community: community.unwrap_or_default().into(),
+            id: id.into(),
         });
-        s.scroll_to_end = true;
-        s.bridge(|b| b.set_emoji_open(false));
+    });
+    on!(on_make_community, |s, name, about| {
+        if name.trim().is_empty() {
+            return s.error("Tulis dulu nama komunitasnya.");
+        }
+        s.bridge(|b| b.set_making_community(false));
+        s.send(Command::CreateCommunity {
+            name: name.trim().into(),
+            about: about.trim().into(),
+        });
         s.focus_back();
     });
     on!(on_start_select, |s, row| {
@@ -404,43 +453,11 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             Err(problem) => s.error(problem),
         }
     });
-    on!(on_open_vote, |s, row| {
-        let found = s.at(row).and_then(|m| {
-            let poll = m.poll.clone()?;
-            let picked = poll.options.iter().map(|o| o.mine).collect();
-            Some((m.body.clone(), (m.key.clone(), poll, picked)))
-        });
-        if let Some((question, voting)) = found {
-            s.voting = Some(voting);
-            s.bridge(|b| b.set_vote_question(question.into()));
-            s.show_voting();
-        }
-    });
-    on!(on_toggle_vote, |s, i| {
-        if let Some((_, poll, picked)) = &mut s.voting {
-            let on = !picked[i as usize];
-            if !poll.many {
-                picked.fill(false);
-            }
-            picked[i as usize] = on;
-        }
-        s.show_voting();
-    });
-    on!(on_send_vote, |s| {
-        if let Some((target, poll, picked)) = s.voting.take() {
-            let options = poll.options.into_iter().zip(picked);
-            let options = options.filter(|(_, picked)| *picked).map(|(o, _)| o.name);
-            s.send(Command::Vote {
-                target,
-                options: options.collect(),
-            });
-        }
-        s.show_voting();
-        s.focus_back();
-    });
-    on!(on_close_vote, |s| {
-        s.voting = None;
-        s.show_voting();
+    on!(on_vote, |s, row, option| s.vote(row, option));
+    on!(on_open_votes, |s, row| s.open_votes(row));
+    on!(on_close_votes, |s| {
+        s.votes_of = None;
+        s.show_votes();
         s.focus_back();
     });
     on!(on_open_pinned, |s| {
@@ -629,6 +646,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_retry_picture, |s, id| {
         s.pictures.borrow_mut().failed.remove(&id);
+        s.stickers.borrow_mut().failed.remove(&id);
         s.pictures_changed();
     });
     on!(on_attach, |s, photos| s.pick_files(photos));
@@ -645,7 +663,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         if let Some(m) = s.at(row).cloned() {
             match m.kind {
                 model::Kind::Image => s.view_photo(&m),
-                model::Kind::Sticker => {}
+                model::Kind::Sticker => s.play_sticker(m.cursor.row),
                 _ => s.send(Command::OpenFile { row: m.cursor.row }),
             }
         }

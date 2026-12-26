@@ -4,6 +4,7 @@ mod account;
 mod avatars;
 mod calls;
 mod cards;
+mod communities;
 mod contacts;
 mod files;
 mod groups;
@@ -12,6 +13,7 @@ mod ingest;
 mod outbox;
 mod polls;
 mod status;
+mod stickers;
 #[cfg(test)]
 mod tests;
 mod transfers;
@@ -21,7 +23,7 @@ use crate::lang::t;
 use crate::media;
 use crate::model::{
     ChatAction, Command, Connection, Info, Kind, Media, Member, Mention, Message, MessageKey,
-    NewMessage, Picture, STATUS, Status, UiUpdate,
+    NewMessage, Picture, STATUS, Status, UiUpdate, Update,
 };
 use crate::say;
 use crate::store::{Avatar, Store, mention_token};
@@ -36,6 +38,7 @@ use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::time::{Instant, timeout};
 use whatsapp_rust::prelude::*;
+use whatsapp_rust::types::events::ConnectFailureReason;
 use whatsapp_rust::wacore::store::device::DevicePropsOverride;
 use whatsapp_rust::wacore::types::presence::{ChatActivity, ReceiptType};
 use whatsapp_rust::wacore_binary::JidExt;
@@ -115,6 +118,8 @@ fn lock(folder: &Path) -> std::io::Result<std::fs::File> {
         .open(folder.join("walrust.lock"))
 }
 
+/// The font for emoji that the user picked. It says nothing about them, so it stays.
+const EMOJI_FONT: &str = "emoji.ttf";
 /// Next to the history, which is emptied, and the media folder.
 const PERSONAL: [&str; 5] = [
     "session.db",
@@ -173,10 +178,13 @@ async fn run(
         let _ = std::fs::remove_file(&marker);
     }
     files::delete_unfinished(&media_folder(folder));
+    let mut doubted = false;
     loop {
-        match session(folder, &mut store, &mut commands, updates).await? {
+        let end = session(folder, &mut store, &mut commands, updates, doubted).await?;
+        doubted = end == End::Doubted;
+        match end {
             End::Closed => return Ok(()),
-            End::Restart => {}
+            End::Restart | End::Doubted => {}
             End::LoggedOut => {
                 let failed = |e: String| {
                     say!(
@@ -203,6 +211,8 @@ enum End {
     /// Connect again with the same session.
     Restart,
     LoggedOut,
+    /// WhatsApp says we are logged out. All data goes with that, so it is asked again.
+    Doubted,
 }
 
 /// What reaches the engine from the network, in order.
@@ -260,11 +270,28 @@ pub(crate) enum From {
     Joined(String, String),
     Channels(Vec<(String, String)>),
     Posts(String, Vec<status::Post>),
-    /// Id, name and, if WhatsApp said so, the number of members.
-    Groups(Vec<(String, String, Option<u32>)>),
+    Groups(Vec<Joined>),
+    /// A community: id, description and groups.
+    Branches(String, String, Vec<crate::model::Branch>),
+    /// Id and name of a new one.
+    CommunityMade(String, String),
+    /// A new sticker, and the chat to send it to.
+    StickerMade(Result<Box<crate::sticker::Made>, String>, Option<String>),
+    /// The name of a downloaded sound of a sticker, or `None` if that failed.
+    SoundFetched(i64, Option<String>),
     Group(Box<whatsapp_rust::GroupMetadata>),
     /// Whether WhatsApp confirmed that this device was unlinked.
     LoggedOut(bool),
+}
+
+/// A group we are in.
+pub(crate) struct Joined {
+    pub id: String,
+    pub name: String,
+    /// If WhatsApp said so.
+    pub members: Option<u32>,
+    pub parent: String,
+    pub community: crate::model::Community,
 }
 
 /// A message of ours before it is stored.
@@ -280,10 +307,15 @@ pub(crate) struct Outgoing {
 
 /// What to do with a file once it is on disk.
 enum Then {
-    Show { side: u32, full: bool },
+    Show {
+        side: u32,
+        full: bool,
+    },
     Open,
     Play,
     Save(PathBuf),
+    /// Only have it here.
+    Keep,
 }
 
 enum History {
@@ -346,6 +378,7 @@ async fn session(
     store: &mut Store,
     commands: &mut mpsc::UnboundedReceiver<Command>,
     updates: &Updates,
+    doubted: bool,
 ) -> Result<End, String> {
     updates(UiUpdate::Connection(Connection::Connecting));
     let path = folder.join(PERSONAL[0]);
@@ -387,7 +420,9 @@ async fn session(
     let mut engine = Engine::new(store, updates);
     engine.folder = media_folder(folder);
     engine.home = folder.to_owned();
+    engine.doubted = doubted;
     engine.load_ai();
+    engine.describe_stickers().map_err(|e| e.to_string())?;
     engine.network = Some(Network {
         client,
         decoding: Arc::new(Semaphore::new(2)),
@@ -398,6 +433,7 @@ async fn session(
     });
     // Known before there is a connection.
     engine.show_me().map_err(|e| e.to_string())?;
+    engine.emoji_font(None);
     let handle = bot.spawn();
     let end = loop {
         let next = engine.next_tick();
@@ -457,6 +493,8 @@ struct Engine<'a> {
     online: bool,
     focused: bool,
     logging_out: bool,
+    /// WhatsApp said that we are logged out, and we are asking once more.
+    doubted: bool,
     /// How far WhatsApp's clock is ahead of this PC's, in seconds.
     clock_skew: i64,
     changed: BTreeSet<String>,
@@ -505,6 +543,7 @@ impl<'a> Engine<'a> {
             online: false,
             focused: false,
             logging_out: false,
+            doubted: false,
             clock_skew: 0,
             changed: BTreeSet::new(),
             shown_at: now,
@@ -826,7 +865,13 @@ impl<'a> Engine<'a> {
             From::Uploaded { row, id, source } => {
                 self.uploading.remove(&row);
                 match source {
-                    Some(source) => self.store.set_source(row, &source)?,
+                    Some(source) => {
+                        self.store.set_source(row, &source)?;
+                        // The saved one it was sent from need not be uploaded again.
+                        let hash = self.store.media(row)?.map(|m| m.sticker.hash);
+                        self.store
+                            .sticker_uploaded(&hash.unwrap_or_default(), &source)?;
+                    }
                     None if self.online => {
                         self.changed
                             .extend(self.store.set_status(&id, Status::Failed)?);
@@ -936,15 +981,11 @@ impl<'a> Engine<'a> {
             }
             From::Posts(chat, posts) => self.posts(chat, posts)?,
             From::Linked(lid, pn) => self.ingest(|i| i.link(&lid, &pn))?,
-            From::Groups(groups) => {
-                self.store.batch(|s| {
-                    groups.iter().try_for_each(|(id, name, size)| {
-                        s.upsert_chat(id, name, true)?;
-                        size.map_or(Ok(()), |size| s.set_members(id, size))
-                    })
-                })?;
-                self.changed.extend(groups.into_iter().map(|g| g.0));
-            }
+            From::Groups(groups) => self.groups(groups)?,
+            From::Branches(id, about, groups) => self.branches(id, about, groups)?,
+            From::CommunityMade(id, name) => self.community_made(id, name)?,
+            From::StickerMade(made, chat) => self.sticker_made(made, chat)?,
+            From::SoundFetched(row, file) => self.sound_fetched(row, file)?,
             From::Group(group) => self.group(*group)?,
             From::LoggedOut(confirmed) => {
                 if !confirmed {
@@ -985,7 +1026,7 @@ impl<'a> Engine<'a> {
                 }
             }
             // While logging out ourselves, wait for the result of that instead.
-            Event::LoggedOut(_) if !self.logging_out => self.end = Some(End::LoggedOut),
+            Event::LoggedOut(info) if !self.logging_out => self.sent_away(info.reason)?,
             Event::PairingQrCode(qr) => (self.updates)(UiUpdate::PairingQr(qr.code.clone())),
             Event::PairingQrCodesExhausted(_) => (self.updates)(UiUpdate::PairingExpired),
             Event::PairSuccess(_) => {
@@ -1086,7 +1127,7 @@ impl<'a> Engine<'a> {
                 self.changed.insert(chat);
             }
             Event::PinUpdate(p) => {
-                let chat = self.store.canonical(&ingest::id(&p.jid))?;
+                let chat = self.known_chat(&p.jid)?;
                 let since = match p.action.pinned {
                     Some(true) => p.timestamp.as_secs().max(1),
                     _ => 0,
@@ -1095,7 +1136,7 @@ impl<'a> Engine<'a> {
                 self.changed.insert(chat);
             }
             Event::ArchiveUpdate(a) => {
-                let chat = self.store.canonical(&ingest::id(&a.jid))?;
+                let chat = self.known_chat(&a.jid)?;
                 self.store
                     .set_archived(&chat, a.action.archived == Some(true))?;
                 self.changed.insert(chat);
@@ -1108,13 +1149,16 @@ impl<'a> Engine<'a> {
                 }
             }
             Event::MuteUpdate(m) => {
-                let chat = self.store.canonical(&ingest::id(&m.jid))?;
+                let chat = self.known_chat(&m.jid)?;
                 let until = match m.action.muted {
                     Some(true) => ingest::muted_until(m.action.mute_end_timestamp.unwrap_or(-1)),
                     _ => 0,
                 };
                 self.store.set_muted(&chat, until)?;
                 self.changed.insert(chat);
+            }
+            Event::FavoriteStickerUpdate(f) => {
+                self.favourite(&f.filehash, &f.action, f.timestamp.as_secs())?;
             }
             Event::ClearChatUpdate(c) => {
                 let chat = self.store.canonical(&ingest::id(&c.jid))?;
@@ -1136,6 +1180,80 @@ impl<'a> Engine<'a> {
             _ => {}
         }
         Ok(())
+    }
+
+    /// The stored id of a chat. After linking, the phone tells what is pinned or muted
+    /// before it sends the chats, so one still missing is made.
+    fn known_chat(&mut self, jid: &Jid) -> Result<String> {
+        let chat = self.store.canonical(&ingest::id(jid))?;
+        if !self.store.has_chat(&chat)? {
+            self.store.upsert_chat(&chat, "", jid.is_group())?;
+        }
+        Ok(chat)
+    }
+
+    /// WhatsApp says this device is logged out. Believed only when it says so twice, and
+    /// only for reasons that mean it: everything here is deleted then.
+    fn sent_away(&mut self, reason: ConnectFailureReason) -> Result<()> {
+        self.online = false;
+        if reason != ConnectFailureReason::LoggedOut {
+            (self.updates)(UiUpdate::Connection(Connection::Offline));
+            self.error(
+                "WhatsApp menolak akun ini untuk sementara. Chat di PC ini tetap disimpan. Cek WhatsApp di HP, lalu buka ulang Walrust.",
+            );
+        } else if self.doubted {
+            self.error(
+                "Perangkat ini dikeluarkan lewat HP atau oleh WhatsApp, jadi datanya di PC ini dihapus.",
+            );
+            self.end = Some(End::LoggedOut);
+        } else {
+            self.end = Some(End::Doubted);
+        }
+        Ok(())
+    }
+
+    fn look_for_update(&self) {
+        self.ask(|_| async {
+            let found = tokio::task::spawn_blocking(crate::update::look).await;
+            let update = match found {
+                Ok(Ok(Some(release))) => Update::Found(release),
+                Ok(Ok(None)) => Update::Newest,
+                Ok(Err(problem)) => Update::Failed(problem),
+                Err(_) => return None,
+            };
+            Some(From::Told(vec![UiUpdate::Update(update)]))
+        });
+    }
+
+    fn install_update(&self, release: crate::model::Release) {
+        self.ask(|_| async move {
+            let work = move || crate::update::install(&release);
+            let update = match tokio::task::spawn_blocking(work).await {
+                Ok(Ok(())) => Update::Installed,
+                Ok(Err(problem)) => Update::Failed(problem),
+                Err(_) => return None,
+            };
+            Some(From::Told(vec![UiUpdate::Update(update)]))
+        });
+    }
+
+    /// Takes over a font for emoji, or tells about the one from before.
+    fn emoji_font(&self, new: Option<PathBuf>) {
+        let kept = self.home.join(EMOJI_FONT);
+        self.ask(|_| async move {
+            let picked = new.is_some();
+            let work = move || match new {
+                Some(new) => crate::emoji::keep_font(&new, &kept).map(|()| kept),
+                None if kept.is_file() => Ok(kept),
+                None => Err(String::new()),
+            };
+            let told = match tokio::task::spawn_blocking(work).await.ok()? {
+                Ok(font) => UiUpdate::EmojiFont(font, picked),
+                Err(problem) if picked => UiUpdate::Error(problem),
+                Err(_) => return None,
+            };
+            Some(From::Told(vec![told]))
+        });
     }
 
     /// The stored key of a message as the phone names it.
@@ -1376,6 +1494,7 @@ impl<'a> Engine<'a> {
 
     fn connected(&mut self) -> Result<()> {
         self.online = true;
+        self.doubted = false;
         if let Some(n) = &self.network {
             let own = [n.client.pn(), n.client.lid()];
             self.me = own.iter().flatten().map(ingest::id).collect();
@@ -1398,17 +1517,7 @@ impl<'a> Engine<'a> {
             self.want_avatar(id)?;
         }
         if self.asked.insert("groups".into()) {
-            self.ask(|client| async move {
-                let groups = client.groups().list_participating().await.ok()?;
-                let groups = groups.into_iter().map(|g| {
-                    (
-                        ingest::id(&g.id),
-                        g.subject.unwrap_or_default(),
-                        g.participant_count,
-                    )
-                });
-                Some(From::Groups(groups.collect()))
-            });
+            self.load_groups();
         }
         // Contacts, mutes, pins and stars, which earlier versions did not keep.
         if self.store.has_todo("resync")? && self.asked.insert("resync".into()) {
@@ -1762,25 +1871,38 @@ impl<'a> Engine<'a> {
             Command::SaveName(name) => self.save_name(name),
             Command::SaveAbout(about) => self.save_about(about),
             Command::SavePhoto { group, file } => self.save_photo(group, file),
-            Command::SendSticker { chat, row } => {
+            Command::SendSticker { chat, row, quoted } => self.send_sticker(&chat, row, quoted)?,
+            Command::LoadStickers => self.show_stickers()?,
+            Command::KeepSticker { row, on } => self.keep_sticker(row, on)?,
+            Command::TrySticker(recipe) => self.try_sticker(recipe),
+            Command::MakeSticker { recipe, chat } => self.make_sticker(recipe, chat),
+            Command::PlaySticker { row } => self.play_sticker(row)?,
+            Command::LoadCommunity { id } => self.load_community(id),
+            Command::CreateCommunity { name, about } => self.create_community(name, about),
+            Command::JoinBranch { community, id } => self.join_branch(community, id),
+            Command::LookForUpdate => self.look_for_update(),
+            Command::InstallUpdate(release) => self.install_update(release),
+            Command::EmojiFont(file) => self.emoji_font(Some(file)),
+            Command::FindPlace => self.ask(|_| async {
+                let found = tokio::task::spawn_blocking(crate::place::find).await;
+                Some(From::Told(vec![UiUpdate::Found(found.ok().flatten())]))
+            }),
+            Command::SendPlace { chat, place, name } => {
                 let chat = self.store.canonical(&chat)?;
-                if let Some(sticker) = self.store.media(row)? {
-                    // WhatsApp has the file already.
-                    let media = Media {
-                        file: String::new(),
-                        ..sticker
-                    };
-                    self.queue(Outgoing {
-                        chat,
-                        kind: Kind::Sticker,
-                        body: String::new(),
-                        mentions: vec![],
-                        quoted_id: None,
-                        forwarded: false,
-                        media: Some(media),
-                    })?;
-                    self.send_pending()?;
+                if !self.may_post(&chat)? {
+                    return Ok(());
                 }
+                let key = self.queue(Outgoing {
+                    chat,
+                    kind: Kind::Place,
+                    body: name.trim().into(),
+                    mentions: vec![],
+                    quoted_id: None,
+                    forwarded: false,
+                    media: None,
+                })?;
+                self.store.set_place(&key, place)?;
+                self.send_pending()?;
             }
             Command::SendContacts { chat, people } => self.send_contacts(&chat, people)?,
             Command::Wallpaper(file) => self.wallpaper(file),
@@ -1884,7 +2006,8 @@ impl<'a> Engine<'a> {
             | Command::LoadLock
             | Command::SetLock { .. }
             | Command::Unlock(_)
-            | Command::LoadStickers
+            | Command::LoadEmoji
+            | Command::UseEmoji(_)
             | Command::FindPeople { .. }
             | Command::LoadShared { .. }
             | Command::SaveSettings(_)
@@ -1902,7 +2025,7 @@ impl<'a> Engine<'a> {
             return Ok(false);
         };
         let media = self.store.media(m.cursor.row)?;
-        let known = matches!(m.kind, Kind::Text | Kind::Card) || media.is_some();
+        let known = matches!(m.kind, Kind::Text | Kind::Card | Kind::Place) || media.is_some();
         if !known || m.revoked {
             self.error("Pesan jenis ini belum bisa diteruskan.");
             return Ok(false);
@@ -1934,9 +2057,9 @@ impl<'a> Engine<'a> {
                     ..m
                 }),
             };
-            self.queue(Outgoing {
+            let key = self.queue(Outgoing {
                 chat,
-                // Places and contacts are passed on in words.
+                // Contacts are passed on in words.
                 kind: if m.kind == Kind::Card {
                     Kind::Text
                 } else {
@@ -1948,6 +2071,9 @@ impl<'a> Engine<'a> {
                 forwarded: true,
                 media,
             })?;
+            if let Some(place) = m.place {
+                self.store.set_place(&key, place)?;
+            }
         }
         Ok(true)
     }
@@ -2005,7 +2131,7 @@ impl<'a> Engine<'a> {
             }
             let row = m.cursor.row;
             let media = self.store.media(row)?;
-            if m.kind != Kind::Text && media.is_none() {
+            if m.kind != Kind::Text && media.is_none() && m.place.is_none() {
                 self.store.set_status(&m.key.id, Status::Failed)?;
                 continue;
             }
@@ -2066,6 +2192,7 @@ impl<'a> Engine<'a> {
                 forwarded: m.forwarded,
                 expiration,
                 media,
+                place: m.place,
             });
         }
         Ok(())

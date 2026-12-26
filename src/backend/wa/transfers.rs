@@ -97,11 +97,7 @@ impl Engine<'_> {
             self.no_file(row, then);
             return Ok(());
         };
-        let Ok(chat) = m.key.chat.parse() else {
-            self.no_file(row, then);
-            return Ok(());
-        };
-        if !matches!(then, Then::Show { .. }) {
+        if !matches!(then, Then::Show { .. } | Then::Keep) {
             (self.updates)(UiUpdate::Busy { row, busy: true });
         }
         let waiting = self.fetching.entry(row).or_default();
@@ -109,11 +105,12 @@ impl Engine<'_> {
         if waiting.len() > 1 {
             return Ok(());
         }
-        let origin = files::Origin {
+        // A saved sticker comes from no chat, so nobody can be asked for it.
+        let origin = m.key.chat.parse().ok().map(|chat| files::Origin {
             chat,
             author: m.address.parse().ok().filter(|_| !m.key.from_me()),
             id: m.key.id,
-        };
+        });
         let folder = self.folder.clone();
         self.ask(|client| async move {
             let limit = transfer_time(media.size);
@@ -127,8 +124,10 @@ impl Engine<'_> {
     }
 
     pub(super) fn no_file(&self, row: i64, then: Then) {
-        if matches!(then, Then::Show { .. }) {
-            return (self.updates)(UiUpdate::PictureFailed(row));
+        match then {
+            Then::Show { .. } => return (self.updates)(UiUpdate::PictureFailed(row)),
+            Then::Keep => return,
+            _ => {}
         }
         self.error(if self.online {
             t("File ini sudah tidak ada di WhatsApp. Coba buka chat ini di HP.")
@@ -154,7 +153,8 @@ impl Engine<'_> {
             }
         }
         match self.store.media(row)?.filter(|m| !m.file.is_empty()) {
-            Some(media) => {
+            Some(mut media) => {
+                self.look_at_sticker(row, &mut media)?;
                 for then in waiting {
                     self.use_file(row, self.folder.join(&media.file), &media, then);
                 }
@@ -168,7 +168,8 @@ impl Engine<'_> {
         let Some(n) = &self.network else { return };
         let (inbox, decoding) = (n.inbox.clone(), n.decoding.clone());
         let untrusted = !media.name.is_empty();
-        let sticker = media.mime == "image/webp" && !untrusted;
+        // What to show of a sticker that cannot be drawn.
+        let sticker = (!media.sticker.hash.is_empty()).then(|| media.thumbnail.clone());
         if matches!(then, Then::Play) {
             return (self.updates)(UiUpdate::Play { row, path });
         }
@@ -179,13 +180,18 @@ impl Engine<'_> {
             };
             let work = tokio::task::spawn_blocking(move || match then {
                 Then::Show { side, full } => {
-                    let picture = match sticker {
-                        true => media::load_sticker(row, &path, side),
-                        false => media::load(row, &path, side),
-                    };
+                    if let Some(instead) = sticker {
+                        let moving = crate::sticker::load(&path, side)
+                            .or_else(|| crate::sticker::show(&instead, side));
+                        return Some(From::Told(vec![match moving {
+                            Some(moving) => UiUpdate::Sticker { row, side, moving },
+                            None => UiUpdate::PictureFailed(row),
+                        }]));
+                    }
+                    let picture = media::load(row, &path, side);
                     Some(From::Decoded(row, picture.map(|p| Picture { full, ..p })))
                 }
-                Then::Play => None,
+                Then::Play | Then::Keep => None,
                 Then::Open => media::open(&path)
                     .err()
                     .map(|e| From::Problem(say!("File tidak bisa dibuka: {e}", e))),
