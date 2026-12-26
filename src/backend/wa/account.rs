@@ -120,29 +120,49 @@ impl Engine<'_> {
         }
     }
 
-    pub fn save_photo(&self, file: std::path::PathBuf) {
-        if self.connected_or_error() {
-            self.ask(|client| async move {
-                let work = move || crate::media::profile_photo(&file);
-                let jpeg = tokio::task::spawn_blocking(work).await.ok()?;
-                Some(match jpeg {
-                    Ok(jpeg) => match client.profile().set_profile_picture(jpeg).await {
-                        Ok(_) => From::PhotoSaved,
-                        Err(_) => From::Problem(FAILED.into()),
-                    },
-                    Err(problem) => From::Problem(problem),
-                })
-            });
+    /// Of a group, or our own; `None` instead of a file removes it.
+    pub fn save_photo(&self, group: Option<String>, file: Option<std::path::PathBuf>) {
+        if !self.connected_or_error() {
+            return;
         }
+        self.ask(|client| async move {
+            let jpeg = match file {
+                Some(file) => {
+                    let work = move || crate::media::profile_photo(&file);
+                    match tokio::task::spawn_blocking(work).await.ok()? {
+                        Ok(jpeg) => Some(jpeg),
+                        Err(problem) => return Some(From::Problem(problem)),
+                    }
+                }
+                None => None,
+            };
+            let to = match &group {
+                Some(group) => Some(group.parse::<Jid>().ok()?),
+                None => None,
+            };
+            let done = match (to, jpeg) {
+                (Some(to), Some(jpeg)) => {
+                    let set = client.groups().set_profile_picture(to, jpeg).await;
+                    set.is_ok()
+                }
+                (Some(to), None) => client.groups().remove_profile_picture(to).await.is_ok(),
+                (None, Some(jpeg)) => client.profile().set_profile_picture(jpeg).await.is_ok(),
+                (None, None) => client.profile().remove_profile_picture().await.is_ok(),
+            };
+            Some(match done {
+                true => From::PhotoSaved(group),
+                false => From::Problem(FAILED.into()),
+            })
+        });
     }
 
-    pub fn photo_saved(&mut self) -> Result<()> {
-        let Some(me) = self.me.first().cloned() else {
+    pub fn photo_saved(&mut self, group: Option<String>) -> Result<()> {
+        let Some(id) = group.or_else(|| self.me.first().cloned()) else {
             return Ok(());
         };
-        let me = self.store.canonical(&me)?;
-        self.asked.remove(&format!("avatar {me}"));
-        self.want_avatar(me)
+        let id = self.store.canonical(&id)?;
+        self.asked.remove(&format!("avatar {id}"));
+        self.want_avatar(id)
     }
 
     pub fn named(&mut self, name: &str) -> Result<()> {

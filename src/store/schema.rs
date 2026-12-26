@@ -153,6 +153,10 @@ CREATE TABLE previews (message INTEGER PRIMARY KEY REFERENCES messages (row) ON 
 -- Id of the message pinned at the top.
 ALTER TABLE chats ADD COLUMN pinned_message TEXT NOT NULL DEFAULT '';
 ",
+    "
+-- Ids of a group's admins with spaces between them; empty while unknown.
+ALTER TABLE chats ADD COLUMN admins TEXT NOT NULL DEFAULT '';
+",
 ];
 
 pub fn migrate(db: &mut Connection) -> Result<()> {

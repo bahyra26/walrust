@@ -1,0 +1,630 @@
+//! What the backend reports, and showing it.
+use super::connect::person_row;
+use super::*;
+
+impl State {
+    pub(super) fn drain(&mut self) {
+        while let Ok(update) = self.updates.try_recv() {
+            self.apply(update);
+        }
+    }
+
+    pub(super) fn apply(&mut self, update: UiUpdate) {
+        match update {
+            UiUpdate::Connection(c) => {
+                self.logged_out = c == model::Connection::LoggedOut;
+                if self.logged_out && std::mem::take(&mut self.hidden) {
+                    self.show_window();
+                }
+                if c == model::Connection::Online {
+                    // What could not be loaded before may work now.
+                    let mut pictures = self.pictures.borrow_mut();
+                    let retry = !pictures.failed.is_empty();
+                    pictures.failed.clear();
+                    drop(pictures);
+                    if retry {
+                        self.pictures_changed();
+                    }
+                }
+                if self.logged_out {
+                    media::forget_pasted();
+                    self.recorder = None;
+                    self.player = None;
+                    self.show_playing();
+                    self.close_pages();
+                    self.bridge(|b| b.set_start_open(false));
+                    self.shared.clear();
+                    self.avatars.borrow_mut().clear();
+                    self.bridge(|b| b.set_settings_open(false));
+                    self.pictures.borrow_mut().clear();
+                    self.marks = Default::default();
+                    self.presence.clear();
+                    self.group_names.clear();
+                    self.statuses.clear();
+                    self.bridge(|b| {
+                        b.set_statuses(Default::default());
+                        b.set_stickers(Default::default());
+                        b.set_wallpaper(Image::default());
+                    });
+                    // Deleted with everything else.
+                    self.apply(UiUpdate::Ai(false));
+                    self.me.clear();
+                    self.attachments.clear();
+                    self.show_attachments();
+                    self.close_viewer();
+                    self.notified.clear();
+                    if let Some(toasts) = &self.toasts {
+                        toasts.clear();
+                    }
+                    (self.messages, self.chats, self.results) = (vec![], vec![], vec![]);
+                    self.current.clear();
+                    self.typing.clear();
+                    self.forward = None;
+                    self.show_forward();
+                    self.show_chats();
+                    self.show_messages();
+                }
+                let c = match c {
+                    model::Connection::Connecting => Connection::Connecting,
+                    model::Connection::Online => Connection::Online,
+                    model::Connection::Offline => Connection::Offline,
+                    model::Connection::LoggedOut => Connection::LoggedOut,
+                };
+                self.bridge(|b| {
+                    b.set_connection(c);
+                    b.set_qr_expired(false);
+                    if c == Connection::LoggedOut {
+                        b.set_current_id("".into());
+                    } else {
+                        b.set_has_qr(false);
+                    }
+                });
+            }
+            UiUpdate::PairingQr(code) => match qr_image(&code) {
+                Ok(image) => self.bridge(|b| {
+                    b.set_qr(image);
+                    b.set_qr_expired(false);
+                    b.set_has_qr(true);
+                }),
+                Err(e) => self.error(&format!("Kode QR gagal dibuat: {e}")),
+            },
+            UiUpdate::PairingExpired => self.bridge(|b| b.set_qr_expired(true)),
+            UiUpdate::Chats(mut chats) => {
+                // What is being written here is newer than what was stored when asked.
+                if let Some(open) = self.chat()
+                    && let Some(c) = chats.iter_mut().find(|c| c.id == open.id)
+                {
+                    c.draft = open.draft.clone();
+                }
+                self.chats = chats;
+                self.remove_read_notifications();
+                self.show_chats();
+                self.show_current();
+                self.show_pinned();
+                self.mark_seen();
+                if let Some(id) = self.to_open.take() {
+                    self.open(&id, None);
+                }
+            }
+            UiUpdate::ChatMoved { from, to } => {
+                if self.current == from {
+                    self.current = to.clone();
+                    self.messages.clear();
+                    self.bridge(|b| b.set_current_id(to.as_str().into()));
+                    self.send(Command::LoadMessages {
+                        chat: to,
+                        before: None,
+                    });
+                }
+                self.send(Command::LoadChats);
+            }
+            UiUpdate::Typing { chat, names } => {
+                if names.is_empty() {
+                    self.typing.remove(&chat);
+                } else {
+                    self.typing.insert(chat, names);
+                }
+                self.show_chats();
+                self.show_subtitle();
+            }
+            UiUpdate::Members { chat, members } => {
+                let names: Vec<_> = members.iter().map(|m| m.name.as_str()).collect();
+                if !names.is_empty() {
+                    let names = names.join(", ") + ", Kamu";
+                    self.group_names.insert(chat.clone(), names);
+                    self.show_subtitle();
+                }
+                if chat == self.current {
+                    self.members = Some(members);
+                    let (text, cursor) = self.writing.clone();
+                    self.offer_mentions(&text, cursor);
+                }
+            }
+            UiUpdate::Messages {
+                chat,
+                before,
+                focus,
+                since,
+                messages,
+            } if chat == self.current => {
+                self.add_messages(before, focus, since, messages);
+            }
+            UiUpdate::SearchResults {
+                chat: None,
+                query,
+                messages,
+            } if query == self.query => {
+                self.results = messages;
+                self.show_chats();
+            }
+            UiUpdate::SearchResults {
+                chat: Some(chat),
+                query,
+                messages,
+            } if chat == self.current && self.find.as_ref() == Some(&query) => {
+                self.found = messages;
+                self.found_at = 0;
+                self.show_find();
+            }
+            // Answers to a chat or search the user has already left.
+            UiUpdate::Messages { .. } | UiUpdate::SearchResults { .. } => {}
+            UiUpdate::ChatsChanged(chats) => {
+                self.send(Command::LoadChats);
+                if self.filter == view::Filter::Starred {
+                    self.send(Command::LoadStarred);
+                }
+                if self.filter == view::Filter::Status && chats.iter().any(|c| c == model::STATUS) {
+                    self.send(Command::LoadStatuses);
+                }
+                if chats.contains(&self.current) {
+                    self.reload();
+                }
+            }
+            UiUpdate::Play { row, path } => {
+                let shown = self.messages.iter().any(|m| m.cursor.row == row);
+                if shown && self.recorder.is_none() {
+                    // The one before must be silent first.
+                    self.player = None;
+                    match Player::play(&path, self.speed) {
+                        Ok(player) => self.player = Some((row, player)),
+                        Err(e) => self.error(&format!("Suara tidak bisa diputar: {e}")),
+                    }
+                    self.show_playing();
+                }
+            }
+            UiUpdate::Info(info) if info.id == self.current => self.bridge(|b| {
+                b.set_info_about(info.about.into());
+                b.set_info_blocked(info.blocked);
+                b.set_info_timer(info.timer as i32);
+                b.set_info_admin(info.members.iter().any(|m| m.me && m.admin));
+                let members = info.members.into_iter();
+                let members = members.map(|m| ui::MemberRow {
+                    initials: view::initials(&m.name).into(),
+                    tint: view::tint(&m.id),
+                    name: m.name.into(),
+                    id: m.id.into(),
+                    admin: m.admin,
+                    me: m.me,
+                });
+                b.set_info_members(ModelRc::new(VecModel::from_iter(members)));
+            }),
+            UiUpdate::Blocked { id, blocked } if id == self.current => {
+                self.bridge(|b| b.set_info_blocked(blocked));
+            }
+            UiUpdate::Info(_) | UiUpdate::Blocked { .. } => {}
+            UiUpdate::Invite(link) => {
+                if let Some(w) = self.window.upgrade() {
+                    w.invoke_copy(link.into());
+                }
+                self.error("Link undangan disalin. Siapa pun yang punya link bisa bergabung.");
+            }
+            // Not for a chat the user has already left.
+            UiUpdate::Shared(messages) if messages.iter().any(|m| m.key.chat != self.current) => {}
+            UiUpdate::Shared(messages) => {
+                self.shared = messages;
+                self.show_shared();
+            }
+            UiUpdate::Privacy {
+                about,
+                items,
+                blocked,
+            } => {
+                self.privacy = items.iter().map(|i| i.0).collect();
+                let rows = items.into_iter().map(|(item, who)| ui::PrivacyRow {
+                    title: view::privacy_title(item).into(),
+                    audience: who as i32,
+                });
+                let rows: Vec<_> = rows.collect();
+                let blocked = blocked.into_iter().map(person_row);
+                let blocked: Vec<_> = blocked.collect();
+                self.bridge(|b| {
+                    b.set_me_about(about.into());
+                    b.set_privacy(ModelRc::new(VecModel::from(rows)));
+                    b.set_blocked(ModelRc::new(VecModel::from(blocked)));
+                });
+            }
+            UiUpdate::People(people) if self.picking.is_some() => {
+                self.finding = self.finding.saturating_sub(1);
+                if let Some(p) = &mut self.picking {
+                    p.found = people;
+                }
+                self.show_picking();
+            }
+            UiUpdate::People(people) => {
+                self.finding = self.finding.saturating_sub(1);
+                let rows = people.iter().cloned().map(person_row);
+                let rows: Vec<_> = rows.collect();
+                self.bridge(|b| b.set_people(ModelRc::new(VecModel::from(rows))));
+                self.people = people;
+                self.start_if_found();
+            }
+            UiUpdate::Started(id) => {
+                self.bridge(|b| b.set_start_open(false));
+                self.to_open = Some(id);
+                self.send(Command::LoadChats);
+            }
+            UiUpdate::Starred(messages) => {
+                if self.filter == view::Filter::Starred && self.query.is_empty() {
+                    self.results = messages;
+                    self.show_chats();
+                }
+            }
+            UiUpdate::Settings(settings) => {
+                self.settings = settings;
+                self.show_settings();
+                self.apply_theme();
+            }
+            UiUpdate::Me { id, name } => {
+                self.me = id.clone();
+                self.bridge(|b| {
+                    let number = view::number(&id);
+                    b.set_me_initials(view::initials(&name).into());
+                    b.set_me_tint(view::tint(&id));
+                    b.set_me_name(name.into());
+                    b.set_me_number(number.into());
+                    b.set_me_id(id.into());
+                });
+            }
+            UiUpdate::Avatar { id, picture } => {
+                if id == self.me {
+                    self.bridge(|b| b.set_me_photo(Image::default()));
+                    self.load_me();
+                }
+                self.avatars.borrow_mut().add(id, picture.as_ref());
+                self.bridge(|b| b.set_avatar_version(b.get_avatar_version().wrapping_add(1)));
+            }
+            UiUpdate::AvatarFull { id, picture } => {
+                if let Some(p) = picture.as_ref().filter(|_| id == self.me) {
+                    self.bridge(|b| b.set_me_photo(round_image(p)));
+                }
+                if self.viewing_avatar.as_ref() == Some(&id) {
+                    match picture {
+                        Some(p) => self.bridge(|b| b.set_viewer_image(to_image(&p))),
+                        None => self.error("Foto profil ukuran penuh tidak bisa dimuat."),
+                    }
+                }
+            }
+            UiUpdate::Picture(p) if p.full => {
+                if self.viewing == Some(p.row) {
+                    self.bridge(|b| b.set_viewer_image(to_image(&p)));
+                }
+            }
+            UiUpdate::Picture(p) => {
+                self.pictures.borrow_mut().add(p);
+                self.pictures_changed();
+            }
+            UiUpdate::PictureFailed(row) => {
+                self.pictures.borrow_mut().fail(row as i32);
+                self.pictures_changed();
+            }
+            UiUpdate::Busy { row, busy } => {
+                let changed = if busy {
+                    self.marks.busy.insert(row)
+                } else {
+                    self.marks.busy.remove(&row)
+                };
+                if changed {
+                    self.show_messages();
+                }
+            }
+            UiUpdate::Arrived {
+                chat_name,
+                is_group,
+                message,
+            } => self.arrived(&chat_name, is_group, &message),
+            UiUpdate::Show(chat) => {
+                self.show_window();
+                if let Some(chat) = chat.filter(|id| self.chats.iter().any(|c| c.id == *id)) {
+                    self.open(&chat, None);
+                }
+            }
+            UiUpdate::Picked { chat, files, shown } => {
+                if chat == self.current {
+                    self.picked(files, shown);
+                }
+            }
+            UiUpdate::Presence {
+                chat,
+                online,
+                last_seen,
+            } => {
+                self.presence.insert(chat, (online, last_seen));
+                self.show_subtitle();
+            }
+            UiUpdate::Statuses(updates) => {
+                let people = view::status_people(&updates, &chrono::Local::now());
+                self.statuses = people.iter().map(|p| p.1).collect();
+                let rows = people.into_iter().map(|(person, _, told)| ui::PersonRow {
+                    number: told.into(),
+                    ..person_row(person)
+                });
+                let rows = rows.collect();
+                self.bridge(|b| replace(b.get_statuses(), rows, |m| b.set_statuses(m)));
+            }
+            UiUpdate::Stickers(rows) => {
+                let rows = rows.into_iter().map(|r| r as i32);
+                let rows = ModelRc::new(VecModel::from_iter(rows));
+                self.bridge(|b| b.set_stickers(rows));
+            }
+            UiUpdate::Wallpaper(p) => {
+                self.bridge(|b| b.set_wallpaper(to_image(&p)));
+                if std::mem::take(&mut self.new_wallpaper) {
+                    self.use_settings(model::Settings {
+                        wallpaper: 5,
+                        ..self.settings
+                    });
+                }
+            }
+            UiUpdate::Ai(ready) => {
+                self.ai_ready = ready;
+                self.bridge(|b| b.set_ai_ready(ready));
+            }
+            UiUpdate::Answer { row, text } => {
+                // Asked in a chat that was left since: nothing waits for it.
+                if let Some(answer) = self.marks.answers.get_mut(&row) {
+                    match text {
+                        Some(text) => *answer = Some(text),
+                        None => {
+                            self.marks.answers.remove(&row);
+                        }
+                    }
+                    self.show_messages();
+                }
+            }
+            UiUpdate::Digest { chat, text } if chat == self.current => self.bridge(|b| {
+                b.set_digesting(false);
+                b.set_digest_text(text.unwrap_or_default().into());
+            }),
+            UiUpdate::Digest { .. } => {}
+            UiUpdate::Error(e) => self.error(&e),
+        }
+    }
+
+    /// Asks for everything on screen again: older messages change too, for example when
+    /// someone reacts to one.
+    pub(super) fn reload(&mut self) {
+        let chat = self.current.clone();
+        if std::mem::take(&mut self.complete) {
+            // More history can have arrived since.
+            self.older_blocked = false;
+        }
+        self.send(match self.messages.first() {
+            Some(first) if self.messages.len() >= crate::store::PAGE as usize => Command::Reload {
+                chat,
+                from: first.cursor,
+            },
+            _ => Command::LoadMessages { chat, before: None },
+        });
+    }
+
+    pub(super) fn add_messages(
+        &mut self,
+        before: Option<Cursor>,
+        focus: Option<Cursor>,
+        since: Option<Cursor>,
+        page: Vec<Message>,
+    ) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let end = self.scroll_to_end || window.get_at_bottom();
+        let more = page.len() >= crate::store::PAGE as usize;
+        if before.is_some() {
+            self.older_blocked = !more;
+            self.complete = !more;
+            let mut page = page;
+            page.append(&mut self.messages);
+            self.messages = page;
+        } else if focus.is_some() || self.messages.is_empty() {
+            self.older_blocked = !more;
+            self.complete = !more;
+            self.messages = page;
+        } else {
+            merge_newest(&mut self.messages, since, page);
+        }
+        let fresh = std::mem::take(&mut self.opened_unread);
+        if fresh > 0 && before.is_none() {
+            let others = self.messages.iter().rev().filter(|m| !m.key.from_me());
+            let first = others.take(fresh as usize).last();
+            self.marks.unread = first.map(|m| (m.cursor, fresh));
+        }
+        self.show_messages();
+        let mark = self.marks.unread.filter(|_| fresh > 0);
+        if let Some(focus) = focus.or(mark.map(|m| m.0)) {
+            let is_target = |i: &Option<usize>| i.is_some_and(|i| self.messages[i].cursor == focus);
+            if let Some(row) = self.index.iter().position(is_target) {
+                // A few rows of context above the match.
+                window.invoke_scroll_to_top(row.saturating_sub(3) as i32);
+                self.scroll_to_end = false;
+            }
+        } else if before.is_none() && end {
+            self.scroll_to_end = false;
+            window.invoke_scroll_to_end();
+        }
+    }
+
+    /// The open chat can be renamed or deleted from the phone.
+    pub(super) fn show_current(&mut self) {
+        if self.current.is_empty() {
+            return;
+        }
+        match self.chat() {
+            Some(chat) => {
+                let (name, initials) = (chat.name.clone(), view::initials(&chat.name));
+                self.bridge(|b| {
+                    b.set_current_name(name.into());
+                    b.set_current_initials(initials.into());
+                });
+            }
+            None => self.close_chat(),
+        }
+    }
+
+    pub(super) fn show_chats(&self) {
+        let now = chrono::Local::now();
+        let chats = view::chat_rows(&self.chats, &self.typing, &self.query, self.filter, &now);
+        let results = view::result_rows(&self.results, &self.chats, &now);
+        let waiting = |c: &&Chat| (c.unread > 0 || c.marked) && !c.archived && !view::is_apart(c);
+        let waiting = self.chats.iter().filter(waiting).count();
+        self.bridge(|b| {
+            b.set_unread_chats(waiting as i32);
+            replace(b.get_chats(), chats, |m| b.set_chats(m));
+            replace(b.get_results(), results, |m| b.set_results(m));
+        });
+        if let Some(tray) = self.tray.as_ref().and_then(|t| t.upgrade()) {
+            tray.set_unread(waiting as i32);
+        }
+    }
+
+    pub(super) fn show_messages(&mut self) {
+        let group = self.chat().is_some_and(|c| c.is_group);
+        let now = chrono::Local::now();
+        let (rows, index) = view::message_rows(&self.messages, group, &self.marks, &now);
+        self.index = index;
+        self.bridge(|b| replace(b.get_rows(), rows, |m| b.set_rows(m)));
+    }
+}
+
+/// Changes only the rows that differ: a list keeps its scroll position when rows are
+/// inserted above the view, but not when the whole model is replaced.
+pub(super) fn replace<T: Clone + PartialEq + 'static>(
+    model: ModelRc<T>,
+    rows: Vec<T>,
+    set: impl FnOnce(ModelRc<T>),
+) {
+    let Some(old) = model.as_any().downcast_ref::<VecModel<T>>() else {
+        return set(ModelRc::new(VecModel::from(rows)));
+    };
+    let shorter = old.row_count().min(rows.len());
+    let same = |i: usize, j: usize| old.row_data(i).as_ref() == Some(&rows[j]);
+    let head = (0..shorter).take_while(|&i| same(i, i)).count();
+    let (old_len, new_len) = (old.row_count(), rows.len());
+    let tail = (1..=shorter - head)
+        .take_while(|&k| same(old_len - k, new_len - k))
+        .count();
+    let (removed, added) = (old_len - head - tail, new_len - head - tail);
+    let changed = removed.min(added);
+    // Changed rows sit next to the kept tail, so rows added on top go in above them.
+    for _ in changed..removed {
+        old.remove(head);
+    }
+    for (i, row) in rows[head..head + added - changed].iter().enumerate() {
+        old.insert(head + i, row.clone());
+    }
+    for (i, row) in rows
+        .into_iter()
+        .enumerate()
+        .take(head + added)
+        .skip(head + added - changed)
+    {
+        old.set_row_data(i, row);
+    }
+}
+
+/// Replaces the newest part of `messages` with a fresh `page`, keeping older pages.
+/// The page covers everything from `since`, or else from its own first message.
+pub(super) fn merge_newest(messages: &mut Vec<Message>, since: Option<Cursor>, page: Vec<Message>) {
+    let whole = page.len() < crate::store::MOST as usize;
+    let first = page.first().map(|m| m.cursor);
+    let Some(first) = since.filter(|_| whole).or(first) else {
+        // The chat was cleared.
+        messages.clear();
+        return;
+    };
+    messages.retain(|m| m.cursor < first);
+    messages.extend(page);
+}
+
+pub(super) fn qr_image(code: &str) -> Result<Image, qrcode::types::QrError> {
+    let qr = qrcode::QrCode::new(code)?;
+    let width = qr.width() as u32;
+    let mut pixels = SharedPixelBuffer::<Rgb8Pixel>::new(width, width);
+    for (pixel, color) in pixels.make_mut_slice().iter_mut().zip(qr.to_colors()) {
+        *pixel = color.select(Rgb8Pixel::new(0, 0, 0), Rgb8Pixel::new(255, 255, 255));
+    }
+    Ok(Image::from_rgb8(pixels))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replace_always_ends_with_the_new_rows() {
+        let cases: [(&[i32], &[i32]); 9] = [
+            (&[], &[1, 2]),
+            (&[1, 2], &[]),
+            (&[3, 4], &[1, 2, 3, 4]),
+            (&[1, 2], &[1, 2, 3]),
+            (&[9, 3, 4], &[1, 2, 8, 3, 4]),
+            (&[1, 2, 3, 4], &[1, 4]),
+            (&[1, 1, 1], &[1, 1]),
+            (&[1, 2, 3], &[4, 5]),
+            (&[1, 2], &[1, 2]),
+        ];
+        for (old, new) in cases {
+            let model = ModelRc::new(VecModel::from(old.to_vec()));
+            replace(model.clone(), new.to_vec(), |_| {
+                panic!("model should be reused")
+            });
+            assert_eq!(model.iter().collect::<Vec<_>>(), new, "{old:?} -> {new:?}");
+        }
+    }
+
+    #[test]
+    fn a_reload_replaces_what_it_covers_and_keeps_older_pages() {
+        let message = |row: i64, body: &str| Message {
+            cursor: Cursor {
+                timestamp: row,
+                row,
+            },
+            key: MessageKey {
+                chat: "a".into(),
+                sender: String::new(),
+                id: row.to_string(),
+            },
+            sender_name: String::new(),
+            address: String::new(),
+            kind: model::Kind::Text,
+            media: None,
+            body: body.into(),
+            mentions: vec![],
+            quote: None,
+            status: model::Status::Sent,
+            forwarded: false,
+            edited: false,
+            revoked: false,
+            starred: false,
+            poll: None,
+            link: None,
+            reactions: vec![],
+        };
+        let mut shown: Vec<_> = (1..=5).map(|i| message(i, "lama")).collect();
+        let since = shown[1].cursor;
+        // Number 2, where the reload began, was deleted meanwhile.
+        let page = vec![message(3, "baru"), message(4, "baru"), message(5, "baru")];
+        merge_newest(&mut shown, Some(since), page);
+        let rows: Vec<_> = shown.iter().map(|m| (m.cursor.row, &*m.body)).collect();
+        assert_eq!(rows, [(1, "lama"), (3, "baru"), (4, "baru"), (5, "baru")]);
+    }
+}

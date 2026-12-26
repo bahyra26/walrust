@@ -33,7 +33,7 @@ export component Forward inherits Rectangle {
                     padding-right: 16px;
                     Rectangle {
                         height: 38px;
-                        border-radius: 10px;
+                        border-radius: 19px;
                         background: Theme.field;
                         border-width: search.has-focus ? 2px : 0px;
                         border-color: Theme.accent;
@@ -70,7 +70,7 @@ export component Forward inherits Rectangle {
                             border-radius: 10px;
                             background: c.picked ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
                             touch := TouchArea { mouse-cursor: pointer; clicked => { Bridge.forward-toggle(c.id); } }
-                            Avatar { chat: c.id; x: 10px; width: 36px; height: 36px; border-radius: 12px; initials: c.initials; tint: c.tint; }
+                            Avatar { chat: c.id; x: 10px; width: 36px; height: 36px; initials: c.initials; tint: c.tint; }
                             Text { x: 58px; width: parent.width - 98px; text: c.name; color: Theme.ink; font-size: 14.5px; overflow: elide; }
                             Rectangle {
                                 x: parent.width - 32px;

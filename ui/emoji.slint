@@ -1,0 +1,87 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme, Field } from "theme.slint";
+import { Bridge, PictureView } from "bridge.slint";
+
+component Tab inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    callback chosen();
+    height: 34px;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.on;
+    accessible-action-default => { root.chosen(); }
+    TouchArea { mouse-cursor: pointer; clicked => { root.chosen(); } }
+    Text { text: root.label; color: root.on ? Theme.ink : Theme.muted; font-size: 13.5px; font-weight: 600; }
+    Rectangle { y: parent.height - 2px; width: 60px; height: 2px; background: root.on ? Theme.accent : transparent; }
+}
+
+component Sticker inherits Rectangle {
+    in property <int> id;
+    property <PictureView> view: Bridge.picture(root.id, Bridge.picture-version);
+    border-radius: 10px;
+    background: hit.has-hover ? Theme.selected : transparent;
+    accessible-role: button;
+    accessible-label: "Kirim stiker";
+    accessible-action-default => { Bridge.send-sticker(root.id); }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { Bridge.send-sticker(root.id); } }
+    Image { width: 80px; height: 80px; source: root.view.image; image-fit: contain; image-rendering: smooth; accessible-role: none; }
+}
+
+// Emoji to write, and stickers seen before.
+export component EmojiPanel inherits Rectangle {
+    callback picked(emoji: string);
+    property <bool> stickers;
+    border-radius: 16px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    accessible-role: groupbox;
+    accessible-label: "Emoji dan stiker";
+    init => { Bridge.emoji-query(""); }
+    TouchArea { }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { Bridge.emoji-open = false; return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+            if !root.stickers: Field { hint: "Cari emoji, misalnya senang"; edited(t) => { Bridge.emoji-query(t); } }
+            if !root.stickers && Bridge.emoji.length == 0: Text { vertical-stretch: 1; text: "Tidak ada emoji yang cocok."; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+            if !root.stickers && Bridge.emoji.length > 0: ListView {
+                vertical-stretch: 1;
+                for row in Bridge.emoji: Rectangle {
+                    height: 42px;
+                    for e[i] in row.items: Rectangle {
+                        x: i * 42px;
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 10px;
+                        background: hit.has-hover ? Theme.selected : transparent;
+                        accessible-role: button;
+                        accessible-label: e;
+                        accessible-action-default => { root.picked(e); }
+                        hit := TouchArea { mouse-cursor: pointer; clicked => { root.picked(e); } }
+                        Text { text: e; font-size: 23px; }
+                    }
+                }
+            }
+            if root.stickers && Bridge.stickers.length == 0: Text { vertical-stretch: 1; text: "Belum ada stiker.\nStiker yang kamu terima muncul di sini."; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+            if root.stickers && Bridge.stickers.length > 0: scroll := ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+                Rectangle {
+                    width: scroll.visible-width;
+                    height: ceil(Bridge.stickers.length / 4) * 90px;
+                    for id[i] in Bridge.stickers: Sticker { id: id; x: mod(i, 4) * 90px; y: floor(i / 4) * 90px; width: 88px; height: 88px; }
+                }
+            }
+            HorizontalLayout {
+                Tab { label: "Emoji"; on: !root.stickers; chosen => { root.stickers = false; } }
+                Tab { label: "Stiker"; on: root.stickers; chosen => { root.stickers = true; Bridge.load-stickers(); } }
+            }
+        }
+    }
+}

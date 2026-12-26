@@ -1,0 +1,10 @@
+name: Idea or theme
+description: A feature, a colour or a wallpaper / Ide fitur atau tema
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like, and what would it help with?
+      description: For a theme, paste the code from Settings > Tampilan, for example walrust-1DAA61-0-0-1.
+    validations:
+      required: true

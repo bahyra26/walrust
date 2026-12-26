@@ -1,7 +1,7 @@
 //! Polls: making them, voting, and reading the votes of others.
 use super::ingest::Vote;
 use super::{Engine, From, Result, outbox};
-use crate::model::{Kind, MessageKey, NewMessage, Status};
+use crate::model::{Kind, MessageKey};
 use whatsapp_rust::Jid;
 use whatsapp_rust::wacore::poll::{
     PollVoteCiphertext, compute_option_hash, decrypt_poll_vote_with_secret,
@@ -56,26 +56,7 @@ impl Engine<'_> {
     }
 
     pub fn poll_made(&mut self, p: Made) -> Result<()> {
-        let expiration = self.store.expiration(&p.chat)?;
-        let timestamp = self.server_now().max(self.store.newest(&p.chat)?);
-        let key = MessageKey {
-            chat: p.chat.clone(),
-            sender: String::new(),
-            id: p.id,
-        };
-        self.store.insert_message(&NewMessage {
-            key: key.clone(),
-            timestamp,
-            kind: Kind::Poll,
-            body: p.question,
-            quoted_id: None,
-            status: Status::Sent,
-            address: String::new(),
-            mentions: vec![],
-            forwarded: false,
-            expires_at: (expiration > 0).then(|| timestamp + i64::from(expiration)),
-            media: None,
-        })?;
+        let key = self.made(p.chat.clone(), p.id, Kind::Poll, p.question)?;
         self.store.add_poll(&key, &p.options, p.many, &p.secret)?;
         self.changed.insert(p.chat);
         Ok(())

@@ -1,0 +1,732 @@
+//! What every click and key of the window does.
+use super::*;
+
+pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
+    let bridge = window.global::<Bridge>();
+    macro_rules! on {
+        ($register:ident, |$s:ident $(, $arg:ident)*| $body:expr) => {{
+            let state = state.clone();
+            bridge.$register(move |$($arg),*| { let $s = &mut *state.borrow_mut(); $body });
+        }};
+    }
+    on!(on_wake, |s| s.drain());
+    on!(on_open_chat, |s, id| s.open(id.as_str(), None));
+    on!(on_open_result, |s, i| {
+        if let Some(m) = s.results.get(i as usize) {
+            let (chat, target) = (m.key.chat.clone(), m.cursor);
+            s.open(&chat, Some(target));
+        }
+    });
+    on!(on_close_chat, |s| s.close_chat());
+    on!(on_open_settings, |s| {
+        s.bridge(|b| {
+            b.set_autostart(crate::autostart::is_on());
+            b.set_settings_open(true);
+        });
+        s.send(Command::LoadPrivacy);
+        s.load_me();
+    });
+    on!(on_close_settings, |s| {
+        s.bridge(|b| b.set_settings_open(false));
+        s.focus_back();
+    });
+    on!(on_change_settings, |s, new| {
+        // Transparency is of no use here.
+        let accent = new.accent.as_argb_encoded() & 0xff_ffff;
+        s.use_settings(model::Settings {
+            theme: model::Theme::from_i64(new.theme.into()),
+            notify: new.notify,
+            preview: new.preview,
+            enter_sends: new.enter_sends,
+            keep_running: new.keep_running,
+            text_size: new.text_size as u32,
+            wallpaper: new.wallpaper,
+            doodles: new.doodles,
+            accent,
+            language: new.language,
+        });
+    });
+    on!(on_theme_code, |s| crate::look::code(&s.settings).into());
+    on!(on_use_theme, |s, text| {
+        let found = crate::look::apply(&text, &s.settings);
+        match found {
+            Some(new) => s.use_settings(new),
+            None => s.error("Kode ini tidak dikenal. Contoh: #1DAA61 atau walrust-1DAA61-0-0-1"),
+        }
+        found.is_some()
+    });
+    on!(on_pick_wallpaper, |s| {
+        s.new_wallpaper = true;
+        s.pick_image(|file| Command::Wallpaper(Some(file)));
+    });
+    on!(on_save_ai_key, |s, key| {
+        let key = key.trim();
+        if key.is_empty() {
+            s.error("Tempel dulu API key-nya.");
+        } else {
+            s.send(Command::SaveAiKey(model::Secret(key.into())));
+        }
+    });
+    on!(on_forget_ai_key, |s| s
+        .send(Command::SaveAiKey(model::Secret(String::new()))));
+    on!(on_translate, |s, row| s.ask_ai(row, model::Wish::Translate));
+    on!(on_shorten, |s, row| s.ask_ai(row, model::Wish::Shorten));
+    on!(on_digest, |s, count| s.digest(count));
+    bridge.on_emoji_query({
+        let window = window.as_weak();
+        move |query| {
+            let rows = crate::emoji::rows(&query).into_iter().map(|row| {
+                let items = row.into_iter().map(Into::into);
+                ui::EmojiRow {
+                    items: ModelRc::new(VecModel::from_iter(items)),
+                }
+            });
+            if let Some(w) = window.upgrade() {
+                let rows = ModelRc::new(VecModel::from_iter(rows));
+                w.global::<Bridge>().set_emoji(rows);
+            }
+        }
+    });
+    on!(on_load_stickers, |s| s.send(Command::LoadStickers));
+    on!(on_send_sticker, |s, row| {
+        s.send(Command::SendSticker {
+            chat: s.current.clone(),
+            row: row.into(),
+        });
+        s.scroll_to_end = true;
+        s.bridge(|b| b.set_emoji_open(false));
+        s.focus_back();
+    });
+    on!(on_start_select, |s, row| {
+        s.selecting = true;
+        s.toggle_select(row);
+    });
+    on!(on_toggle_select, |s, row| s.toggle_select(row));
+    on!(on_stop_select, |s| {
+        s.stop_select();
+        s.focus_back();
+    });
+    on!(on_copy_selected, |s| {
+        let texts = s.selected().map(|m| {
+            let name = m.media.as_ref().map_or("", |f| &f.name);
+            view::caption(&m.body, name).to_string()
+        });
+        let texts: Vec<_> = texts.filter(|t| !t.is_empty()).collect();
+        s.stop_select();
+        s.focus_back();
+        texts.join("\n").into()
+    });
+    on!(on_forward_selected, |s| {
+        let can = |m: &&Message| m.kind != model::Kind::Poll;
+        let sources: Vec<_> = s.selected().filter(can).map(|m| m.key.clone()).collect();
+        if sources.is_empty() {
+            return s.error("Polling tidak bisa diteruskan.");
+        }
+        s.stop_select();
+        s.start_forward(sources);
+    });
+    on!(on_star_selected, |s| {
+        let targets: Vec<_> = s.selected().map(|m| (m.key.clone(), m.starred)).collect();
+        // With some still without a star, all get one.
+        let on = targets.iter().any(|t| !t.1);
+        for (target, _) in targets.into_iter().filter(|t| t.1 != on) {
+            s.send(Command::Star { target, on });
+        }
+        s.stop_select();
+        s.focus_back();
+    });
+    on!(on_delete_selected, |s| {
+        let targets: Vec<_> = s.selected().map(|m| m.key.clone()).collect();
+        for target in targets {
+            s.send(Command::DeleteForMe { target });
+        }
+        s.stop_select();
+        s.focus_back();
+    });
+    on!(on_open_find, |s| {
+        s.find = Some(String::new());
+        s.show_found();
+    });
+    on!(on_close_find, |s| {
+        s.close_find();
+        s.focus_back();
+    });
+    on!(on_find, |s, text| {
+        let query = text.trim().to_string();
+        s.found.clear();
+        s.found_at = 0;
+        s.show_found();
+        if !query.is_empty() {
+            s.send(Command::Search {
+                chat: Some(s.current.clone()),
+                query: query.clone(),
+            });
+        }
+        s.find = Some(query);
+    });
+    on!(on_find_step, |s, delta| s.find_step(delta));
+    on!(on_open_status, |s, i| {
+        if let Some(first) = s.statuses.get(i as usize).copied() {
+            s.open(model::STATUS, Some(first));
+        }
+    });
+    on!(on_change_autostart, |s, on| {
+        if let Err(e) = crate::autostart::set(on) {
+            s.error(&format!("Pengaturan Windows tidak bisa diubah: {e}"));
+        }
+        s.bridge(|b| b.set_autostart(crate::autostart::is_on()));
+    });
+    on!(on_view_avatar, |s| s.view_avatar());
+    on!(on_insert, |s, text, cursor, added| {
+        let mut text = text.to_string();
+        let at = usize::try_from(cursor).unwrap_or(0).min(text.len());
+        if !text.is_char_boundary(at) {
+            return;
+        }
+        text.insert_str(at, &added);
+        let cursor = (at + added.len()) as i32;
+        if let Some(w) = s.window.upgrade() {
+            w.invoke_set_composer_at(text.as_str().into(), cursor);
+        }
+        s.written(&text, cursor);
+    });
+    on!(on_paste, |s| {
+        let editing = matches!(s.compose, Compose::Edit(_));
+        let found = if editing { None } else { media::paste() };
+        let any = found.is_some();
+        if let Some(files) = found {
+            s.picked(files, true);
+        }
+        any
+    });
+    on!(on_set_filter, |s, filter| {
+        s.filter = view::Filter::from_index(filter);
+        s.results.clear();
+        s.bridge(|b| b.set_filter(filter));
+        match s.filter {
+            view::Filter::Starred => s.send(Command::LoadStarred),
+            view::Filter::Channels => s.send(Command::LoadChannels),
+            view::Filter::Status => s.send(Command::LoadStatuses),
+            _ => {}
+        }
+        s.show_chats();
+    });
+    on!(on_chat_action, |s, id, name| {
+        if let Some(action) = chat_action(&name) {
+            s.send(Command::Chat {
+                chat: id.into(),
+                action,
+            });
+        }
+    });
+    on!(on_star, |s, row| {
+        if let Some((target, on)) = s.at(row).map(|m| (m.key.clone(), !m.starred)) {
+            s.send(Command::Star { target, on });
+        }
+    });
+    on!(on_member_action, |s, id, action| {
+        use model::ChatAction as A;
+        let id = id.to_string();
+        let action = match action.as_str() {
+            "promote" => A::Admin(id, true),
+            "demote" => A::Admin(id, false),
+            "remove" => A::Remove(id),
+            _ => {
+                s.bridge(|b| b.set_info_open(false));
+                return s.send(Command::StartChat { who: id });
+            }
+        };
+        s.act(action);
+    });
+    on!(on_rename, |s, name| {
+        let name = name.trim();
+        if !name.is_empty() && s.chat().is_some_and(|c| c.name != name) {
+            s.act(model::ChatAction::Rename(name.into()));
+        }
+    });
+    on!(on_describe, |s, about| s
+        .act(model::ChatAction::Describe(about.trim().into())));
+    on!(on_set_timer, |s, seconds| {
+        s.bridge(|b| b.set_info_timer(seconds));
+        s.act(model::ChatAction::Timer(seconds as u32));
+    });
+    on!(on_copy_invite, |s| s.send(Command::LoadInvite {
+        chat: s.current.clone(),
+    }));
+    on!(on_leave_group, |s| {
+        s.bridge(|b| b.set_info_open(false));
+        s.act(model::ChatAction::Leave);
+        s.focus_back();
+    });
+    on!(on_open_shared, |s| {
+        s.shared.clear();
+        s.show_shared();
+        s.bridge(|b| {
+            b.set_info_open(false);
+            b.set_shared_open(true);
+        });
+        s.send(Command::LoadShared {
+            chat: s.current.clone(),
+        });
+    });
+    on!(on_close_shared, |s| {
+        s.bridge(|b| b.set_shared_open(false));
+        s.focus_back();
+    });
+    on!(on_open_shared_item, |s, i| {
+        if let Some(m) = s.shared.get(i as usize) {
+            let (chat, target) = (m.key.chat.clone(), m.cursor);
+            s.bridge(|b| b.set_shared_open(false));
+            s.open(&chat, Some(target));
+        }
+    });
+    on!(on_open_pick, |s, new_group| {
+        s.start_picking(match new_group {
+            true => Purpose::NewGroup,
+            false => Purpose::AddTo(s.current.clone()),
+        });
+    });
+    on!(on_open_contacts, |s| s
+        .start_picking(Purpose::Contacts(s.current.clone())));
+    on!(on_pick_query, |s, query| {
+        if s.picking.is_some() {
+            s.find_people(&query);
+        }
+    });
+    on!(on_pick_toggle, |s, id| {
+        if let Some(p) = &mut s.picking {
+            match p.picked.iter().position(|c| c.address == id.as_str()) {
+                Some(i) => {
+                    p.picked.remove(i);
+                }
+                None => {
+                    let person = p.found.iter().find(|m| m.address == id.as_str());
+                    p.picked.extend(person.cloned());
+                }
+            }
+        }
+        s.show_picking();
+    });
+    on!(on_pick_done, |s, name| {
+        if let Some(p) = s.picking.take() {
+            let ids = || p.picked.iter().map(|m| m.address.clone()).collect();
+            s.send(match p.purpose {
+                Purpose::NewGroup => Command::CreateGroup {
+                    name: name.trim().into(),
+                    people: ids(),
+                },
+                Purpose::AddTo(chat) => Command::Chat {
+                    chat,
+                    action: model::ChatAction::Add(ids()),
+                },
+                Purpose::Contacts(chat) => Command::SendContacts {
+                    chat,
+                    people: p.picked,
+                },
+            });
+        }
+        s.scroll_to_end = true;
+        s.show_picking();
+        s.focus_back();
+    });
+    on!(on_close_pick, |s| {
+        s.picking = None;
+        s.show_picking();
+        s.focus_back();
+    });
+    on!(on_make_poll, |s, question, options, many| {
+        match view::poll_options(&question, &options) {
+            Ok(options) => {
+                s.send(Command::CreatePoll {
+                    chat: s.current.clone(),
+                    question: question.trim().into(),
+                    options,
+                    many,
+                });
+                s.bridge(|b| b.set_making_poll(false));
+                s.scroll_to_end = true;
+                s.focus_back();
+            }
+            Err(problem) => s.error(problem),
+        }
+    });
+    on!(on_open_vote, |s, row| {
+        let found = s.at(row).and_then(|m| {
+            let poll = m.poll.clone()?;
+            let picked = poll.options.iter().map(|o| o.mine).collect();
+            Some((m.body.clone(), (m.key.clone(), poll, picked)))
+        });
+        if let Some((question, voting)) = found {
+            s.voting = Some(voting);
+            s.bridge(|b| b.set_vote_question(question.into()));
+            s.show_voting();
+        }
+    });
+    on!(on_toggle_vote, |s, i| {
+        if let Some((_, poll, picked)) = &mut s.voting {
+            let on = !picked[i as usize];
+            if !poll.many {
+                picked.fill(false);
+            }
+            picked[i as usize] = on;
+        }
+        s.show_voting();
+    });
+    on!(on_send_vote, |s| {
+        if let Some((target, poll, picked)) = s.voting.take() {
+            let options = poll.options.into_iter().zip(picked);
+            let options = options.filter(|(_, picked)| *picked).map(|(o, _)| o.name);
+            s.send(Command::Vote {
+                target,
+                options: options.collect(),
+            });
+        }
+        s.show_voting();
+        s.focus_back();
+    });
+    on!(on_close_vote, |s| {
+        s.voting = None;
+        s.show_voting();
+        s.focus_back();
+    });
+    on!(on_open_pinned, |s| {
+        let pinned = s.chat().and_then(|c| c.pinned_message.clone());
+        if let Some(p) = pinned {
+            s.open(&p.key.chat, Some(p.cursor));
+        }
+    });
+    on!(on_unpin, |s| {
+        let pinned = s.chat().and_then(|c| c.pinned_message.clone());
+        if let Some(p) = pinned {
+            s.send(Command::Pin {
+                target: p.key,
+                on: false,
+            });
+        }
+    });
+    on!(on_pin, |s, row| {
+        if let Some(target) = s.at(row).map(|m| m.key.clone()) {
+            s.send(Command::Pin { target, on: true });
+        }
+    });
+    on!(on_save_name, |s, name| {
+        let name = name.trim();
+        if name.is_empty() {
+            s.error("Nama tidak boleh kosong.");
+        } else {
+            s.send(Command::SaveName(name.into()));
+        }
+    });
+    on!(on_save_about, |s, about| s
+        .send(Command::SaveAbout(about.trim().into())));
+    on!(on_pick_photo, |s, group| {
+        let group = (!group.is_empty()).then(|| group.to_string());
+        s.pick_image(move |file| Command::SavePhoto {
+            group,
+            file: Some(file),
+        });
+    });
+    on!(on_remove_photo, |s, group| s.send(Command::SavePhoto {
+        group: (!group.is_empty()).then(|| group.to_string()),
+        file: None,
+    }));
+    on!(on_view_me, |s| s.view_me());
+    on!(on_set_privacy, |s, i, audience| {
+        if let Some(item) = s.privacy.get(i as usize) {
+            let who = match audience {
+                0 => model::Audience::Everyone,
+                1 => model::Audience::Contacts,
+                2 => return,
+                _ => model::Audience::Nobody,
+            };
+            s.send(Command::SetPrivacy(*item, who));
+        }
+    });
+    on!(on_unblock, |s, id| {
+        s.send(Command::Chat {
+            chat: id.into(),
+            action: model::ChatAction::Block(false),
+        });
+        s.send(Command::LoadPrivacy);
+    });
+    bridge.on_is_link(|text| text.contains("whatsapp.com/") || text.contains("wa.me/"));
+    on!(on_open_info, |s| {
+        let id = s.current.clone();
+        if id == model::STATUS {
+            return;
+        }
+        s.bridge(|b| {
+            b.set_info_about("".into());
+            b.set_info_blocked(false);
+            b.set_info_admin(false);
+            b.set_info_timer(0);
+            b.set_info_members(Default::default());
+            b.set_info_open(true);
+        });
+        s.send(Command::LoadInfo { id });
+    });
+    on!(on_close_info, |s| {
+        s.bridge(|b| b.set_info_open(false));
+        s.focus_back();
+    });
+    on!(on_open_start, |s| {
+        s.bridge(|b| b.set_start_open(true));
+        s.find_people("");
+    });
+    on!(on_close_start, |s| {
+        s.start_first = None;
+        s.bridge(|b| b.set_start_open(false));
+        s.focus_back();
+    });
+    on!(on_start_query, |s, query| s.find_people(&query));
+    on!(on_start_first, |s, text| {
+        s.start_first = Some(text.trim().into());
+        s.start_if_found();
+    });
+    on!(on_start_chat, |s, who| s
+        .send(Command::StartChat { who: who.into() }));
+    on!(on_play, |s, row| s.play(row));
+    on!(on_seek, |s, part| {
+        if let Some((_, player)) = &s.player {
+            let _ = player.seek(player.progress().1 * f64::from(part));
+        }
+        s.show_playing();
+    });
+    on!(on_next_speed, |s| {
+        s.speed = match s.speed {
+            1. => 1.5,
+            1.5 => 2.,
+            _ => 1.,
+        };
+        if let Some((_, player)) = &s.player {
+            let _ = player.set_speed(s.speed);
+        }
+        s.show_playing();
+    });
+    on!(on_tick, |s| s.show_playing());
+    on!(on_record, |s| {
+        // The microphone must not hear what is being played.
+        s.player = None;
+        s.recorder = Recorder::start();
+        if s.recorder.is_none() {
+            s.error("Mikrofon tidak bisa dipakai. Cek izin mikrofon di Pengaturan Windows.");
+        }
+        s.show_playing();
+    });
+    on!(on_record_cancel, |s| {
+        s.recorder = None;
+        s.show_playing();
+        s.focus_back();
+    });
+    on!(on_record_send, |s| s.send_voice());
+    on!(on_step_chat, |s, delta| s.step(delta));
+    on!(on_query_changed, |s, text| {
+        s.query = text.trim().into();
+        if s.query.is_empty() {
+            s.results.clear();
+            if s.filter == view::Filter::Starred {
+                s.send(Command::LoadStarred);
+            }
+        } else {
+            s.send(Command::Search {
+                chat: None,
+                query: s.query.clone(),
+            });
+        }
+        s.show_chats();
+    });
+    on!(on_send, |s, text| s.submit(text.as_str()));
+    on!(on_draft_changed, |s, text, cursor| s
+        .written(text.as_str(), cursor));
+    on!(on_pick_mention, |s, index, text, cursor| {
+        s.pick_mention(index as usize, text.as_str(), cursor);
+    });
+    on!(on_close_mentions, |s| s.offer(vec![]));
+    on!(on_retry, |s, row| {
+        if let Some(target) = s.at(row).map(|m| m.key.clone()) {
+            s.send(Command::Retry { target });
+        }
+    });
+    on!(on_forward, |s, row| {
+        if let Some(source) = s.at(row).map(|m| m.key.clone()) {
+            s.start_forward(vec![source]);
+        }
+    });
+    on!(on_forward_query, |s, text| {
+        if let Some(f) = &mut s.forward {
+            f.query = text.into();
+        }
+        s.show_forward();
+    });
+    on!(on_forward_toggle, |s, id| {
+        if let Some(f) = &mut s.forward {
+            if let Some(i) = f.picked.iter().position(|c| c == id.as_str()) {
+                f.picked.remove(i);
+            } else if f.picked.len() < FORWARD_LIMIT {
+                f.picked.push(id.into());
+            } else {
+                s.error("Pesan bisa diteruskan ke paling banyak 5 chat sekaligus.");
+            }
+        }
+        s.show_forward();
+    });
+    on!(on_forward_send, |s| {
+        if let Some(f) = s.forward.take() {
+            s.send(Command::Forward {
+                sources: f.sources,
+                chats: f.picked,
+            });
+        }
+        s.show_forward();
+    });
+    on!(on_forward_cancel, |s| {
+        s.forward = None;
+        s.show_forward();
+    });
+    on!(on_new_qr, |s| {
+        s.bridge(|b| {
+            b.set_qr_expired(false);
+            b.set_has_qr(false);
+        });
+        s.send(Command::NewQr);
+    });
+    on!(on_retry_picture, |s, id| {
+        s.pictures.borrow_mut().failed.remove(&id);
+        s.pictures_changed();
+    });
+    on!(on_attach, |s, photos| s.pick_files(photos));
+    on!(on_attach_files, |s, files| {
+        s.picked(files.iter().map(|f| f.as_str().into()).collect(), true);
+    });
+    on!(on_detach, |s, i| {
+        if (i as usize) < s.attachments.len() {
+            s.attachments.remove(i as usize);
+            s.show_attachments();
+        }
+    });
+    on!(on_open_media, |s, row| {
+        if let Some(m) = s.at(row).cloned() {
+            match m.kind {
+                model::Kind::Image => s.view_photo(&m),
+                model::Kind::Sticker => {}
+                _ => s.send(Command::OpenFile { row: m.cursor.row }),
+            }
+        }
+    });
+    on!(on_save_media, |s, row| {
+        if let Some(m) = s.at(row).cloned() {
+            s.save_as(&m);
+        }
+    });
+    on!(on_save_viewed, |s| {
+        let viewed = |m: &&Message| Some(m.cursor.row) == s.viewing;
+        if let Some(m) = s.messages.iter().find(viewed).cloned() {
+            s.save_as(&m);
+        }
+    });
+    on!(on_close_viewer, |s| s.close_viewer());
+    on!(on_near_top, |s| {
+        if !s.older_blocked
+            && let Some(first) = s.messages.first()
+        {
+            s.older_blocked = true;
+            s.send(Command::LoadMessages {
+                chat: s.current.clone(),
+                before: Some(first.cursor),
+            });
+        }
+    });
+    on!(on_copy, |s, row| s.at(row).map_or("".into(), |m| {
+        let name = m.media.as_ref().map_or("", |f| &f.name);
+        view::caption(&m.body, name).into()
+    }));
+    on!(on_reply, |s, row| {
+        if let Some(m) = s.at(row).cloned() {
+            let author = if m.key.from_me() {
+                "Kamu"
+            } else {
+                &m.sender_name
+            };
+            s.set_mode(
+                Compose::Reply(m.key.clone()),
+                &format!("Balas {author}"),
+                &view::one_line(m.kind, &m.body),
+            );
+        }
+    });
+    on!(on_edit, |s, row| {
+        if let Some(m) = s.at(row).cloned() {
+            s.edit(&m);
+        }
+    });
+    on!(on_edit_last, |s| {
+        let own = |m: &&Message| {
+            let sent = m.status >= model::Status::Sent;
+            m.key.from_me() && !m.revoked && m.kind == model::Kind::Text && sent
+        };
+        if let Some(m) = s.messages.iter().rev().find(own).cloned() {
+            s.edit(&m);
+        }
+    });
+    on!(on_ask_revoke, |s, row| s.to_revoke =
+        s.at(row).map(|m| m.key.clone()));
+    on!(on_delete_for_me, |s| {
+        if let Some(target) = s.to_revoke.take() {
+            s.send(Command::DeleteForMe { target });
+        }
+    });
+    on!(on_revoke, |s| {
+        if let Some(target) = s.to_revoke.take() {
+            s.send(Command::Revoke { target });
+        }
+    });
+    on!(on_react, |s, row, emoji| {
+        if let Some(target) = s.at(row).map(|m| m.key.clone()) {
+            s.send(Command::React {
+                target,
+                emoji: emoji.into(),
+            });
+        }
+    });
+    on!(on_cancel_mode, |s| s.leave_mode());
+    on!(on_dismiss_error, |s| s.bridge(|b| b.set_error("".into())));
+    on!(on_open_link, |s, url| {
+        // Message text is untrusted: never hand Windows anything but a web address.
+        let web = url.starts_with("https://") || url.starts_with("http://");
+        if web && let Err(e) = open::that_detached(url.as_str()) {
+            s.error(&format!("Link tidak bisa dibuka: {e}"));
+        }
+    });
+    on!(on_log_out, |s| s.send(Command::LogOut));
+}
+
+pub(super) fn person_row(p: Mention) -> ui::PersonRow {
+    ui::PersonRow {
+        initials: view::initials(&p.name).into(),
+        tint: view::tint(&p.address),
+        number: view::number(&p.address).into(),
+        name: p.name.into(),
+        id: p.address.into(),
+    }
+}
+
+pub(super) fn chat_action(name: &str) -> Option<model::ChatAction> {
+    use model::ChatAction as A;
+    let later = |hours: i64| chrono::Utc::now().timestamp() + hours * 3600;
+    Some(match name {
+        "pin" => A::Pin(true),
+        "unpin" => A::Pin(false),
+        "archive" => A::Archive(true),
+        "unarchive" => A::Archive(false),
+        "mute-hours" => A::Mute(later(8)),
+        "mute-week" => A::Mute(later(24 * 7)),
+        "mute-always" => A::Mute(i64::MAX),
+        "unmute" => A::Mute(0),
+        "unread" => A::Unread(true),
+        "read" => A::Unread(false),
+        "block" => A::Block(true),
+        "unblock" => A::Block(false),
+        "delete" => A::Delete,
+        _ => return None,
+    })
+}

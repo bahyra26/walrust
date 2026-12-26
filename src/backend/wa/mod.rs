@@ -3,13 +3,17 @@
 mod account;
 mod avatars;
 mod cards;
+mod contacts;
 mod files;
+mod groups;
+mod helper;
 mod ingest;
 mod outbox;
 mod polls;
 mod status;
 #[cfg(test)]
 mod tests;
+mod transfers;
 
 use super::{Backend, Updates, handle_local};
 use crate::media;
@@ -18,6 +22,7 @@ use crate::model::{
     NewMessage, Picture, STATUS, Status, UiUpdate,
 };
 use crate::store::{Avatar, Store, mention_token};
+use groups::change_group;
 use ingest::{Effects, Ingest};
 use outbox::{Change, Job, Quoted};
 use rusqlite::Result;
@@ -101,17 +106,24 @@ fn lock(folder: &Path) -> std::io::Result<std::fs::File> {
         .open(folder.join("walrust.lock"))
 }
 
-const SESSION: [&str; 3] = ["session.db", "session.db-wal", "session.db-shm"];
+/// Next to the history, which is emptied, and the media folder.
+const PERSONAL: [&str; 5] = [
+    "session.db",
+    "session.db-wal",
+    "session.db-shm",
+    "ai.key",
+    transfers::WALLPAPER,
+];
 
 fn media_folder(folder: &Path) -> PathBuf {
     folder.join("media")
 }
 
-/// Deletes the login session and all photos and documents. The session's database may need a moment to close.
+/// Deletes the login session, the API key and all photos and documents. The session's database may need a moment to close.
 async fn delete_session(folder: &Path) -> std::io::Result<()> {
     let mut tries = 0;
     loop {
-        let failed = SESSION
+        let failed = PERSONAL
             .iter()
             .filter_map(|f| std::fs::remove_file(folder.join(f)).err())
             .find(|e| e.kind() != std::io::ErrorKind::NotFound);
@@ -218,7 +230,11 @@ pub(crate) enum From {
     Account(account::Account),
     AccountChanged,
     Named(String),
-    PhotoSaved,
+    PhotoSaved(Option<String>),
+    /// A contact of ours that was sent: chat, id and words.
+    Made(String, String, String),
+    /// For the UI as it is.
+    Told(Vec<UiUpdate>),
     Invite(String),
     /// A group just made or joined.
     Joined(String, String),
@@ -312,7 +328,7 @@ async fn session(
     updates: &Updates,
 ) -> Result<End, String> {
     updates(UiUpdate::Connection(Connection::Connecting));
-    let path = folder.join(SESSION[0]);
+    let path = folder.join(PERSONAL[0]);
     let path = path
         .to_str()
         .ok_or("Nama folder data tidak didukung.")?
@@ -350,6 +366,8 @@ async fn session(
 
     let mut engine = Engine::new(store, updates);
     engine.folder = media_folder(folder);
+    engine.home = folder.to_owned();
+    engine.load_ai();
     engine.network = Some(Network {
         client,
         decoding: Arc::new(Semaphore::new(2)),
@@ -428,6 +446,9 @@ struct Engine<'a> {
     sending: HashSet<String>,
     asked: HashSet<String>,
     watched: HashSet<String>,
+    /// Where all data is.
+    home: PathBuf,
+    ai_key: Option<crate::model::Secret>,
     /// Photos and documents.
     folder: PathBuf,
     fetching: HashMap<i64, Vec<Then>>,
@@ -461,6 +482,8 @@ impl<'a> Engine<'a> {
             sending: HashSet::new(),
             asked: HashSet::new(),
             watched: HashSet::new(),
+            home: PathBuf::new(),
+            ai_key: None,
             folder: PathBuf::new(),
             fetching: HashMap::new(),
             uploading: HashSet::new(),
@@ -635,15 +658,6 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    fn fetch_group(&self, group: &str) {
-        if let Ok(jid) = group.parse::<Jid>() {
-            self.ask(|client| async move {
-                let found = client.groups().fetch_metadata(&jid).await.ok()?;
-                Some(From::Group(Box::new(found)))
-            });
-        }
-    }
-
     fn history(&mut self, part: History) -> Result<()> {
         self.ingest(|i| match &part {
             History::Chat(chat) => i.history(chat),
@@ -761,7 +775,11 @@ impl<'a> Engine<'a> {
             From::Account(account) => self.show_account(account)?,
             From::AccountChanged => self.load_account(),
             From::Named(name) => self.named(&name)?,
-            From::PhotoSaved => self.photo_saved()?,
+            From::PhotoSaved(group) => self.photo_saved(group)?,
+            From::Made(chat, id, body) => {
+                self.made(chat, id, Kind::Card, body)?;
+            }
+            From::Told(updates) => updates.into_iter().for_each(self.updates),
             From::Invite(link) => (self.updates)(UiUpdate::Invite(link)),
             From::Joined(chat, name) => {
                 self.store.upsert_chat(&chat, &name, true)?;
@@ -807,34 +825,6 @@ impl<'a> Engine<'a> {
                 self.end = Some(End::LoggedOut);
             }
         }
-        Ok(())
-    }
-
-    fn group(&mut self, group: whatsapp_rust::GroupMetadata) -> Result<()> {
-        let chat = ingest::id(&group.id);
-        let name = group.subject.as_deref().unwrap_or_default();
-        self.ingest(|i| {
-            i.store.upsert_chat(&chat, name, true)?;
-            i.store
-                .set_members(&chat, group.participants.len() as u32)?;
-            for p in &group.participants {
-                for alias in [&p.phone_number, &p.lid].into_iter().flatten() {
-                    i.link(&p.jid, alias)?;
-                }
-            }
-            i.effects.changed.insert(chat.clone());
-            Ok(())
-        })?;
-        let mut members = Vec::new();
-        for p in &group.participants {
-            let address = ingest::id(&p.jid);
-            if !self.is_me(&address)? {
-                let name = self.store.person_name(&address)?;
-                members.push(Mention { address, name });
-            }
-        }
-        members.sort_by_cached_key(|m| m.name.to_lowercase());
-        (self.updates)(UiUpdate::Members { chat, members });
         Ok(())
     }
 
@@ -921,6 +911,14 @@ impl<'a> Engine<'a> {
                         self.show_typing(&chat)?;
                     }
                 }
+            }
+            Event::Presence(p) => {
+                let online = p.status == whatsapp_rust::PresenceStatus::Available;
+                (self.updates)(UiUpdate::Presence {
+                    chat: self.store.canonical(&ingest::id(&p.from))?,
+                    online,
+                    last_seen: p.last_seen.map(|t| t.as_secs()).filter(|_| !online),
+                });
             }
             Event::GroupUpdate(g) => {
                 // Names and members both can have changed; ask instead of guessing.
@@ -1045,6 +1043,7 @@ impl<'a> Engine<'a> {
             ChatAction::Delete => self.store.delete_chat(&chat)?,
             ChatAction::Timer(seconds) => self.store.set_expiration(&chat, seconds)?,
             ChatAction::Rename(name) => self.store.upsert_chat(&chat, &name, true)?,
+            ChatAction::Describe(_) => self.load_info(&chat)?,
             ChatAction::Leave if chat.ends_with("@newsletter") => self.store.delete_chat(&chat)?,
             // What was written there stays readable.
             ChatAction::Leave => {}
@@ -1189,73 +1188,6 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    fn join_group(&self, code: String) {
-        if !self.connected_or_error() {
-            return;
-        }
-        self.ask(|client| async move {
-            use whatsapp_rust::JoinGroupResult::{Joined, PendingApproval};
-            let groups = client.groups();
-            let name = groups.get_invite_info(&code).await.ok();
-            let name = name.and_then(|g| g.subject).unwrap_or_default();
-            Some(match groups.join_with_invite_code(&code).await {
-                Ok(Joined(jid)) => From::Joined(ingest::id(&jid), name),
-                Ok(PendingApproval(_)) => {
-                    From::Problem("Permintaan bergabung terkirim. Tunggu disetujui admin.".into())
-                }
-                Err(_) => From::Problem("Link undangan ini tidak bisa dipakai.".into()),
-            })
-        });
-    }
-
-    fn follow_channel(&self, code: String) {
-        if !self.connected_or_error() {
-            return;
-        }
-        self.ask(|client| async move {
-            let channels = client.newsletter();
-            let code = code.split(['/', '?']).next().unwrap_or_default();
-            let found = channels.get_metadata_by_invite(code).await.ok();
-            if let Some(c) = found
-                && channels.join(&c.jid).await.is_ok()
-            {
-                return Some(From::Joined(ingest::id(&c.jid), c.name));
-            }
-            Some(From::Problem("Saluran ini tidak bisa diikuti.".into()))
-        });
-    }
-
-    fn create_group(&self, name: String, people: Vec<String>) {
-        if !self.connected_or_error() {
-            return;
-        }
-        self.ask(|client| async move {
-            let mut options = whatsapp_rust::GroupCreateOptions::new(name.as_str());
-            let people = people.iter().filter_map(|p| p.parse().ok());
-            options.participants = people
-                .map(whatsapp_rust::GroupParticipantOptions::new)
-                .collect();
-            Some(match client.groups().create_group(options).await {
-                Ok(made) => From::Joined(ingest::id(&made.metadata.id), name),
-                Err(_) => From::Problem("Grup belum bisa dibuat. Coba lagi.".into()),
-            })
-        });
-    }
-
-    fn load_invite(&self, chat: &str) {
-        let (true, Ok(jid)) = (self.connected_or_error(), chat.parse::<Jid>()) else {
-            return;
-        };
-        self.ask(|client| async move {
-            Some(match client.groups().get_invite_link(jid, false).await {
-                Ok(link) => From::Invite(link),
-                Err(_) => From::Problem(
-                    "Link undangan tidak bisa diambil. Mungkin hanya admin yang boleh.".into(),
-                ),
-            })
-        });
-    }
-
     /// `who` is an id, or a phone number as people write it.
     fn find_and_start(&mut self, who: &str) -> Result<()> {
         if who.contains('@') {
@@ -1269,6 +1201,7 @@ impl<'a> Engine<'a> {
             self.follow_channel(code.into());
             return Ok(());
         }
+        let who = crate::view::number_in_link(who).unwrap_or(who);
         let own = self.network.as_ref().and_then(|n| n.client.pn());
         let own = own.map_or(String::new(), |j| j.user.to_string());
         let Some(number) = full_number(who, &own) else {
@@ -1640,65 +1573,43 @@ impl<'a> Engine<'a> {
             Command::LoadInvite { chat } => self.load_invite(&chat),
             Command::SaveName(name) => self.save_name(name),
             Command::SaveAbout(about) => self.save_about(about),
-            Command::SavePhoto(file) => self.save_photo(file),
+            Command::SavePhoto { group, file } => self.save_photo(group, file),
+            Command::SendSticker { chat, row } => {
+                let chat = self.store.canonical(&chat)?;
+                if let Some(sticker) = self.store.media(row)? {
+                    // WhatsApp has the file already.
+                    let media = Media {
+                        file: String::new(),
+                        ..sticker
+                    };
+                    self.queue(Outgoing {
+                        chat,
+                        kind: Kind::Sticker,
+                        body: String::new(),
+                        mentions: vec![],
+                        quoted_id: None,
+                        forwarded: false,
+                        media: Some(media),
+                    })?;
+                    self.send_pending()?;
+                }
+            }
+            Command::SendContacts { chat, people } => self.send_contacts(&chat, people)?,
+            Command::Wallpaper(file) => self.wallpaper(file),
+            Command::LoadAi => self.load_ai(),
+            Command::SaveAiKey(key) => self.save_ai_key(key),
+            Command::Ask { row, wish } => self.ask_ai(row, wish)?,
+            Command::Digest { chat, count } => self.digest(chat, count)?,
             Command::LoadPrivacy => self.load_account(),
             Command::SetPrivacy(item, who) => self.set_privacy(item, who),
             Command::LoadChannels => self.load_channels(),
             Command::StartChat { who } => self.find_and_start(&who)?,
             Command::SaveFile { row, to } => self.with_file(row, Then::Save(to))?,
-            Command::Forward { source, chats } => {
-                let source = self.current_key(source)?;
-                let Some(m) = self.store.message(&source)? else {
-                    self.error("Pesan ini sudah tidak ada, jadi tidak bisa diteruskan.");
-                    return Ok(());
-                };
-                let media = self.store.media(m.cursor.row)?;
-                let known = matches!(m.kind, Kind::Text | Kind::Card) || media.is_some();
-                if !known || m.revoked {
-                    self.error("Pesan jenis ini belum bisa diteruskan.");
-                    return Ok(());
-                }
-                if media.as_ref().is_some_and(|m| m.source.is_empty()) {
-                    self.error("File ini belum selesai dikirim. Teruskan setelah terkirim.");
-                    return Ok(());
-                }
-                let old = self.server_now() - m.cursor.timestamp > FILE_KEPT;
-                // Names instead of mentions: forwarding must not notify anyone.
-                for chat in chats {
-                    let chat = self.store.canonical(&chat)?;
-                    let media = match media.clone() {
-                        // WhatsApp may have deleted it, so ours is uploaded again.
-                        Some(m) if old => match media::duplicate(&self.folder, &m) {
-                            Ok(file) => Some(Media {
-                                file,
-                                source: vec![],
-                                ..m
-                            }),
-                            Err(_) => {
-                                self.error("File ini sudah lama. Buka dulu, lalu teruskan lagi.");
-                                break;
-                            }
-                        },
-                        // WhatsApp already has the file. It is fetched here again if looked at.
-                        media => media.map(|m| Media {
-                            file: String::new(),
-                            ..m
-                        }),
-                    };
-                    self.queue(Outgoing {
-                        chat,
-                        // Places and contacts are passed on in words.
-                        kind: if m.kind == Kind::Card {
-                            Kind::Text
-                        } else {
-                            m.kind
-                        },
-                        body: m.body.clone(),
-                        mentions: vec![],
-                        quoted_id: None,
-                        forwarded: true,
-                        media,
-                    })?;
+            Command::Forward { sources, chats } => {
+                for source in sources {
+                    if !self.forward(source, &chats)? {
+                        break;
+                    }
                 }
                 self.send_pending()?;
             }
@@ -1779,6 +1690,8 @@ impl<'a> Engine<'a> {
             | Command::Reload { .. }
             | Command::LoadSettings
             | Command::LoadStarred
+            | Command::LoadStatuses
+            | Command::LoadStickers
             | Command::FindPeople { .. }
             | Command::LoadShared { .. }
             | Command::SaveSettings(_)
@@ -1786,6 +1699,64 @@ impl<'a> Engine<'a> {
             | Command::SaveDraft { .. } => {}
         }
         Ok(())
+    }
+
+    /// Queues a copy for each chat. `false` after telling why that is not possible.
+    fn forward(&mut self, source: MessageKey, chats: &[String]) -> Result<bool> {
+        let source = self.current_key(source)?;
+        let Some(m) = self.store.message(&source)? else {
+            self.error("Pesan ini sudah tidak ada, jadi tidak bisa diteruskan.");
+            return Ok(false);
+        };
+        let media = self.store.media(m.cursor.row)?;
+        let known = matches!(m.kind, Kind::Text | Kind::Card) || media.is_some();
+        if !known || m.revoked {
+            self.error("Pesan jenis ini belum bisa diteruskan.");
+            return Ok(false);
+        }
+        if media.as_ref().is_some_and(|m| m.source.is_empty()) {
+            self.error("File ini belum selesai dikirim. Teruskan setelah terkirim.");
+            return Ok(false);
+        }
+        let old = self.server_now() - m.cursor.timestamp > FILE_KEPT;
+        // Names instead of mentions: forwarding must not notify anyone.
+        for chat in chats {
+            let chat = self.store.canonical(chat)?;
+            let media = match media.clone() {
+                // WhatsApp may have deleted it, so ours is uploaded again.
+                Some(m) if old => match media::duplicate(&self.folder, &m) {
+                    Ok(file) => Some(Media {
+                        file,
+                        source: vec![],
+                        ..m
+                    }),
+                    Err(_) => {
+                        self.error("File ini sudah lama. Buka dulu, lalu teruskan lagi.");
+                        return Ok(false);
+                    }
+                },
+                // WhatsApp already has the file. It is fetched here again if looked at.
+                media => media.map(|m| Media {
+                    file: String::new(),
+                    ..m
+                }),
+            };
+            self.queue(Outgoing {
+                chat,
+                // Places and contacts are passed on in words.
+                kind: if m.kind == Kind::Card {
+                    Kind::Text
+                } else {
+                    m.kind
+                },
+                body: m.body.clone(),
+                mentions: vec![],
+                quoted_id: None,
+                forwarded: true,
+                media,
+            })?;
+        }
+        Ok(true)
     }
 
     /// Stores a message of ours as pending.
@@ -1905,183 +1876,6 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    /// Copies our files into the media folder, then queues them one after the other.
-    fn prepare(
-        &self,
-        chat: String,
-        files: Vec<PathBuf>,
-        kind: Kind,
-        mut caption: String,
-        mut quoted_id: Option<String>,
-        mut mentions: Vec<String>,
-    ) {
-        let Some(n) = &self.network else { return };
-        let (inbox, folder) = (n.inbox.clone(), self.folder.clone());
-        tokio::task::spawn_blocking(move || {
-            for file in files {
-                let prepared = match kind {
-                    Kind::Image => media::prepare_photo(&folder, &file),
-                    Kind::Video => media::prepare_video(&folder, &file),
-                    _ => media::prepare_document(&folder, &file),
-                };
-                let answer = prepared.map(|media| {
-                    let caption = std::mem::take(&mut caption);
-                    Outgoing {
-                        chat: chat.clone(),
-                        kind,
-                        body: ingest::with_name(&media.name, &caption),
-                        mentions: std::mem::take(&mut mentions),
-                        quoted_id: quoted_id.take(),
-                        forwarded: false,
-                        media: Some(media),
-                    }
-                });
-                let _ = inbox.send(match answer {
-                    Ok(outgoing) => From::Prepared(Box::new(outgoing)),
-                    Err(problem) => From::Problem(problem),
-                });
-            }
-        });
-    }
-
-    fn upload(&self, row: i64, id: String, media: Media) {
-        let folder = self.folder.clone();
-        self.ask(|client| async move {
-            let limit = transfer_time(media.size);
-            let sent = timeout(limit, files::upload(&client, &folder, row, &media)).await;
-            let source = sent.ok().flatten();
-            Some(From::Uploaded { row, id, source })
-        });
-    }
-
-    /// Does `then` with a message's file, after downloading it if necessary.
-    fn with_file(&mut self, row: i64, then: Then) -> Result<()> {
-        let Some(media) = self.store.media(row)? else {
-            self.no_file(row, then);
-            return Ok(());
-        };
-        if !media.file.is_empty() {
-            let path = self.folder.join(&media.file);
-            if path.exists() {
-                self.use_file(row, path, &media, then);
-                return Ok(());
-            }
-            self.store.forget_file(row)?;
-        }
-        if let (Then::Show { full: false, .. }, false) = (&then, media.thumbnail.is_empty())
-            && let Some(preview) = media::load_thumbnail(row, &media.thumbnail)
-        {
-            (self.updates)(UiUpdate::Picture(preview));
-        }
-        let message = self.store.message_at(row)?;
-        let (true, false, Some(m)) = (self.online, media.source.is_empty(), message) else {
-            self.no_file(row, then);
-            return Ok(());
-        };
-        let Ok(chat) = m.key.chat.parse() else {
-            self.no_file(row, then);
-            return Ok(());
-        };
-        if !matches!(then, Then::Show { .. }) {
-            (self.updates)(UiUpdate::Busy { row, busy: true });
-        }
-        let waiting = self.fetching.entry(row).or_default();
-        waiting.push(then);
-        if waiting.len() > 1 {
-            return Ok(());
-        }
-        let origin = files::Origin {
-            chat,
-            author: m.address.parse().ok().filter(|_| !m.key.from_me()),
-            id: m.key.id,
-        };
-        let folder = self.folder.clone();
-        self.ask(|client| async move {
-            let limit = transfer_time(media.size);
-            let found = files::download(&client, &folder, row, &media, origin);
-            Some(From::Fetched(
-                row,
-                timeout(limit, found).await.ok().flatten(),
-            ))
-        });
-        Ok(())
-    }
-
-    fn no_file(&self, row: i64, then: Then) {
-        if matches!(then, Then::Show { .. }) {
-            return (self.updates)(UiUpdate::PictureFailed(row));
-        }
-        self.error(if self.online {
-            "File ini sudah tidak ada di WhatsApp. Coba buka chat ini di HP."
-        } else {
-            "Sedang offline. Coba lagi setelah tersambung."
-        });
-    }
-
-    fn fetched(&mut self, row: i64, found: Option<(String, Option<Vec<u8>>)>) -> Result<()> {
-        let waiting = self.fetching.remove(&row).unwrap_or_default();
-        (self.updates)(UiUpdate::Busy { row, busy: false });
-        if let Some((file, source)) = found {
-            if let Some(source) = source {
-                self.store.set_source(row, &source)?;
-            }
-            // The message can be deleted while its file is on the way.
-            if !self.store.set_file(row, &file)? {
-                media::delete(&self.folder, &file);
-            }
-        }
-        match self.store.media(row)?.filter(|m| !m.file.is_empty()) {
-            Some(media) => {
-                for then in waiting {
-                    self.use_file(row, self.folder.join(&media.file), &media, then);
-                }
-            }
-            None => waiting.into_iter().for_each(|then| self.no_file(row, then)),
-        }
-        Ok(())
-    }
-
-    fn use_file(&self, row: i64, path: PathBuf, media: &Media, then: Then) {
-        let Some(n) = &self.network else { return };
-        let (inbox, decoding) = (n.inbox.clone(), n.decoding.clone());
-        let untrusted = !media.name.is_empty();
-        let sticker = media.mime == "image/webp" && !untrusted;
-        if matches!(then, Then::Play) {
-            return (self.updates)(UiUpdate::Play { row, path });
-        }
-        tokio::spawn(async move {
-            let _turn = match &then {
-                Then::Show { .. } => decoding.acquire_owned().await.ok(),
-                _ => None,
-            };
-            let work = tokio::task::spawn_blocking(move || match then {
-                Then::Show { side, full } => {
-                    let picture = match sticker {
-                        true => media::load_sticker(row, &path, side),
-                        false => media::load(row, &path, side),
-                    };
-                    Some(From::Decoded(row, picture.map(|p| Picture { full, ..p })))
-                }
-                Then::Play => None,
-                Then::Open => media::open(&path)
-                    .err()
-                    .map(|e| From::Problem(format!("File tidak bisa dibuka: {e}"))),
-                Then::Save(to) => match std::fs::copy(&path, &to) {
-                    Ok(_) => {
-                        if untrusted {
-                            media::mark_untrusted(&to);
-                        }
-                        None
-                    }
-                    Err(e) => Some(From::Problem(format!("File tidak bisa disimpan: {e}"))),
-                },
-            });
-            if let Ok(Some(answer)) = work.await {
-                let _ = inbox.send(answer);
-            }
-        });
-    }
-
     fn send_reads(&self) -> Result<()> {
         if !self.online {
             return Ok(());
@@ -2134,38 +1928,6 @@ impl<'a> Engine<'a> {
         }
         Ok(())
     }
-}
-
-async fn change_group(client: &Client, group: &Jid, change: &ChatAction) -> bool {
-    let groups = client.groups();
-    let people = |ids: &[String]| -> Vec<Jid> {
-        let ids = ids.iter().filter_map(|id| id.parse().ok());
-        ids.collect()
-    };
-    let one = std::slice::from_ref::<String>;
-    let done = match change {
-        ChatAction::Rename(name) => {
-            let Ok(name) = whatsapp_rust::GroupSubject::new(name) else {
-                return false;
-            };
-            return groups.set_subject(group, name).await.is_ok();
-        }
-        ChatAction::Add(ids) => groups.add_participants(group, &people(ids)).await,
-        ChatAction::Remove(id) => groups.remove_participants(group, &people(one(id))).await,
-        ChatAction::Admin(id, true) => {
-            let people = people(one(id));
-            groups.promote_participants(group, &people).await
-        }
-        ChatAction::Admin(id, false) => groups.demote_participants(group, &people(one(id))).await,
-        _ => return false,
-    };
-    // Every person is answered for separately.
-    done.is_ok_and(|all| all.iter().any(|p| p.error.is_none()))
-}
-
-/// Generous, but a stalled transfer must end some day: 64 kB per second at least.
-fn transfer_time(size: u64) -> Duration {
-    Duration::from_secs(120 + size / (64 << 10))
 }
 
 /// Digits with the country code. Numbers written the local way get that of `own`.

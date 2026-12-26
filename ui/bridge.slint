@@ -1,6 +1,8 @@
 export struct ChatRow {
     id: string, name: string, initials: string, tint: int, preview: string, is-draft: bool,
-    time: string, unread: int, typing: bool, marked: bool, pinned: bool, archived: bool, muted: bool,
+    time: string, unread: int, typing: bool,
+    // Of our own last message, as in `MessageRow`; -2 if it is not ours.
+    status: int, marked: bool, pinned: bool, archived: bool, muted: bool,
 }
 export struct PersonRow { id: string, name: string, number: string, initials: string, tint: int }
 export struct MemberRow { name: string, initials: string, tint: int, admin: bool, me: bool, id: string }
@@ -10,8 +12,12 @@ export struct VoteRow { name: string, votes: int, picked: bool }
 export struct ForwardRow { id: string, name: string, initials: string, tint: int, picked: bool }
 export struct ResultRow { chat: string, name: string, preview: string, time: string }
 export struct MessageRow {
-    // Not empty: a day separator, and nothing else is set.
-    day: string,
+    // Not empty: a day separator, and nothing else is set but `unread`, which makes it a mark.
+    day: string, unread: bool,
+    // In a group, who wrote it: beside the first of their messages.
+    in-group: bool, author-id: string, author-initials: string, selected: bool,
+    // From the AI helper, or that it is working.
+    answer: string, long: bool,
     body: styled-text, single-line: bool, big: bool, placeholder: bool,
     time: string, mine: bool, starts-run: bool,
     author: string, author-tint: int,
@@ -27,8 +33,17 @@ export struct PictureView { image: image, state: int }
 export enum Connection { connecting, online, offline, logged-out }
 export struct Settings {
     // 0 as Windows, 1 light, 2 dark
-    theme: int, notify: bool, preview: bool, enter-sends: bool, keep-running: bool, text-size: int, wallpaper: int,
+    theme: int, notify: bool, preview: bool, enter-sends: bool, keep-running: bool, text-size: int,
+    // 0 to 4 as `Theme.wall`, 5 a photo
+    wallpaper: int, doodles: bool, accent: color, language: int,
 }
+// Colours made from the chosen one, for light and dark.
+export struct Look {
+    light-accent: color, light-on: color, light-mine: color,
+    dark-accent: color, dark-on: color, dark-mine: color,
+}
+export struct Preset { name: string, color: color }
+export struct EmojiRow { items: [string] }
 export enum ComposerMode { new, reply, edit }
 
 export global Bridge {
@@ -60,10 +75,64 @@ export global Bridge {
 
     in property <Settings> settings;
     in property <bool> autostart;
+    in property <Look> look;
+    in property <[Preset]> presets;
+    in property <image> wallpaper;
+    // Shares or takes over the looks as a short text.
+    callback theme-code() -> string;
+    callback use-theme(text: string) -> bool;
+    callback pick-wallpaper();
     in-out property <bool> settings-open;
+    // -1 for the list of pages
+    in-out property <int> settings-page: -1;
+
+    in property <bool> ai-ready;
+    in property <[string]> languages;
+    callback save-ai-key(key: string);
+    callback forget-ai-key();
+    callback translate(row: int);
+    callback shorten(row: int);
+    in-out property <bool> digest-open;
+    in property <bool> digesting;
+    in property <string> digest-text;
+    in property <int> digest-count;
+    callback digest(count: int);
+
+    in-out property <bool> emoji-open;
+    in property <[EmojiRow]> emoji;
+    in property <[int]> stickers;
+    callback emoji-query(text: string);
+    callback load-stickers();
+    callback send-sticker(id: int);
+
+    // Several messages at once.
+    in property <bool> selecting;
+    in property <int> selected-count;
+    callback start-select(row: int);
+    callback toggle-select(row: int);
+    callback stop-select();
+    callback copy-selected() -> string;
+    callback forward-selected();
+    callback star-selected();
+    callback delete-selected();
+
+    // Looking for words in the open chat.
+    in property <bool> finding;
+    in property <int> found-at;
+    in property <int> found-count;
+    callback open-find();
+    callback close-find();
+    callback find(text: string);
+    callback find-step(delta: int);
+
+    in property <int> unread-chats;
+    in property <[PersonRow]> statuses;
+    callback open-status(index: int);
     in property <string> version;
     in property <string> me-id;
     in property <string> me-name;
+    // Larger than what `avatar` has; empty until it is loaded.
+    in property <image> me-photo;
     in property <string> me-number;
     in property <string> me-initials;
     in property <int> me-tint;
@@ -79,7 +148,7 @@ export global Bridge {
     // The photo in the viewer belongs to a message.
     in property <bool> viewer-can-save;
 
-    // 0 all, 1 unread, 2 groups, 3 archived, 4 messages with a star, 5 channels
+    // 0 all, 1 unread, 2 groups, 3 archived, 4 messages with a star, 5 channels, 6 status
     in property <int> filter;
     callback set-filter(filter: int);
     callback chat-action(id: string, action: string);
@@ -94,6 +163,7 @@ export global Bridge {
     in property <int> info-timer;
     callback member-action(id: string, action: string);
     callback rename(name: string);
+    callback describe(about: string);
     callback set-timer(seconds: int);
     callback copy-invite();
     callback leave-group();
@@ -107,9 +177,12 @@ export global Bridge {
     // Choosing people, for a new group or to add to the open one.
     in property <bool> pick-open;
     in property <bool> pick-naming;
+    in property <string> pick-title;
+    in property <string> pick-action;
     in property <int> pick-count;
     in property <[ForwardRow]> pick-people;
     callback open-pick(new-group: bool);
+    callback open-contacts();
     callback pick-query(text: string);
     callback pick-toggle(id: string);
     callback pick-done(name: string);
@@ -137,7 +210,10 @@ export global Bridge {
     in property <[PersonRow]> blocked;
     callback save-name(name: string);
     callback save-about(about: string);
-    callback pick-photo();
+    // For a group, or with "" for ourselves.
+    callback pick-photo(group: string);
+    callback remove-photo(group: string);
+    callback view-me();
     callback set-privacy(index: int, audience: int);
     callback unblock(id: string);
 

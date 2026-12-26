@@ -157,6 +157,16 @@ pub fn profile_photo(file: &Path) -> Result<Vec<u8>, String> {
     jpeg(&small, 85).map_err(|e| format!("Foto tidak bisa disiapkan: {e}"))
 }
 
+/// Saves the photo `from` as a JPEG with sides of at most `side`.
+pub fn save_smaller(from: &Path, to: &Path, side: u32) -> Result<(), String> {
+    let image = std::fs::read(from).map_err(|e| format!("Foto tidak bisa dibaca: {e}"))?;
+    let image = decode(Cursor::new(image)).map_err(|_| "File ini bukan foto.".to_string())?;
+    let small = jpeg(&shrink(image, side).into_rgb8(), 85);
+    let saved = small.map_err(|e| e.to_string());
+    let saved = saved.and_then(|small| std::fs::write(to, small).map_err(|e| e.to_string()));
+    saved.map_err(|e| format!("Foto tidak bisa disimpan: {e}"))
+}
+
 pub fn load_bytes(bytes: &[u8], side: u32) -> Option<Picture> {
     let image = decode(Cursor::new(bytes)).ok()?;
     Some(picture(0, image, side))

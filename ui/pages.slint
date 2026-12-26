@@ -1,40 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Theme, IconButton, TextButton, Avatar, Field } from "theme.slint";
+import { Theme, IconButton, TextButton, Avatar, Field, Check, Sheet } from "theme.slint";
 import { Bridge } from "bridge.slint";
-
-component Sheet inherits Rectangle {
-    in property <string> title;
-    // False if something inside takes the keys instead.
-    in property <bool> takes-focus: true;
-    callback closed();
-    background: #000000.with-alpha(0.5);
-    accessible-role: groupbox;
-    accessible-label: root.title;
-    TouchArea { clicked => { root.closed(); } }
-    FocusScope {
-        capture-key-pressed(e) => {
-            if e.text == Key.Escape { root.closed(); return accept; }
-            return reject;
-        }
-        Rectangle {
-            width: min(440px, parent.width - 24px);
-            height: min(720px, parent.height - 32px);
-            border-radius: 16px;
-            background: Theme.panel;
-            clip: true;
-            TouchArea { }
-            VerticalLayout {
-                HorizontalLayout {
-                    padding: 14px;
-                    padding-left: 24px;
-                    Text { horizontal-stretch: 1; text: root.title; color: Theme.ink; font-size: 19px; font-weight: 700; vertical-alignment: center; }
-                    IconButton { label: "Tutup"; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { root.closed(); } init => { if root.takes-focus { self.focus(); } } }
-                }
-                @children
-            }
-        }
-    }
-}
 
 component Line inherits Rectangle {
     in property <string> name;
@@ -47,7 +13,7 @@ component Line inherits Rectangle {
         padding-left: 14px;
         padding-right: 14px;
         spacing: 12px;
-        VerticalLayout { alignment: center; Avatar { width: 38px; height: 38px; border-radius: 12px; chat: root.chat; initials: root.initials; tint: root.tint; } }
+        VerticalLayout { alignment: center; Avatar { width: 38px; height: 38px; chat: root.chat; initials: root.initials; tint: root.tint; } }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
@@ -75,7 +41,7 @@ export component InfoPage inherits Sheet {
             VerticalLayout {
                 alignment: center;
                 Avatar {
-                    width: 72px; height: 72px; border-radius: 22px;
+                    width: 88px; height: 88px;
                     chat: Bridge.current-id; initials: Bridge.current-initials; tint: Bridge.current-tint;
                     TouchArea { mouse-cursor: pointer; clicked => { Bridge.view-avatar(); } }
                 }
@@ -114,6 +80,20 @@ export component InfoPage inherits Sheet {
             spacing: 6px;
             name := Field { horizontal-stretch: 1; hint: "Nama grup"; text: Bridge.current-name; accepted => { Bridge.rename(self.text); } }
             TextButton { label: "Ganti nama"; clicked => { Bridge.rename(name.text); } }
+        }
+        if Bridge.info-admin: HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 6px;
+            about-field := Field { horizontal-stretch: 1; hint: "Deskripsi grup"; text: Bridge.info-about; accepted => { Bridge.describe(self.text); } }
+            TextButton { label: "Simpan"; accessible-label: "Simpan deskripsi"; clicked => { Bridge.describe(about-field.text); } }
+        }
+        if Bridge.info-admin: HorizontalLayout {
+            padding-left: 14px;
+            alignment: start;
+            spacing: 6px;
+            TextButton { height: 34px; label: "Ganti foto…"; accessible-label: "Ganti foto grup"; clicked => { Bridge.pick-photo(Bridge.current-id); } }
+            TextButton { height: 34px; label: "Hapus foto"; accessible-label: "Hapus foto grup"; clicked => { Bridge.remove-photo(Bridge.current-id); } }
         }
         HorizontalLayout {
             padding-left: 14px;
@@ -184,7 +164,7 @@ export component StartPage inherits Sheet {
             Rectangle {
                 x: 14px;
                 width: parent.width - 28px;
-                border-radius: 10px;
+                border-radius: 20px;
                 background: Theme.field;
                 border-width: field.has-focus ? 2px : 0px;
                 border-color: Theme.accent;
@@ -263,21 +243,9 @@ export component SharedPage inherits Sheet {
     }
 }
 
-component Check inherits Rectangle {
-    in property <bool> on;
-    in property <bool> round;
-    width: 22px;
-    height: 22px;
-    border-radius: root.round ? 11px : 7px;
-    border-width: root.on ? 0px : 1.5px;
-    border-color: Theme.muted;
-    background: root.on ? Theme.accent : transparent;
-    if root.on: Path { width: 12px; height: 9px; viewbox-width: 12; viewbox-height: 9; stroke: Theme.on-accent; stroke-width: 2px; commands: "M 1 4.5 L 4.5 8 L 11 1"; }
-}
-
 // Chooses people for a group.
 export component PickPage inherits Sheet {
-    title: Bridge.pick-naming ? "Grup baru" : "Tambah anggota";
+    title: Bridge.pick-title;
     takes-focus: false;
     closed => { Bridge.close-pick(); }
     VerticalLayout {
@@ -310,7 +278,7 @@ export component PickPage inherits Sheet {
         HorizontalLayout {
             alignment: end;
             if Bridge.pick-count > 0 && (!Bridge.pick-naming || root.name != ""): TextButton {
-                label: Bridge.pick-naming ? "Buat grup (" + Bridge.pick-count + ")" : "Tambah (" + Bridge.pick-count + ")";
+                label: Bridge.pick-action + " (" + Bridge.pick-count + ")";
                 fill: Theme.accent;
                 ink: Theme.on-accent;
                 clicked => { Bridge.pick-done(root.name); }
@@ -389,6 +357,51 @@ export component VotePage inherits Sheet {
         HorizontalLayout {
             alignment: end;
             TextButton { label: "Kirim suara"; fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.send-vote(); } }
+        }
+    }
+}
+
+// What the AI helper made of the open chat.
+export component DigestPage inherits Sheet {
+    callback copy-text(text: string);
+    title: "Rangkuman chat";
+    closed => { Bridge.digest-open = false; }
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: 24px;
+        padding-top: 0px;
+        spacing: 12px;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            for n in [30, 100, 300]: TextButton {
+                height: 32px;
+                label: n + " pesan";
+                fill: Bridge.digest-count == n ? Theme.accent : Theme.field;
+                ink: Bridge.digest-count == n ? Theme.on-accent : Theme.ink;
+                accessible-checkable: true;
+                accessible-checked: Bridge.digest-count == n;
+                clicked => { Bridge.digest(n); }
+            }
+        }
+        scroll := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            VerticalLayout {
+                width: scroll.visible-width;
+                alignment: start;
+                Text {
+                    text: Bridge.digesting ? "Sedang merangkum…" : Bridge.digest-text == "" ? "Belum ada rangkuman. Pilih jumlah pesan di atas untuk mencoba lagi." : Bridge.digest-text;
+                    color: Bridge.digesting || Bridge.digest-text == "" ? Theme.muted : Theme.ink;
+                    font-size: 15px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        Text { text: "Pesan terbaru di chat ini dikirim ke Google Gemini tanpa nama pengirimnya. Rangkuman AI bisa salah, jadi cek lagi pesannya untuk hal penting."; color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            if Bridge.digest-text != "" && !Bridge.digesting: TextButton { label: "Salin"; clicked => { root.copy-text(Bridge.digest-text); } }
         }
     }
 }

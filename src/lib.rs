@@ -1,5 +1,8 @@
+pub mod ai;
 pub mod autostart;
 pub mod backend;
+pub mod emoji;
+pub mod look;
 pub mod media;
 pub mod model;
 pub mod single;

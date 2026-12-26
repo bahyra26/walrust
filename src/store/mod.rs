@@ -180,15 +180,17 @@ impl Store {
         // Whatever cannot move is already there under `pn`, so the rest can go.
         for sql in [
             "INSERT INTO chats (id, name, is_group, members, expiration, unread, unsent_reads, draft,
-                 muted_until, pinned, archived, marked, started)
+                 muted_until, pinned, archived, marked, started, pinned_message)
              SELECT ?2, name, is_group, members, expiration, unread, unsent_reads, draft,
-                 muted_until, pinned, archived, marked, started
+                 muted_until, pinned, archived, marked, started, pinned_message
              FROM chats WHERE id = ?1
              ON CONFLICT (id) DO UPDATE SET unread = unread + excluded.unread,
                  unsent_reads = unsent_reads + excluded.unsent_reads,
                  pinned = max(pinned, excluded.pinned), marked = max(marked, excluded.marked),
                  archived = max(archived, excluded.archived),
                  muted_until = max(muted_until, excluded.muted_until),
+                 started = max(started, excluded.started),
+                 pinned_message = CASE WHEN pinned_message = '' THEN excluded.pinned_message ELSE pinned_message END,
                  name = CASE WHEN name = '' THEN excluded.name ELSE name END,
                  draft = CASE WHEN draft = '' THEN excluded.draft ELSE draft END",
             "UPDATE OR IGNORE messages SET sender = ?2 WHERE sender = ?1",
@@ -230,6 +232,34 @@ impl Store {
             .prepare_cached("UPDATE chats SET members = ?2 WHERE id = ?1")?
             .execute(params![chat, members])?;
         Ok(())
+    }
+
+    pub fn set_admins(&self, chat: &str, admins: &[String]) -> Result<()> {
+        self.db
+            .prepare_cached("UPDATE chats SET admins = ?2 WHERE id = ?1")?
+            .execute(params![chat, admins.join(" ")])?;
+        Ok(())
+    }
+
+    /// `true` also while the admins are unknown.
+    pub fn may_manage(&self, chat: &str, person: &str) -> Result<bool> {
+        let admins: Option<String> = self
+            .db
+            .prepare_cached("SELECT admins FROM chats WHERE id = ?1")?
+            .query_row([chat], |r| r.get(0))
+            .optional()?;
+        let admins = admins.unwrap_or_default();
+        let mut admins = admins.split_whitespace().peekable();
+        if admins.peek().is_none() {
+            return Ok(true);
+        }
+        for admin in admins {
+            // Both ids of a person can become known only later.
+            if self.canonical(admin)? == person {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub fn set_expiration(&self, chat: &str, seconds: u32) -> Result<()> {
@@ -419,6 +449,9 @@ impl Store {
                 "enter_sends" => found.enter_sends = value != 0,
                 "keep_running" => found.keep_running = value != 0,
                 "wallpaper" => found.wallpaper = value as i32,
+                "doodles" => found.doodles = value != 0,
+                "accent" => found.accent = value as u32 & 0xff_ffff,
+                "language" => found.language = value as i32,
                 "text_size" => found.text_size = value.clamp(80, 160) as u32,
                 _ => {}
             }
@@ -430,7 +463,8 @@ impl Store {
         self.db.execute(
             "INSERT OR REPLACE INTO settings (name, value) VALUES ('theme', ?1),
              ('notify', ?2), ('preview', ?3), ('enter_sends', ?4), ('keep_running', ?5),
-             ('text_size', ?6), ('wallpaper', ?7)",
+             ('text_size', ?6), ('wallpaper', ?7), ('doodles', ?8), ('accent', ?9),
+             ('language', ?10)",
             params![
                 s.theme as i64,
                 s.notify,
@@ -438,7 +472,10 @@ impl Store {
                 s.enter_sends,
                 s.keep_running,
                 s.text_size,
-                s.wallpaper
+                s.wallpaper,
+                s.doodles,
+                s.accent,
+                s.language
             ],
         )?;
         Ok(())
@@ -604,6 +641,18 @@ impl Store {
                 Kind::Document as i64
             ],
         )
+    }
+
+    /// Rows of stickers from all chats, the latest first and each only once.
+    pub fn stickers(&self) -> Result<Vec<i64>> {
+        self.db
+            .prepare_cached(
+                "SELECT max(m.row) FROM messages m JOIN media a ON a.message = m.row
+             WHERE m.kind = ?1 AND m.revoked = 0 AND a.source <> x''
+             GROUP BY a.source ORDER BY max(m.timestamp) DESC LIMIT 40",
+            )?
+            .query_map([Kind::Sticker as i64], |r| r.get(0))?
+            .collect()
     }
 
     pub fn channels(&self) -> Result<Vec<String>> {
@@ -1034,7 +1083,7 @@ impl Store {
             "SELECT c.id, coalesce(nullif(p.name, ''), nullif(c.name, ''), p.push, ''), c.is_group,
                  c.unread, c.draft, m.body, m.kind, m.timestamp, m.mentions, c.marked, c.pinned > 0,
                  c.archived, c.muted_until, t.row, t.timestamp, t.kind, t.body, t.mentions,
-                 t.sender, t.id
+                 t.sender, t.id, m.sender, m.status
              FROM chats c LEFT JOIN messages t ON t.row = (SELECT row FROM messages
                  WHERE c.pinned_message <> '' AND chat = c.id AND id = c.pinned_message
                      AND revoked = 0 LIMIT 1) LEFT JOIN people p ON p.id = c.id LEFT JOIN messages m ON m.row = (
@@ -1076,8 +1125,19 @@ impl Store {
                 }
                 None => None,
             };
+            let last_from = r.get::<_, Option<String>>(20)?;
+            let last_status = match last_from.as_deref() {
+                Some("") => Some(Status::from_i64(r.get(21)?)),
+                _ => None,
+            };
+            let last_sender = match last_from.as_deref() {
+                Some(sender) if is_group && !sender.is_empty() => self.person_name(sender)?,
+                _ => String::new(),
+            };
             found.push(Chat {
                 pinned_message,
+                last_sender,
+                last_status,
                 id,
                 name,
                 is_group,
@@ -1158,7 +1218,7 @@ impl Store {
     }
 
     /// Newest first. Every word must match; the last may be incomplete.
-    pub fn search(&self, query: &str, limit: u32) -> Result<Vec<Message>> {
+    pub fn search(&self, chat: Option<&str>, query: &str, limit: u32) -> Result<Vec<Message>> {
         // Quoting each word keeps user input from being parsed as FTS5 syntax.
         let words: Vec<String> = query
             .split_whitespace()
@@ -1170,12 +1230,12 @@ impl Store {
         }
         let sql = format!(
             "SELECT {MESSAGE_COLUMNS} FROM {MESSAGES} JOIN messages_fts f ON f.rowid = m.row
-             WHERE messages_fts MATCH ?1 ORDER BY m.timestamp DESC, m.row DESC LIMIT ?2"
+             WHERE messages_fts MATCH ?1 AND m.chat = coalesce(?3, m.chat) ORDER BY m.timestamp DESC, m.row DESC LIMIT ?2"
         );
         let found = self
             .db
             .prepare_cached(&sql)?
-            .query_map(params![words.join(" ") + "*", limit], read_message)?
+            .query_map(params![words.join(" ") + "*", limit, chat], read_message)?
             .collect::<Result<Vec<_>>>()?;
         self.with_details(found)
     }

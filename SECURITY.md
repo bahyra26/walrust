@@ -1,0 +1,11 @@
+# Security
+
+Please report security problems privately: open the repository's **Security** tab and choose **Report a vulnerability**. Do not open a public issue, and leave out real phone numbers, session files and chat content.
+
+Only the newest version gets fixes.
+
+What is worth knowing when you look:
+
+- Everything that arrives in a message is untrusted: text, names, file names, links and media.
+- Received files are saved under a safe name and marked as coming from the internet. Types that could run something open their folder instead.
+- Session and messages in `%LOCALAPPDATA%\Walrust` are not encrypted by Walrust. The Gemini API key is, with Windows' own encryption for the user's account.

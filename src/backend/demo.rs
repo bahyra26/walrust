@@ -2,7 +2,7 @@
 use super::{Backend, Updates, handle_local};
 use crate::model::{
     Audience, ChatAction, Command, Connection, Info, Kind, Media, Member, Mention, MessageKey,
-    NewMessage, Picture, PrivacyItem, STATUS, Status, UiUpdate,
+    NewMessage, Picture, PrivacyItem, STATUS, Status, UiUpdate, Wish,
 };
 use crate::store::Store;
 use rusqlite::Result;
@@ -168,7 +168,8 @@ impl DemoBackend {
                 if c == 2 {
                     let video = of("video/mp4", 83, 1280, 720);
                     let voice = of("audio/ogg", 14, 0, 0);
-                    let sticker = of("image/webp", 0, 512, 512);
+                    let mut sticker = of("image/webp", 0, 512, 512);
+                    sticker.source = b"demo".to_vec();
                     s.insert_message(&file(2, "Gladi bersih kemarin", Kind::Video, video))?;
                     s.insert_message(&file(3, "", Kind::Audio, voice))?;
                     s.insert_message(&file(4, "", Kind::Sticker, sticker))?;
@@ -270,8 +271,11 @@ impl DemoBackend {
                 });
                 chat
             }
-            Command::Forward { source, chats } => {
-                if let Some(m) = self.store.message(&source)? {
+            Command::Forward { sources, chats } => {
+                for source in sources {
+                    let Some(m) = self.store.message(&source)? else {
+                        continue;
+                    };
                     for chat in &chats {
                         let media = self.store.media(m.cursor.row)?.map(|f| (m.kind, f));
                         self.send(chat, m.body.clone(), None, true, media)?;
@@ -399,6 +403,7 @@ impl DemoBackend {
                     ChatAction::Timer(seconds) => self.store.set_expiration(&chat, seconds)?,
                     ChatAction::Rename(name) => self.store.upsert_chat(&chat, &name, true)?,
                     ChatAction::Leave
+                    | ChatAction::Describe(_)
                     | ChatAction::Add(_)
                     | ChatAction::Remove(_)
                     | ChatAction::Admin(..) => {
@@ -506,7 +511,58 @@ impl DemoBackend {
                 updates(UiUpdate::Me { id, name });
                 return Ok(());
             }
-            Command::SaveAbout(_) | Command::SavePhoto(_) | Command::LoadChannels => return Ok(()),
+            Command::SaveAbout(_) | Command::SavePhoto { .. } | Command::LoadChannels => {
+                return Ok(());
+            }
+            Command::Wallpaper(file) => {
+                let found = file.and_then(|f| crate::media::load(0, &f, 1600));
+                if let Some(p) = found {
+                    updates(UiUpdate::Wallpaper(p));
+                }
+                return Ok(());
+            }
+            // Asked once, when the window opens.
+            Command::LoadAi => {
+                updates(UiUpdate::Ai(true));
+                for (i, _) in CHATS.iter().enumerate().filter(|(_, c)| c.1) {
+                    let chat = format!("demo-{i}");
+                    self.handle(Command::LoadMembers { chat }, updates)?;
+                }
+                return Ok(());
+            }
+            Command::SaveAiKey(key) => {
+                updates(UiUpdate::Ai(!key.0.is_empty()));
+                return Ok(());
+            }
+            // Made up here: the demo never uses the network.
+            Command::Ask { row, wish } => {
+                let text = match wish {
+                    Wish::Translate => "Contoh terjemahan. Yang asli dibuat Gemini.",
+                    Wish::Shorten => "Contoh rangkuman. Yang asli dibuat Gemini.",
+                };
+                let text = Some(text.into());
+                updates(UiUpdate::Answer { row, text });
+                return Ok(());
+            }
+            Command::Digest { chat, .. } => {
+                let text = "• Kumpul Jumat jam 7 di balai warga.\n• Dina bawa kabel dan air minum.\n• Rani masih menunggu jawabanmu soal spidol.";
+                let text = Some(text.into());
+                updates(UiUpdate::Digest { chat, text });
+                return Ok(());
+            }
+            Command::SendSticker { chat, row } => {
+                let sticker = self.store.media(row)?.map(|m| (Kind::Sticker, m));
+                self.send(&chat, String::new(), None, false, sticker)?;
+                chat
+            }
+            Command::SendContacts { chat, people } => {
+                for p in people {
+                    let number = crate::view::number(&p.address);
+                    let body = format!("Kontak: {}\n{number}", p.name);
+                    self.send(&chat, body, None, false, None)?;
+                }
+                chat
+            }
             Command::StartChat { who } => {
                 let id = if who.contains('@') {
                     who

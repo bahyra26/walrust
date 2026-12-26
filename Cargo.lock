@@ -6113,7 +6113,7 @@ dependencies = [
 
 [[package]]
 name = "walrust"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -6122,10 +6122,13 @@ dependencies = [
  "qrcode",
  "rfd",
  "rusqlite",
+ "rustls",
+ "serde_json",
  "slint",
  "slint-build",
  "tokio",
  "unsafe-libopus",
+ "ureq",
  "whatsapp-rust",
  "windows",
  "windows-registry",

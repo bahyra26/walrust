@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Walrust untuk Windows</title>
+<meta name="description" content="Client WhatsApp tidak resmi untuk Windows yang ringan, ditulis dengan Rust. Kode terbuka, tanpa server, temanya bisa diatur.">
+<meta property="og:title" content="Walrust">
+<meta property="og:description" content="Client WhatsApp tidak resmi untuk Windows yang ringan, ditulis dengan Rust.">
+<meta property="og:image" content="https://bahyra26.github.io/walrust/light.png">
+<link rel="icon" href="logo.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#0f1413);--ink:light-dark(#10201a,#edf4f0);--soft:light-dark(#47584f,#a9bab1);--line:light-dark(#d9e0da,#26332d);--ice:light-dark(#e3f1ea,#14231d);--rust:light-dark(#a5441f,#f0915f);--sea:#0a4a34;--go:light-dark(#157347,#34c77b)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;line-height:1.06;letter-spacing:-.022em;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,5.4vw,64px);font-weight:750;max-width:14ch}
+h2{font-size:clamp(29px,3.6vw,44px);font-weight:700}
+h3{font-size:19px;margin:0 0 6px}
+p{margin:0;max-width:62ch}
+a{color:inherit;text-underline-offset:3px}
+img,svg{max-width:100%;display:block}img{height:auto}
+.band{padding-block:clamp(52px,7vw,104px);padding-inline:max(5vw,16px)}
+.in{max-width:1180px;margin:auto}
+.lead{color:var(--soft);font-size:18px;margin-top:16px}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:24px;font-weight:650;text-decoration:none;background:#fff;color:#0a3b2a}
+.btn.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 1.5px #ffffff80}
+.btn:hover{filter:brightness(.94)}.btn.ghost:hover{background:#ffffff1c;filter:none}
+:focus-visible{outline:3px solid var(--rust);outline-offset:3px}
+
+header{position:relative;background:linear-gradient(#0d5b40,#13805a 62%);color:#fff;overflow:clip}
+nav{display:flex;flex-wrap:wrap;gap:6px 26px;align-items:center;padding:18px max(5vw,16px)}
+nav b{margin-right:auto;font-size:21px}
+nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline}
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;align-items:end;padding:clamp(20px,3vw,44px) max(5vw,16px) 0;max-width:1320px;margin:auto}
+.hero div{padding-bottom:clamp(90px,11vw,170px);position:relative;z-index:1}
+.hero p{font-size:19px;margin:20px 0 28px;color:#e3f5ec;max-width:46ch}
+.go{display:flex;flex-wrap:wrap;gap:12px}
+.walrus{width:min(100%,560px);justify-self:end;position:relative;z-index:1;margin-bottom:-6px}
+.sea{position:absolute;inset:auto 0 0;width:100%;height:clamp(110px,15vw,210px)}
+.shot{background:linear-gradient(var(--sea) 0 46%,var(--bg) 46%);padding:0 max(5vw,16px)}
+.shot img{width:100%;max-width:1180px;margin:auto;border-radius:14px;box-shadow:0 26px 60px #04261a66}
+.shot p{max-width:1180px;margin:14px auto 0;color:var(--soft);font-size:15px}
+
+.bars{margin-top:36px;display:grid;gap:22px}
+.bars div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:end}
+.bars b{font-size:clamp(30px,4.6vw,56px);line-height:1;font-variant-numeric:tabular-nums}
+.bars i{grid-column:1/-1;height:34px;border-radius:6px;background:var(--line)}
+.bars .us i{background:var(--go)}.bars .us b{color:var(--go)}
+.note{font-size:15px;color:var(--soft);margin-top:24px;max-width:none}
+
+.ice{background:var(--ice)}
+.list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px 44px;margin-top:40px}
+.list p{color:var(--soft);font-size:16px}
+.no{max-width:none;margin-top:44px;padding-top:24px;border-top:1px solid var(--line)}
+
+.try{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(28px,5vw,72px);align-items:center}
+.dots{display:flex;flex-wrap:wrap;gap:8px;margin:26px 0 20px;border:0;padding:0}
+.dots button{width:48px;height:48px;border-radius:50%;border:4px solid var(--bg);background:var(--c);cursor:pointer;box-shadow:0 0 0 2px transparent}
+.dots button[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.row button{font:inherit;font-weight:600;min-height:44px;padding:0 20px;border-radius:22px;border:1.5px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.row button:hover{border-color:var(--ink)}
+code{font:15px/1.6 "Cascadia Code",Consolas,monospace;overflow-wrap:anywhere}
+.win{border-radius:16px;overflow:hidden;background:var(--wall);color:var(--wi);box-shadow:0 18px 44px #04261a33;font-size:15.5px}
+.win .top{background:var(--panel);display:flex;gap:12px;align-items:center;padding:12px 16px}
+.win .top span{width:40px;height:40px;border-radius:50%;background:#1d5fa8;color:#fff;display:grid;place-items:center;font-weight:600}
+.win .top small{display:block;color:var(--acc);font-size:13px}
+.win .talk{display:grid;gap:8px;padding:22px 16px}
+.win .talk p{padding:8px 12px;border-radius:9px;background:var(--panel);justify-self:start;max-width:82%}
+.win .talk p.me{background:var(--mine);justify-self:end}
+.win .talk p small{display:block;border-top:1px solid #8886;margin-top:8px;padding-top:6px}
+.win .low{background:var(--panel);padding:10px 14px;display:flex;gap:10px;align-items:center}
+.win .low span{flex:1;background:var(--wall);border-radius:20px;padding:8px 16px;opacity:.75}
+.win .low svg{flex:none;width:40px;height:40px;border-radius:50%;background:var(--acc);padding:10px;stroke:var(--on)}
+
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:clamp(28px,5vw,72px)}
+dl{margin:0}dt{font-weight:650;font-size:18px}dd{margin:4px 0 24px;color:var(--soft)}
+pre{margin:0;background:#0b2219;color:#d9f3e6;border-radius:12px;padding:20px;overflow-x:auto}
+footer{background:var(--sea);color:#e3f5ec}
+footer .in{display:flex;flex-wrap:wrap;gap:20px 40px;align-items:center}
+footer img{width:64px}footer p{flex:1 1 320px;font-size:15px}
+@media(max-width:820px){.list{grid-template-columns:repeat(2,minmax(0,1fr))}.two,.try{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.hero{grid-template-columns:minmax(0,1fr)}.hero div{padding-bottom:0}.walrus{width:78%;justify-self:center}.list{grid-template-columns:minmax(0,1fr)}nav a.x{display:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+  <nav><b>Walrust</b><a class="x" href="#fitur">Fitur</a><a class="x" href="#tema">Tema</a><a class="x" href="#privasi">Privasi</a><a href="https://github.com/bahyra26/walrust">GitHub</a></nav>
+  <div class="hero">
+    <div>
+      <h1>WhatsApp di Windows tanpa membawa browser</h1>
+      <p>Walrust menggambar jendelanya sendiri dan bicara langsung dengan WhatsApp. Kecil, ditulis dengan Rust, dan kodenya terbuka.</p>
+      <span class="go"><a class="btn" href="#coba">Coba di PC-mu</a><a class="btn ghost" href="https://github.com/bahyra26/walrust">Lihat kodenya</a></span>
+    </div>
+    <svg class="walrus" viewBox="0 0 520 430" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Kartun walrus berbaring di atas bongkahan es sambil mengirim chat">
+      <path d="M306 92h132a22 22 0 0 1 22 22v44a22 22 0 0 1-22 22h-86l-34 28 4-28h-16a22 22 0 0 1-22-22v-44a22 22 0 0 1 22-22Z" fill="#fff"/>
+      <path d="M312 124h112M312 150h70" stroke="#13805a" stroke-width="10"/>
+      <path d="M414 150l9 9 18-20" stroke="#0b86c4" stroke-width="7" fill="none"/>
+      <path d="M8 392 42 334q8-12 24-12h378q16 0 26 12l42 58v38H8Z" fill="#f2fbf7"/>
+      <path d="M8 392h504v38H8Z" fill="#b9dccd"/><path d="m42 392 24-28 34 28 40-18 28 18" fill="#b9dccd"/>
+      <g stroke="#3b1a0e" stroke-width="7">
+        <path d="M150 336c4-70 60-98 142-92 92 6 152 40 170 92Z" fill="#a5441f"/>
+        <path d="M430 336c14-26 40-34 62-26-8 8-8 16 0 26Z" fill="#a5441f"/>
+        <path d="M112 100q-6-16 2-26M128 96q-2-18 8-26M144 100q4-14 14-18" fill="none"/>
+        <path d="M128 98c58 0 88 42 88 94 0 54-36 84-88 84s-88-30-88-84c0-52 30-94 88-94Z" fill="#c9582b"/>
+        <path d="M83 246c-2 32 5 58 18 72 11-16 16-40 12-70ZM173 246c2 32-5 58-18 72-11-16-16-40-12-70Z" fill="#fffdf6"/>
+        <path d="M108 248q20 42 40 0Z" fill="#6d1f1a"/>
+        <path d="M128 198c-21-19-78-11-78 28 0 40 61 44 78 19 17 25 78 21 78-19 0-39-57-47-78-28Z" fill="#ffe3bf"/>
+        <path d="M105 188c0-13 46-13 46 0 0 15-15 23-23 23s-23-8-23-23Z" fill="#3b1a0e"/>
+        <path d="M204 336c-6-34 16-52 46-46 22 6 30 26 26 46Z" fill="#c9582b"/>
+      </g>
+      <path d="M66 150c8-19 21-29 36-34" stroke="#ec8a55" stroke-width="10" fill="none"/>
+      <g fill="#3b1a0e"><ellipse cx="88" cy="166" rx="12" ry="15"/><ellipse cx="168" cy="166" rx="12" ry="15"/></g>
+      <g fill="#fff"><circle cx="92" cy="160" r="5"/><circle cx="172" cy="160" r="5"/></g>
+      <path d="M46 212l-26-8M46 228l-27 2M210 212l26-8M210 228l27 2" stroke="#3b1a0e" stroke-width="6"/>
+      <path d="M300 272c40 0 84 12 112 36" stroke="#d8693a" stroke-width="9" fill="none"/>
+    </svg>
+  </div>
+  <svg class="sea" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 72q75-34 150 0t150 0 150 0 150 0 150 0 150 0 150 0 150 0v128H0Z" fill="#1c9a6d"/><path d="M0 116q100-32 200 0t200 0 200 0 200 0 200 0 200 0v84H0Z" fill="#0f6a4a"/><path d="M0 158q75-24 150 0t150 0 150 0 150 0 150 0 150 0 150 0 150 0v42H0Z" fill="#0a4a34"/></svg>
+</header>
+<div class="shot"><img src="light.png" width="1350" height="900" alt="Jendela Walrust: daftar chat di kiri, percakapan grup Keluarga di kanan"><p>Mode demo dengan chat contoh. Jalankan sendiri dengan <code>--demo</code>, tanpa akun dan tanpa internet.</p></div>
+<main>
+<section class="band"><div class="in">
+  <h2>Memori yang dipakai saat diam</h2>
+  <div class="bars">
+    <div class="us"><span>Walrust</span><b><!--ours-->18,7 MB</b><i style="width:3%"></i></div>
+    <div><span>WhatsApp Desktop</span><b>627,3 MB</b><i style="width:100%"></i></div>
+  </div>
+  <p class="note">Memori privat, median 5 pembacaan di satu PC (Windows 11, Ryzen 7 170, RAM 24 GB), termasuk semua proses anak. Walrust versi uji sebelum tampilan sekarang, WhatsApp Desktop 2.2649.103.0. Isi chat dan ukuran jendela keduanya tidak disamakan, jadi ini gambaran, bukan uji terkontrol. Skrip untuk mengukur sendiri ada di repo.</p>
+</div></section>
+<section class="band ice" id="fitur"><div class="in">
+  <h2>Yang sudah bisa dipakai</h2>
+  <div class="list">
+    <div><h3>Chat</h3><p>Pribadi dan grup, dengan riwayat dari HP. Balas, reaksi, sebut nama, teruskan, edit, dan hapus untuk semua.</p></div>
+    <div><h3>File dan suara</h3><p>Foto, video, dokumen, stiker, kontak, dan pesan suara. Tempel atau seret file langsung ke chat.</p></div>
+    <div><h3>Mencari</h3><p>Semua chat sekaligus atau di satu chat saja. Pesan berbintang dan file bersama punya tempat sendiri.</p></div>
+    <div><h3>Grup</h3><p>Buat grup, atur anggota dan admin, ganti foto dan deskripsi, bagikan link undangan, buat polling.</p></div>
+    <div><h3>Status dan saluran</h3><p>Lihat dan balas status, tulis statusmu, ikuti saluran.</p></div>
+    <div><h3>Terjemahan dan rangkuman</h3><p>Pakai API key Google Gemini milikmu. Hanya jalan saat kamu menekannya.</p></div>
+  </div>
+  <p class="no"><b>Belum ada:</b> telepon dan video call, komunitas, membuat acara, mengirim lokasi, kunci chat. Sebagian besar fitur di atas baru diuji dengan chat contoh. Masuk, riwayat, dan kirim pesan sudah dipakai dengan akun sungguhan.</p>
+</div></section>
+<section class="band" id="tema"><div class="in try">
+  <div>
+    <h2>Pilih warnamu, lalu bagikan</h2>
+    <p class="lead">Satu warna cukup. Walrust menghitung sisanya supaya teks tetap terbaca di mode terang dan gelap. Kode di bawah bisa ditempel di Pengaturan, bagian Tampilan.</p>
+    <div class="dots" role="group" aria-label="Warna" id="dots"></div>
+    <div class="row"><code id="code">walrust-1DAA61-1-0-1</code><button id="copy">Salin kode</button><button id="mode" aria-pressed="false">Gelap</button></div>
+  </div>
+  <div class="win" id="win">
+    <div class="top"><span>D</span><div><b>Dina</b><small>online</small></div></div>
+    <div class="talk"><p>Besok jadi kumpul jam 7?</p><p class="me">Jadi, aku bawa kabel sama spidol ya</p><p>See you at the community hall!<small>Sampai ketemu di balai warga!</small></p></div>
+    <div class="low"><span>Tulis pesan</span><svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5.5M6 11l6-6 6 6"/></svg></div>
+  </div>
+</div></section>
+<section class="band ice" id="privasi"><div class="in two">
+  <div><h2>Chatmu tidak lewat server kami, karena server itu tidak ada</h2></div>
+  <dl>
+    <dt>Langsung ke WhatsApp</dt><dd>Tidak ada akun Walrust, analitik, atau laporan crash.</dd>
+    <dt>Disimpan di PC-mu</dt><dd>Sesi, pesan, dan file ada di <code>%LOCALAPPDATA%\Walrust</code>. Walrust tidak mengenkripsinya, jadi siapa pun yang bisa membuka akun Windows-mu bisa membacanya. Keluar dari Walrust menghapus semuanya.</dd>
+    <dt>AI hanya kalau diminta</dt><dd>Menekan Terjemahkan atau Rangkum mengirim teks itu ke Google. Nama pengirim diganti P1, P2, dan seterusnya. API key disimpan terenkripsi oleh Windows.</dd>
+    <dt>Tidak resmi</dt><dd>WhatsApp bisa membatasi atau memblokir akun yang memakai client tidak resmi. Coba dulu dengan nomor cadangan.</dd>
+  </dl>
+</div></section>
+<section class="band" id="coba"><div class="in two">
+  <div><h2>Bangun sendiri, lalu ikut memperbaikinya</h2><p class="lead">Butuh <a href="https://rustup.rs">Rust</a> 1.95 dan Visual Studio C++ build tools. Tema baru cukup satu baris kode. <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md">Panduan ikut berkontribusi</a> menjelaskan letak semuanya.</p></div>
+  <pre><code>git clone https://github.com/bahyra26/walrust
+cd walrust
+
+# Chat contoh, tanpa akun
+cargo run --profile quick -- --demo
+
+# Versi kecil untuk dipakai
+cargo build --release --locked --bin walrust</code></pre>
+</div></section>
+</main>
+<footer class="band"><div class="in"><img src="logo.png" alt=""><p>Walrust berlisensi GPL-3.0. Tidak dibuat oleh dan tidak berafiliasi dengan WhatsApp atau Meta. WhatsApp adalah merek dagang pemiliknya.</p><a href="https://github.com/bahyra26/walrust">github.com/bahyra26/walrust</a></div></footer>
+<script>
+{
+// The same sums as src/look.rs.
+const colors=[['Hijau','1DAA61'],['Toska','0F9D8A'],['Biru','2F7DE1'],['Nila','4F5BD5'],['Ungu','8B5CF6'],['Merah muda','E0457B'],['Merah','D93636'],['Oranye','E8792B'],['Walrus','F5B81C'],['Abu-abu','64748B']];
+const $=id=>document.getElementById(id),white=[1,1,1],black=[.04,.07,.05],panel=[.086,.09,.09];
+const rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255),css=c=>`rgb(${c.map(v=>Math.round(v*255))})`;
+const mix=(a,b,p)=>a.map((v,i)=>v*p+b[i]*(1-p));
+const light=c=>{const [r,g,b]=c.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b};
+const contrast=(a,b)=>{const x=light(a),y=light(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+const until=(c,to,from,n)=>{for(let i=0;i<=20;i++){const m=mix(to,c,i/20);if(contrast(m,from)>=n)return m}return to};
+let color='1DAA61',dark=false;
+function show(){
+  const base=rgb(color),green=color=='1DAA61';
+  const acc=dark?until(base,white,panel,4.5):until(base,black,white,4.5);
+  const mine=dark?(green?rgb('144D37'):until(mix(base,panel,.42),black,white,9)):(green?rgb('D9FDD3'):mix(base,white,.2));
+  const set={acc:css(acc),on:css(contrast(acc,white)>=4.5?white:black),mine:css(mine),panel:dark?'#242626':'#fff',wall:dark?'#161717':'#f5f1eb',wi:dark?'#fafafa':'#14171a'};
+  for(const k in set)$('win').style.setProperty('--'+k,set[k]);
+  $('code').textContent=`walrust-${color}-${dark?2:1}-0-1`;
+  $('mode').setAttribute('aria-pressed',dark);$('mode').textContent=dark?'Terang':'Gelap';
+  for(const b of $('dots').children)b.setAttribute('aria-pressed',b.dataset.c==color);
+}
+$('dots').innerHTML=colors.map(([n,c])=>`<button style="--c:#${c}" data-c="${c}" aria-label="${n}" title="${n}"></button>`).join('');
+$('dots').onclick=e=>{if(e.target.dataset.c){color=e.target.dataset.c;show()}};
+$('mode').onclick=()=>{dark=!dark;show()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').textContent);$('copy').textContent='Tersalin'}catch{getSelection().selectAllChildren($('code'));$('copy').textContent='Tekan Ctrl+C'}setTimeout(()=>$('copy').textContent='Salin kode',1600)};
+show();
+}
+</script>
+</body>
+</html>

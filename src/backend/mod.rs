@@ -1,8 +1,8 @@
 pub mod demo;
 pub mod wa;
 
-use crate::model::{Command, UiUpdate};
-use crate::store::{PAGE, Store};
+use crate::model::{Command, STATUS, UiUpdate};
+use crate::store::{MOST, PAGE, Store};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// Delivers an update to the UI; must be callable from the backend's thread.
@@ -45,10 +45,15 @@ pub(crate) fn handle_local(
         }),
         Command::LoadSettings => updates(UiUpdate::Settings(store.settings()?)),
         Command::SaveSettings(settings) => store.save_settings(settings)?,
-        Command::Search { query } => updates(UiUpdate::SearchResults {
+        Command::Search { chat, query } => updates(UiUpdate::SearchResults {
+            chat: chat.clone(),
             query: query.clone(),
-            messages: store.search(query, PAGE)?,
+            messages: store.search(chat.as_deref(), query, PAGE)?,
         }),
+        Command::LoadStatuses => {
+            updates(UiUpdate::Statuses(store.messages(STATUS, None, MOST)?));
+        }
+        Command::LoadStickers => updates(UiUpdate::Stickers(store.stickers()?)),
         Command::LoadStarred => updates(UiUpdate::Starred(store.starred()?)),
         Command::LoadShared { chat } => updates(UiUpdate::Shared(store.shared(chat)?)),
         Command::FindPeople { query } => updates(UiUpdate::People(store.find_people(query)?)),

@@ -102,11 +102,11 @@ fn search_matches_prefixes_and_survives_hostile_input() {
         .unwrap();
     s.insert_message(&msg("x", "2", 2, "besok libur")).unwrap();
     assert_eq!(
-        bodies(s.search("BESOK", 10).unwrap()),
+        bodies(s.search(None, "BESOK", 10).unwrap()),
         ["besok libur", "Rapat besok jam tujuh"]
     );
     assert_eq!(
-        bodies(s.search("besok tuj", 10).unwrap()),
+        bodies(s.search(None, "besok tuj", 10).unwrap()),
         ["Rapat besok jam tujuh"]
     );
     for q in [
@@ -119,7 +119,7 @@ fn search_matches_prefixes_and_survives_hostile_input() {
         "-a",
         "'; DROP TABLE chats",
     ] {
-        s.search(q, 10).unwrap();
+        s.search(None, q, 10).unwrap();
     }
 }
 
@@ -129,12 +129,12 @@ fn edit_and_revoke_update_search_and_respect_the_sender() {
     s.insert_message(&msg("x", "1", 1, "rahasia")).unwrap();
     assert!(!s.edit_message(&key("y", "1"), "forged", &[]).unwrap());
     assert!(s.edit_message(&key("x", "1"), "diedit", &[]).unwrap());
-    assert!(s.search("rahasia", 10).unwrap().is_empty());
+    assert!(s.search(None, "rahasia", 10).unwrap().is_empty());
     assert!(s.revoke_message(&key("x", "1")).unwrap());
     assert!(!s.edit_message(&key("x", "1"), "back", &[]).unwrap());
     let m = s.messages("a", None, 1).unwrap().remove(0);
     assert!(m.revoked && m.body.is_empty());
-    assert!(s.search("diedit", 10).unwrap().is_empty());
+    assert!(s.search(None, "diedit", 10).unwrap().is_empty());
 }
 
 #[test]
@@ -217,7 +217,7 @@ fn loading_from_a_target_includes_it_and_the_newest() {
         s.insert_message(&msg("x", &i.to_string(), i, &i.to_string()))
             .unwrap();
     }
-    let target = s.search("50", 1).unwrap()[0].cursor;
+    let target = s.search(None, "50", 1).unwrap()[0].cursor;
     let loaded = s.messages_from("a", target).unwrap();
     assert_eq!((loaded[0].body.as_str(), loaded.len()), ("30", 370));
 }
@@ -313,4 +313,60 @@ fn reloading_covers_everything_from_the_first_message_on() {
     let again = s.messages_since("a", first).unwrap();
     assert_eq!((again.len(), again[0].cursor), (130, first));
     assert_eq!(again[10].reactions.len(), 1);
+}
+
+#[test]
+fn stickers_are_listed_once_and_only_if_they_can_be_sent_again() {
+    let s = store();
+    for (id, time, source) in [("1", 1, "x"), ("2", 2, "y"), ("3", 3, "x"), ("4", 4, "")] {
+        let mut m = msg("x", id, time, "");
+        m.kind = Kind::Sticker;
+        m.media = Some(Media {
+            source: source.into(),
+            ..Media::default()
+        });
+        s.insert_message(&m).unwrap();
+    }
+    let rows = s.stickers().unwrap();
+    let times: Vec<_> = rows
+        .iter()
+        .map(|r| s.message_at(*r).unwrap().unwrap().cursor.timestamp)
+        .collect();
+    assert_eq!(times, [3, 2]);
+}
+
+#[test]
+fn a_search_can_stay_in_one_chat() {
+    let s = store();
+    s.upsert_chat("b", "Budi", false).unwrap();
+    s.insert_message(&msg("x", "1", 1, "rapat")).unwrap();
+    let mut other = msg("x", "2", 2, "rapat juga");
+    other.key.chat = "b".into();
+    s.insert_message(&other).unwrap();
+    assert_eq!(s.search(None, "rapat", 10).unwrap().len(), 2);
+    let found = s.search(Some("b"), "rapat", 10).unwrap();
+    assert_eq!(bodies(found), ["rapat juga"]);
+}
+
+#[test]
+fn joining_two_ids_keeps_the_pinned_message_and_admins() {
+    let s = store();
+    s.upsert_chat("7@lid", "", false).unwrap();
+    s.insert_message(&NewMessage {
+        key: MessageKey {
+            chat: "7@lid".into(),
+            ..key("7@lid", "1")
+        },
+        ..msg("7@lid", "1", 1, "alamat")
+    })
+    .unwrap();
+    s.set_pinned_message("7@lid", "1").unwrap();
+    s.set_admins("a", &["7@lid".into()]).unwrap();
+    let pn = "62811@s.whatsapp.net";
+    assert!(!s.may_manage("a", pn).unwrap());
+    s.link("7@lid", pn).unwrap();
+    assert!(s.may_manage("a", pn).unwrap() && s.may_manage("b", pn).unwrap());
+    let chats = s.chats().unwrap();
+    let chat = chats.iter().find(|c| c.id == pn).unwrap();
+    assert_eq!(chat.pinned_message.as_ref().unwrap().line, "alamat");
 }

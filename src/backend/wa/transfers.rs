@@ -1,0 +1,210 @@
+//! Files on their way to and from WhatsApp, and what is done with them here.
+use super::*;
+
+pub(super) const WALLPAPER: &str = "wallpaper.jpg";
+const WALLPAPER_SIDE: u32 = 1600;
+
+impl Engine<'_> {
+    /// Keeps a copy, so that the original can be moved or deleted.
+    pub(super) fn wallpaper(&self, file: Option<PathBuf>) {
+        let kept = self.home.join(WALLPAPER);
+        self.ask(|_| async move {
+            let work = move || {
+                if let Some(file) = file
+                    && let Err(e) = crate::media::save_smaller(&file, &kept, WALLPAPER_SIDE)
+                {
+                    return Some(From::Problem(e));
+                }
+                let picture = crate::media::load(0, &kept, WALLPAPER_SIDE)?;
+                Some(From::Told(vec![UiUpdate::Wallpaper(picture)]))
+            };
+            tokio::task::spawn_blocking(work).await.ok().flatten()
+        });
+    }
+
+    /// Copies our files into the media folder, then queues them one after the other.
+    pub(super) fn prepare(
+        &self,
+        chat: String,
+        files: Vec<PathBuf>,
+        kind: Kind,
+        mut caption: String,
+        mut quoted_id: Option<String>,
+        mut mentions: Vec<String>,
+    ) {
+        let Some(n) = &self.network else { return };
+        let (inbox, folder) = (n.inbox.clone(), self.folder.clone());
+        tokio::task::spawn_blocking(move || {
+            for file in files {
+                let prepared = match kind {
+                    Kind::Image => media::prepare_photo(&folder, &file),
+                    Kind::Video => media::prepare_video(&folder, &file),
+                    _ => media::prepare_document(&folder, &file),
+                };
+                let answer = prepared.map(|media| {
+                    let caption = std::mem::take(&mut caption);
+                    Outgoing {
+                        chat: chat.clone(),
+                        kind,
+                        body: ingest::with_name(&media.name, &caption),
+                        mentions: std::mem::take(&mut mentions),
+                        quoted_id: quoted_id.take(),
+                        forwarded: false,
+                        media: Some(media),
+                    }
+                });
+                let _ = inbox.send(match answer {
+                    Ok(outgoing) => From::Prepared(Box::new(outgoing)),
+                    Err(problem) => From::Problem(problem),
+                });
+            }
+        });
+    }
+
+    pub(super) fn upload(&self, row: i64, id: String, media: Media) {
+        let folder = self.folder.clone();
+        self.ask(|client| async move {
+            let limit = transfer_time(media.size);
+            let sent = timeout(limit, files::upload(&client, &folder, row, &media)).await;
+            let source = sent.ok().flatten();
+            Some(From::Uploaded { row, id, source })
+        });
+    }
+
+    /// Does `then` with a message's file, after downloading it if necessary.
+    pub(super) fn with_file(&mut self, row: i64, then: Then) -> Result<()> {
+        let Some(media) = self.store.media(row)? else {
+            self.no_file(row, then);
+            return Ok(());
+        };
+        if !media.file.is_empty() {
+            let path = self.folder.join(&media.file);
+            if path.exists() {
+                self.use_file(row, path, &media, then);
+                return Ok(());
+            }
+            self.store.forget_file(row)?;
+        }
+        if let (Then::Show { full: false, .. }, false) = (&then, media.thumbnail.is_empty())
+            && let Some(preview) = media::load_thumbnail(row, &media.thumbnail)
+        {
+            (self.updates)(UiUpdate::Picture(preview));
+        }
+        let message = self.store.message_at(row)?;
+        let (true, false, Some(m)) = (self.online, media.source.is_empty(), message) else {
+            self.no_file(row, then);
+            return Ok(());
+        };
+        let Ok(chat) = m.key.chat.parse() else {
+            self.no_file(row, then);
+            return Ok(());
+        };
+        if !matches!(then, Then::Show { .. }) {
+            (self.updates)(UiUpdate::Busy { row, busy: true });
+        }
+        let waiting = self.fetching.entry(row).or_default();
+        waiting.push(then);
+        if waiting.len() > 1 {
+            return Ok(());
+        }
+        let origin = files::Origin {
+            chat,
+            author: m.address.parse().ok().filter(|_| !m.key.from_me()),
+            id: m.key.id,
+        };
+        let folder = self.folder.clone();
+        self.ask(|client| async move {
+            let limit = transfer_time(media.size);
+            let found = files::download(&client, &folder, row, &media, origin);
+            Some(From::Fetched(
+                row,
+                timeout(limit, found).await.ok().flatten(),
+            ))
+        });
+        Ok(())
+    }
+
+    pub(super) fn no_file(&self, row: i64, then: Then) {
+        if matches!(then, Then::Show { .. }) {
+            return (self.updates)(UiUpdate::PictureFailed(row));
+        }
+        self.error(if self.online {
+            "File ini sudah tidak ada di WhatsApp. Coba buka chat ini di HP."
+        } else {
+            "Sedang offline. Coba lagi setelah tersambung."
+        });
+    }
+
+    pub(super) fn fetched(
+        &mut self,
+        row: i64,
+        found: Option<(String, Option<Vec<u8>>)>,
+    ) -> Result<()> {
+        let waiting = self.fetching.remove(&row).unwrap_or_default();
+        (self.updates)(UiUpdate::Busy { row, busy: false });
+        if let Some((file, source)) = found {
+            if let Some(source) = source {
+                self.store.set_source(row, &source)?;
+            }
+            // The message can be deleted while its file is on the way.
+            if !self.store.set_file(row, &file)? {
+                media::delete(&self.folder, &file);
+            }
+        }
+        match self.store.media(row)?.filter(|m| !m.file.is_empty()) {
+            Some(media) => {
+                for then in waiting {
+                    self.use_file(row, self.folder.join(&media.file), &media, then);
+                }
+            }
+            None => waiting.into_iter().for_each(|then| self.no_file(row, then)),
+        }
+        Ok(())
+    }
+
+    pub(super) fn use_file(&self, row: i64, path: PathBuf, media: &Media, then: Then) {
+        let Some(n) = &self.network else { return };
+        let (inbox, decoding) = (n.inbox.clone(), n.decoding.clone());
+        let untrusted = !media.name.is_empty();
+        let sticker = media.mime == "image/webp" && !untrusted;
+        if matches!(then, Then::Play) {
+            return (self.updates)(UiUpdate::Play { row, path });
+        }
+        tokio::spawn(async move {
+            let _turn = match &then {
+                Then::Show { .. } => decoding.acquire_owned().await.ok(),
+                _ => None,
+            };
+            let work = tokio::task::spawn_blocking(move || match then {
+                Then::Show { side, full } => {
+                    let picture = match sticker {
+                        true => media::load_sticker(row, &path, side),
+                        false => media::load(row, &path, side),
+                    };
+                    Some(From::Decoded(row, picture.map(|p| Picture { full, ..p })))
+                }
+                Then::Play => None,
+                Then::Open => media::open(&path)
+                    .err()
+                    .map(|e| From::Problem(format!("File tidak bisa dibuka: {e}"))),
+                Then::Save(to) => match std::fs::copy(&path, &to) {
+                    Ok(_) => {
+                        if untrusted {
+                            media::mark_untrusted(&to);
+                        }
+                        None
+                    }
+                    Err(e) => Some(From::Problem(format!("File tidak bisa disimpan: {e}"))),
+                },
+            });
+            if let Ok(Some(answer)) = work.await {
+                let _ = inbox.send(answer);
+            }
+        });
+    }
+}
+
+/// Generous, but a stalled transfer must end some day: 64 kB per second at least.
+fn transfer_time(size: u64) -> Duration {
+    Duration::from_secs(120 + size / (64 << 10))
+}

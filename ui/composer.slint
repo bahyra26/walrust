@@ -25,38 +25,9 @@ export component Composer inherits Rectangle {
         }
     }
 
-    emoji := PopupWindow {
-        x: 12px;
-        y: -196px;
-        width: 336px;
-        height: 188px;
-        Rectangle {
-            background: Theme.panel;
-            border-radius: 12px;
-            border-width: 1px;
-            border-color: Theme.line;
-            for e[i] in ["😀", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔", "😅", "😭",
-                "😢", "😡", "😱", "😴", "🥲", "🙄", "👍", "👎", "👌", "🙏",
-                "👏", "💪", "👋", "🤝", "❤️", "💔", "🔥", "✨", "🎉", "🎂",
-                "✅", "❌", "⚠️", "💯", "☕", "🍜", "🏠", "🚗", "📷", "💻"]: Rectangle {
-                x: 8px + mod(i, 8) * 40px;
-                y: 6px + floor(i / 8) * 35px;
-                width: 38px;
-                height: 34px;
-                border-radius: 8px;
-                background: pick.has-hover ? Theme.selected : transparent;
-                accessible-role: button;
-                accessible-label: e;
-                accessible-action-default => { pick.clicked(); }
-                pick := TouchArea {
-                    clicked => {
-                        Bridge.insert(input.text, input.cursor-position-byte-offset, e);
-                        input.focus();
-                    }
-                }
-                Text { text: e; font-size: 20px; }
-            }
-        }
+    public function insert(e: string) {
+        Bridge.insert(input.text, input.cursor-position-byte-offset, e);
+        input.focus();
     }
 
     layout := VerticalLayout {
@@ -123,12 +94,13 @@ export component Composer inherits Rectangle {
                     Menu {
                         MenuItem { title: "Foto dan video…"; activated => { Bridge.attach(true); } }
                         if !Bridge.is-status: MenuItem { title: "Dokumen…"; activated => { Bridge.attach(false); } }
+                        if !Bridge.is-status: MenuItem { title: "Kontak…"; activated => { Bridge.open-contacts(); } }
                         if !Bridge.is-status: MenuItem { title: "Polling…"; activated => { Bridge.making-poll = true; } }
                     }
                     IconButton {
                         label: "Lampirkan";
                         icon: "M 12 5 V 19 M 5 12 H 19";
-                        clicked => { parent.show({ x: 0px, y: Bridge.is-status ? -40px : -104px }); }
+                        clicked => { parent.show({ x: 0px, y: Bridge.is-status ? -40px : -136px }); }
                     }
                 }
             }
@@ -136,15 +108,15 @@ export component Composer inherits Rectangle {
                 alignment: end;
                 padding-bottom: 2px;
                 IconButton {
-                    label: "Emoji";
+                    label: "Emoji dan stiker";
                     icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 A 8.5 8.5 0 1 0 12 3.5 M 8.5 14 A 4.2 4.2 0 0 0 15.5 14 M 9 9.5 V 10 M 15 9.5 V 10";
-                    clicked => { emoji.show(); }
+                    clicked => { Bridge.emoji-open = !Bridge.emoji-open; if !Bridge.emoji-open { input.focus(); } }
                 }
             }
             field := Rectangle {
                 horizontal-stretch: 1;
                 height: clamp(input.preferred-height + 20px, 40px, 148px);
-                border-radius: 12px;
+                border-radius: 20px;
                 background: Theme.field;
                 clip: true;
                 Text {
@@ -185,6 +157,7 @@ export component Composer inherits Rectangle {
                             root.submit();
                             return accept;
                         }
+                        if e.text == Key.Escape && Bridge.emoji-open { Bridge.emoji-open = false; return accept; }
                         if e.text == Key.Escape && Bridge.mode != ComposerMode.new {
                             Bridge.cancel-mode();
                             return accept;
@@ -202,7 +175,7 @@ export component Composer inherits Rectangle {
                 send := Rectangle {
                     width: 40px;
                     height: 40px;
-                    border-radius: 12px;
+                    border-radius: 20px;
                     background: root.ready ? Theme.accent : Theme.field;
                     IconButton {
                         width: 40px;

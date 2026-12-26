@@ -208,6 +208,10 @@ pub struct Chat {
     /// The message pinned at the top, in one line.
     pub pinned_message: Option<Pinned>,
     pub draft: String,
+    /// Who wrote the last message; empty if it was us.
+    pub last_sender: String,
+    /// How far our own last message has come.
+    pub last_status: Option<Status>,
     pub last_body: String,
     pub last_kind: Option<Kind>,
     pub last_timestamp: i64,
@@ -267,6 +271,8 @@ pub enum ChatAction {
     Add(Vec<String>),
     Remove(String),
     Admin(String, bool),
+    /// An empty one is removed.
+    Describe(String),
     Leave,
 }
 
@@ -344,6 +350,29 @@ pub struct Settings {
     pub text_size: u32,
     /// Colour behind the messages, 0 for the usual one.
     pub wallpaper: i32,
+    /// Small drawings on that colour.
+    pub doodles: bool,
+    /// The main colour, as 0xRRGGBB.
+    pub accent: u32,
+    /// What texts are translated to, as an index of [`crate::ai::LANGUAGES`].
+    pub language: i32,
+}
+
+/// Something that must not show up in logs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret")
+    }
+}
+
+/// What the AI helper can do with a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wish {
+    Translate,
+    Shorten,
 }
 
 impl Default for Settings {
@@ -356,6 +385,9 @@ impl Default for Settings {
             keep_running: true,
             text_size: 100,
             wallpaper: 0,
+            doodles: true,
+            accent: 0x1d_aa61,
+            language: 0,
         }
     }
 }
@@ -407,6 +439,8 @@ pub enum Command {
         side: u32,
     },
     Search {
+        /// Only in this chat.
+        chat: Option<String>,
         query: String,
     },
     SaveDraft {
@@ -490,7 +524,38 @@ pub enum Command {
     },
     SaveName(String),
     SaveAbout(String),
-    SavePhoto(PathBuf),
+    /// `None` removes the photo; `group` is a group we manage, or else it is our own.
+    SavePhoto {
+        group: Option<String>,
+        file: Option<PathBuf>,
+    },
+    /// Status updates of everybody.
+    LoadStatuses,
+    /// Stickers seen in chats, to be sent again.
+    LoadStickers,
+    SendSticker {
+        chat: String,
+        row: i64,
+    },
+    SendContacts {
+        chat: String,
+        people: Vec<Mention>,
+    },
+    /// `None` loads the one saved before.
+    Wallpaper(Option<PathBuf>),
+    /// Whether there is a key for the AI helper.
+    LoadAi,
+    /// An empty one is forgotten.
+    SaveAiKey(Secret),
+    Ask {
+        row: i64,
+        wish: Wish,
+    },
+    /// Sums up this many of the newest messages.
+    Digest {
+        chat: String,
+        count: u32,
+    },
     LoadPrivacy,
     LoadChannels,
     /// Files in a chat.
@@ -515,7 +580,8 @@ pub enum Command {
         target: MessageKey,
     },
     Forward {
-        source: MessageKey,
+        /// Oldest first.
+        sources: Vec<MessageKey>,
         chats: Vec<String>,
     },
     React {
@@ -578,6 +644,7 @@ pub enum UiUpdate {
         picture: Option<Picture>,
     },
     SearchResults {
+        chat: Option<String>,
         query: String,
         messages: Vec<Message>,
     },
@@ -592,6 +659,29 @@ pub enum UiUpdate {
     Typing {
         chat: String,
         names: Vec<String>,
+    },
+    /// Whether a person has WhatsApp open, or when they last had. Both can be hidden.
+    Presence {
+        chat: String,
+        online: bool,
+        last_seen: Option<i64>,
+    },
+    /// Oldest first.
+    Statuses(Vec<Message>),
+    /// The photo behind the messages.
+    Wallpaper(Picture),
+    /// Rows of messages, the latest first.
+    Stickers(Vec<i64>),
+    /// Whether the AI helper can be used.
+    Ai(bool),
+    /// `None` if that failed; why is told as an error.
+    Answer {
+        row: i64,
+        text: Option<String>,
+    },
+    Digest {
+        chat: String,
+        text: Option<String>,
     },
     /// Members of a group except us, by name.
     Members {

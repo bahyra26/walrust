@@ -4,25 +4,27 @@ import { Bridge } from "bridge.slint";
 export global Theme {
     // Follows Palette, which follows Windows until the user picks a theme.
     out property <bool> dark: Palette.background.to-hsv().value < 0.5;
-    out property <color> ink: dark ? #eceef1 : #191c21;
-    out property <color> muted: dark ? #a0a7b1 : #5c6470;
-    out property <color> canvas: dark ? #14171b : #e9ecef;
+    out property <color> ink: dark ? #fafafa : #14171a;
+    out property <color> muted: dark ? #a3a8ab : #5b6167;
+    // The rail, and what lies behind everything.
+    out property <color> canvas: dark ? #1d1f1f : #f7f5f3;
     // Behind the messages, as chosen in the settings.
     public pure function wall(i: int) -> color {
-        return i == 1 ? (dark ? #1d1a13 : #f3ead6) : i == 2 ? (dark ? #131c1a : #dfece6)
-            : i == 3 ? (dark ? #16192a : #e2e6f4) : canvas;
+        return i == 1 ? (dark ? #1b1812 : #f0e4cb) : i == 2 ? (dark ? #0f1a16 : #dcebe2)
+            : i == 3 ? (dark ? #12172a : #dfe6f5) : i == 4 ? mine.mix(dark ? #101111 : #ffffff, 45%) : (dark ? #161717 : #f5f1eb);
     }
-    out property <color> panel: dark ? #1c2025 : #ffffff;
-    out property <color> field: dark ? #282d34 : #f0f2f4;
-    out property <color> hover: dark ? #252a31 : #f3f5f7;
-    out property <color> selected: dark ? #30363e : #e6eaee;
-    out property <color> line: dark ? #2d333b : #dde1e6;
-    out property <color> accent: #f5b81c;
-    out property <color> on-accent: #231a00;
-    out property <color> mine: dark ? #4b3b0d : #ffe7a3;
-    out property <color> theirs: dark ? #262b32 : #ffffff;
+    out property <color> panel: dark ? #161717 : #ffffff;
+    out property <color> field: dark ? #2a2c2c : #f4f3f1;
+    out property <color> hover: dark ? #212323 : #f6f5f4;
+    out property <color> selected: dark ? #2e3131 : #eeecea;
+    out property <color> line: dark ? #2b2d2d : #e6e3df;
+    // Worked out from the chosen colour so that everything on it stays readable.
+    out property <color> accent: dark ? Bridge.look.dark-accent : Bridge.look.light-accent;
+    out property <color> on-accent: dark ? Bridge.look.dark-on : Bridge.look.light-on;
+    out property <color> mine: dark ? Bridge.look.dark-mine : Bridge.look.light-mine;
+    out property <color> theirs: dark ? #242626 : #ffffff;
     out property <color> link: dark ? #8fc1ff : #0b57b0;
-    out property <color> read: dark ? #7db8ff : #1565c8;
+    out property <color> read: dark ? #53bdeb : #0277b5;
     out property <color> danger: dark ? #ff9d92 : #b3261e;
 
     public pure function tint(i: int) -> color {
@@ -60,7 +62,7 @@ export component IconButton inherits Rectangle {
     callback clicked;
     width: 36px;
     height: 36px;
-    border-radius: 10px;
+    border-radius: self.height / 2;
     background: touch.has-hover && root.enabled ? Theme.selected : transparent;
     border-width: focus.has-focus ? 2px : 0px;
     border-color: Theme.ink;
@@ -96,20 +98,22 @@ export component Field inherits Rectangle {
     in property <string> hint;
     in-out property <string> text <=> input.text;
     in property <bool> multi-line;
+    in property <bool> secret;
     callback edited(text: string);
     callback accepted();
     public function take-focus() { input.focus(); }
     height: root.multi-line ? 120px : 40px;
-    border-radius: 10px;
+    border-radius: root.multi-line ? 12px : 20px;
     background: Theme.field;
     border-width: input.has-focus ? 2px : 0px;
     border-color: Theme.accent;
     clip: true;
-    Text { x: 12px; y: 11px; text: root.hint; color: Theme.muted; font-size: 14px; visible: input.text == ""; accessible-role: none; }
+    Text { x: 16px; y: 9.5px; text: root.hint; color: Theme.muted; font-size: 14px; visible: input.text == ""; accessible-role: none; }
     input := TextInput {
-        x: 12px;
-        y: 11px;
-        width: parent.width - 24px;
+        x: 16px;
+        y: 9.5px;
+        width: parent.width - 32px;
+        input-type: root.secret ? InputType.password : InputType.text;
         height: parent.height - 16px;
         single-line: !root.multi-line;
         wrap: root.multi-line ? word-wrap : no-wrap;
@@ -130,7 +134,7 @@ export component TextButton inherits Rectangle {
     callback clicked;
     height: 38px;
     width: text.preferred-width + 32px;
-    border-radius: 10px;
+    border-radius: self.height / 2;
     background: touch.has-hover ? root.fill.mix(root.ink, 90%) : root.fill;
     border-width: focus.has-focus ? 2px : 0px;
     border-color: Theme.ink;
@@ -155,9 +159,57 @@ export component Avatar inherits Rectangle {
     property <image> photo: Bridge.avatar(root.chat, Bridge.avatar-version);
     width: 44px;
     height: 44px;
-    border-radius: 14px;
-    background: Theme.tint(root.tint);
-    Text { text: root.initials; color: white; font-size: 15px; font-weight: 600; accessible-role: none; }
-    clip: true;
+    border-radius: self.width / 2;
+    // Photos arrive already round.
+    background: root.photo.width > 0 ? transparent : Theme.tint(root.tint);
+    if root.photo.width == 0: Text { text: root.initials; color: white; font-size: root.width * 0.35; font-weight: 600; accessible-role: none; }
     if root.photo.width > 0: Image { width: 100%; height: 100%; source: root.photo; image-fit: cover; image-rendering: smooth; accessible-role: none; }
+}
+
+// Shown next to what can be picked.
+export component Check inherits Rectangle {
+    in property <bool> on;
+    in property <bool> round;
+    width: 22px;
+    height: 22px;
+    border-radius: root.round ? 11px : 7px;
+    border-width: root.on ? 0px : 1.5px;
+    border-color: Theme.muted;
+    background: root.on ? Theme.accent : transparent;
+    if root.on: Path { width: 12px; height: 9px; viewbox-width: 12; viewbox-height: 9; stroke: Theme.on-accent; stroke-width: 2px; commands: "M 1 4.5 L 4.5 8 L 11 1"; }
+}
+
+// Heading, words and a way out; for whatever opens over the window.
+export component Sheet inherits Rectangle {
+    in property <string> title;
+    // False if something inside takes the keys instead.
+    in property <bool> takes-focus: true;
+    callback closed();
+    background: #000000.with-alpha(0.5);
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    TouchArea { clicked => { root.closed(); } }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { root.closed(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(440px, parent.width - 24px);
+            height: min(720px, parent.height - 32px);
+            border-radius: 16px;
+            background: Theme.panel;
+            clip: true;
+            TouchArea { }
+            VerticalLayout {
+                HorizontalLayout {
+                    padding: 14px;
+                    padding-left: 24px;
+                    Text { horizontal-stretch: 1; text: root.title; color: Theme.ink; font-size: 19px; font-weight: 700; vertical-alignment: center; overflow: elide; }
+                    IconButton { label: "Tutup"; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { root.closed(); } init => { if root.takes-focus { self.focus(); } } }
+                }
+                @children
+            }
+        }
+    }
 }

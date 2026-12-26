@@ -498,7 +498,11 @@ impl Ingest<'_> {
                     _ => from.sender.clone(),
                 };
                 let id = target.id.as_deref().unwrap_or_default();
-                self.store.revoke_message(&key(author, id))?
+                let sender = &from.sender;
+                let allowed = author == *sender
+                    || sender.is_empty()
+                    || self.store.may_manage(&from.chat, sender)?;
+                allowed && self.store.revoke_message(&key(author, id))?
             }
             Content::React(target, emoji) => {
                 let author = self.reaction_target(&from, target)?;

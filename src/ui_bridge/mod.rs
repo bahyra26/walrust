@@ -1,0 +1,379 @@
+//! Connects the window to a backend. Everything here runs on the UI thread except the
+//! update callback, which only queues and wakes it.
+use crate::backend::Backend;
+use crate::model::{self, Chat, Command, Cursor, Mention, Message, MessageKey, UiUpdate};
+use crate::toast::Toasts;
+use crate::voice::{Player, Recorder};
+use crate::{media, view};
+use connect::connect;
+use pictures::{Avatars, Pictures, round_image, to_image};
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::{cell::RefCell, rc::Rc, sync::mpsc, thread::JoinHandle};
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use ui::{AppWindow, Bridge, ComposerMode, Connection, Palette, Tray};
+
+mod actions;
+mod connect;
+mod pictures;
+mod updates;
+
+#[allow(clippy::all)]
+pub mod ui {
+    slint::include_modules!();
+}
+
+enum Compose {
+    New,
+    Reply(MessageKey),
+    Edit(MessageKey),
+}
+
+/// WhatsApp's own limit.
+const FORWARD_LIMIT: usize = 5;
+
+struct Forward {
+    sources: Vec<MessageKey>,
+    query: String,
+    picked: Vec<String>,
+}
+
+/// What people are chosen for.
+enum Purpose {
+    NewGroup,
+    AddTo(String),
+    /// To send them as contacts to this chat.
+    Contacts(String),
+}
+
+struct Picking {
+    purpose: Purpose,
+    found: Vec<Mention>,
+    picked: Vec<Mention>,
+}
+
+/// Most files sent at once.
+const ATTACH_LIMIT: usize = 30;
+
+/// Lets other threads, and dialogs, talk to the window.
+#[derive(Clone)]
+struct Queue {
+    updates: mpsc::Sender<UiUpdate>,
+    window: slint::Weak<AppWindow>,
+}
+
+impl Queue {
+    fn send(&self, update: UiUpdate) {
+        // Both fail only while the app is closing.
+        let _ = self.updates.send(update);
+        let _ = self
+            .window
+            .upgrade_in_event_loop(|w| w.global::<Bridge>().invoke_wake());
+    }
+}
+
+struct State {
+    window: slint::Weak<AppWindow>,
+    queue: Queue,
+    tray: Option<slint::Weak<Tray>>,
+    toasts: Option<Toasts>,
+    /// Chats with a notification that may still be on screen.
+    notified: HashSet<String>,
+    pictures: Rc<RefCell<Pictures>>,
+    avatars: Rc<RefCell<Avatars>>,
+    /// Whose profile photo is in the viewer.
+    viewing_avatar: Option<String>,
+    settings: model::Settings,
+    /// Started without a window; it appears only if the user has to sign in.
+    hidden: bool,
+    marks: view::Marks,
+    /// Several messages are being chosen.
+    selecting: bool,
+    /// Messages of the open chat with the words looked for, newest first.
+    found: Vec<Message>,
+    /// Those words; `None` when nothing is looked for.
+    find: Option<String>,
+    found_at: usize,
+    /// How many messages were unread in the chat being opened.
+    opened_unread: u32,
+    /// Whether each person is online, or when they last were.
+    presence: HashMap<String, (bool, Option<i64>)>,
+    /// The names under a group's name.
+    group_names: HashMap<String, String>,
+    /// The first update of each person listed.
+    statuses: Vec<Cursor>,
+    ai_ready: bool,
+    /// Our own id.
+    me: String,
+    /// The next photo for behind the messages was just picked.
+    new_wallpaper: bool,
+    /// Files to send, and what as.
+    attachments: Vec<(PathBuf, model::Kind)>,
+    filter: view::Filter,
+    /// The voice message being played, by row.
+    player: Option<(i64, Player)>,
+    /// How fast voice messages are played.
+    speed: f64,
+    recorder: Option<Recorder>,
+    viewing: Option<i64>,
+    picking: Option<Picking>,
+    /// The poll we are voting in, and per option whether it is chosen.
+    voting: Option<(MessageKey, model::Poll, Vec<bool>)>,
+    shared: Vec<Message>,
+    /// Searches for people that are not answered yet.
+    finding: u32,
+    people: Vec<Mention>,
+    /// Enter was pressed after this text.
+    start_first: Option<String>,
+    /// What each row of the privacy settings is about.
+    privacy: Vec<model::PrivacyItem>,
+    /// A chat just started, opened as soon as it is listed.
+    to_open: Option<String>,
+    logged_out: bool,
+    commands: UnboundedSender<Command>,
+    updates: mpsc::Receiver<UiUpdate>,
+    chats: Vec<Chat>,
+    results: Vec<Message>,
+    query: String,
+    current: String,
+    messages: Vec<Message>,
+    /// Message index per visible row.
+    index: Vec<Option<usize>>,
+    compose: Compose,
+    /// Who is typing, per chat.
+    typing: HashMap<String, Vec<String>>,
+    focused: bool,
+    /// Members of the open group; loaded at the first "@".
+    members: Option<Vec<Mention>>,
+    /// Members now offered, and the text being replaced.
+    offered: Vec<Mention>,
+    /// People picked for the message being written.
+    mentioned: Vec<Mention>,
+    /// The text and cursor being written, for when the members arrive.
+    writing: (String, i32),
+    forward: Option<Forward>,
+    to_revoke: Option<MessageKey>,
+    /// A page was requested, or there is nothing older.
+    older_blocked: bool,
+    /// The oldest message is loaded, as far as we know.
+    complete: bool,
+    scroll_to_end: bool,
+}
+
+pub struct App {
+    pub window: AppWindow,
+    tray: Option<Tray>,
+    queue: Queue,
+    backend: JoinHandle<()>,
+    state: std::rc::Weak<RefCell<State>>,
+}
+
+impl App {
+    /// Brings the window to the front; can be called from any thread.
+    pub fn shower(&self) -> impl Fn() + Send + 'static {
+        let queue = self.queue.clone();
+        move || queue.send(UiUpdate::Show(None))
+    }
+
+    /// Shows the window until the app is closed. The backend may still be saving then.
+    /// `hidden` starts in the tray.
+    pub fn run(self, hidden: bool) -> Result<JoinHandle<()>, slint::PlatformError> {
+        if self.tray.is_some() {
+            // The window can be hidden while the app goes on in the tray.
+            if !hidden {
+                self.window.show()?;
+            } else if let Some(state) = self.state.upgrade() {
+                state.borrow_mut().hidden = true;
+            }
+            slint::run_event_loop_until_quit()?;
+        } else {
+            self.window.run()?;
+        }
+        media::forget_pasted();
+        Ok(self.backend)
+    }
+}
+
+/// Creates the window and starts `backend` on its own thread, which ends after the
+/// window is dropped. `desktop` adds the tray icon and notifications.
+pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn std::error::Error>> {
+    let window = AppWindow::new()?;
+    let (commands, receiver) = unbounded_channel();
+    let (queue, updates) = mpsc::channel();
+    let queue = Queue {
+        updates: queue,
+        window: window.as_weak(),
+    };
+    let pictures = Rc::new(RefCell::new(Pictures {
+        commands: commands.clone(),
+        window: window.as_weak(),
+        shown: HashMap::new(),
+        waiting: HashSet::new(),
+        failed: HashSet::new(),
+        clock: 0,
+    }));
+    let avatars = Rc::new(RefCell::new(Avatars {
+        commands: commands.clone(),
+        shown: HashMap::new(),
+        waiting: HashSet::new(),
+        clock: 0,
+    }));
+    let tray = if desktop { Some(Tray::new()?) } else { None };
+    let state = Rc::new(RefCell::new(State {
+        window: window.as_weak(),
+        queue: queue.clone(),
+        tray: tray.as_ref().map(|t| t.as_weak()),
+        // Without them everything else still works.
+        toasts: desktop.then(Toasts::new).and_then(Result::ok),
+        notified: HashSet::new(),
+        pictures: pictures.clone(),
+        avatars: avatars.clone(),
+        viewing_avatar: None,
+        settings: Default::default(),
+        hidden: false,
+        marks: Default::default(),
+        selecting: false,
+        found: vec![],
+        find: None,
+        found_at: 0,
+        opened_unread: 0,
+        presence: HashMap::new(),
+        group_names: HashMap::new(),
+        statuses: vec![],
+        ai_ready: false,
+        me: String::new(),
+        new_wallpaper: false,
+        attachments: vec![],
+        filter: Default::default(),
+        player: None,
+        speed: 1.,
+        recorder: None,
+        viewing: None,
+        picking: None,
+        voting: None,
+        shared: vec![],
+        finding: 0,
+        people: vec![],
+        start_first: None,
+        privacy: vec![],
+        to_open: None,
+        logged_out: false,
+        commands,
+        updates,
+        chats: vec![],
+        results: vec![],
+        query: String::new(),
+        current: String::new(),
+        messages: vec![],
+        index: vec![],
+        compose: Compose::New,
+        typing: HashMap::new(),
+        focused: false,
+        members: None,
+        offered: vec![],
+        mentioned: vec![],
+        writing: Default::default(),
+        forward: None,
+        to_revoke: None,
+        older_blocked: true,
+        complete: false,
+        scroll_to_end: false,
+    }));
+    connect(&window, &state);
+    window
+        .global::<Bridge>()
+        .on_picture(move |id, _| pictures.borrow_mut().get(id));
+    window
+        .global::<Bridge>()
+        .on_avatar(move |id, _| avatars.borrow_mut().get(&id));
+    window
+        .global::<Bridge>()
+        .set_version(env!("CARGO_PKG_VERSION").into());
+    let presets = crate::look::PRESETS.map(|(name, color)| ui::Preset {
+        name: name.into(),
+        color: actions::color(color),
+    });
+    let languages = crate::ai::LANGUAGES.map(|l| l.0.into());
+    let bridge = window.global::<Bridge>();
+    bridge.set_presets(ModelRc::new(VecModel::from(presets.to_vec())));
+    bridge.set_languages(ModelRc::new(VecModel::from(languages.to_vec())));
+    if let Some(tray) = &tray {
+        let show = queue.clone();
+        tray.on_open(move || show.send(UiUpdate::Show(None)));
+        tray.on_quit(|| {
+            let _ = slint::quit_event_loop();
+        });
+        let closing = state.clone();
+        window.window().on_close_requested(move || {
+            let mut state = closing.borrow_mut();
+            // Logged out there is nothing to wait for in the background.
+            if state.logged_out || !state.settings.keep_running {
+                let _ = slint::quit_event_loop();
+            }
+            state.set_focus(false);
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
+    let focus = state.clone();
+    window.window().on_winit_window_event(move |_, event| {
+        if let WindowEvent::Focused(focused) = event {
+            // Windows can report this while we are in the middle of something else.
+            let (focus, focused) = (focus.clone(), *focused);
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                focus.borrow_mut().set_focus(focused);
+            });
+        }
+        // Windows reports several files one by one.
+        let hovering = matches!(event, WindowEvent::HoveredFile(_));
+        if hovering
+            || matches!(
+                event,
+                WindowEvent::HoveredFileCancelled | WindowEvent::DroppedFile(_)
+            )
+        {
+            let (state, event) = (focus.clone(), event.clone());
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                let mut state = state.borrow_mut();
+                let open = !state.current.is_empty();
+                state.bridge(|b| b.set_dropping(hovering && open));
+                if let (WindowEvent::DroppedFile(file), true) = (event, open) {
+                    state.picked(vec![file], true);
+                }
+            });
+        }
+        EventResult::Propagate
+    });
+    let shower = queue.clone();
+    let thread = std::thread::Builder::new()
+        .name("backend".into())
+        .spawn(move || {
+            backend.run(receiver, Box::new(move |update| queue.send(update)));
+        })?;
+    state.borrow().show_settings();
+    state.borrow().send(Command::LoadSettings);
+    state.borrow().send(Command::LoadChats);
+    state.borrow().send(Command::LoadAi);
+    state.borrow().send(Command::Wallpaper(None));
+    Ok(App {
+        window,
+        tray,
+        queue: shower,
+        backend: thread,
+        state: Rc::downgrade(&state),
+    })
+}
+
+/// As if these photos were picked in the file dialog; for the screenshot run.
+#[doc(hidden)]
+pub fn attach_for_test(window: &AppWindow, files: Vec<PathBuf>) {
+    window
+        .global::<Bridge>()
+        .invoke_attach_files(ModelRc::new(VecModel::from(
+            files
+                .iter()
+                .map(|f| f.display().to_string().into())
+                .collect::<Vec<slint::SharedString>>(),
+        )));
+}

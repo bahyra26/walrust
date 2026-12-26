@@ -63,6 +63,21 @@ pub fn number(id: &str) -> String {
     }
 }
 
+/// The phone number in a link such as `wa.me/62812…`.
+pub fn number_in_link(link: &str) -> Option<&str> {
+    let link = link.trim();
+    let link = link.strip_prefix("https://").unwrap_or(link);
+    let link = link.strip_prefix("http://").unwrap_or(link);
+    let rest = link
+        .strip_prefix("wa.me/")
+        .or_else(|| link.strip_prefix("api.whatsapp.com/send?phone="))
+        .or_else(|| link.strip_prefix("api.whatsapp.com/send/?phone="))?;
+    let rest = rest.trim_start_matches(['+', '0']);
+    let end = rest.find(|c: char| !c.is_ascii_digit());
+    let number = &rest[..end.unwrap_or(rest.len())];
+    (number.len() >= 8).then_some(number)
+}
+
 /// Stable colour index for a person or chat.
 pub fn tint(id: &str) -> i32 {
     (id.bytes()
@@ -243,6 +258,8 @@ pub enum Filter {
     /// Messages with a star instead of chats.
     Starred,
     Channels,
+    /// People with status updates instead of chats.
+    Status,
 }
 
 impl Filter {
@@ -253,6 +270,7 @@ impl Filter {
             3 => Self::Archived,
             4 => Self::Starred,
             5 => Self::Channels,
+            6 => Self::Status,
             _ => Self::All,
         }
     }
@@ -265,6 +283,48 @@ pub fn length(seconds: u32) -> String {
         0 => format!("{m}.{s:02}"),
         _ => format!("{h}.{m:02}.{s:02}"),
     }
+}
+
+/// Who posted a status: the first of their updates, how many there are and when the last
+/// one came. The latest comes first.
+pub fn status_people<Tz: TimeZone>(
+    updates: &[Message],
+    now: &DateTime<Tz>,
+) -> Vec<(Mention, Cursor, String)> {
+    let mut people: Vec<(&Message, &Message, u32)> = vec![];
+    for m in updates.iter().filter(|m| !m.key.from_me() && !m.revoked) {
+        match people.iter_mut().find(|p| p.0.key.sender == m.key.sender) {
+            Some(p) => (p.1, p.2) = (m, p.2 + 1),
+            None => people.push((m, m, 1)),
+        }
+    }
+    people.sort_by_key(|p| std::cmp::Reverse(p.1.cursor));
+    let told = people.into_iter().map(|(first, last, count)| {
+        let person = Mention {
+            address: first.key.sender.clone(),
+            name: first.sender_name.clone(),
+        };
+        let time = short_time(last.cursor.timestamp, now);
+        (person, first.cursor, format!("{count} pembaruan · {time}"))
+    });
+    told.collect()
+}
+
+pub fn presence_text<Tz: TimeZone>(
+    online: bool,
+    last_seen: Option<i64>,
+    now: &DateTime<Tz>,
+) -> String {
+    let Some(seen) = last_seen.filter(|_| !online) else {
+        return if online { "online" } else { "Chat pribadi" }.into();
+    };
+    let t = local(seen, now);
+    let day = day_label(t.naive_local().date(), now.naive_local().date());
+    format!(
+        "terakhir dilihat {} pukul {}",
+        day.to_lowercase(),
+        clock(&t)
+    )
 }
 
 pub fn chat_rows<Tz: TimeZone>(
@@ -285,7 +345,7 @@ pub fn chat_rows<Tz: TimeZone>(
         Filter::Unread => !c.archived && (c.unread > 0 || c.marked),
         Filter::Groups => !c.archived && c.is_group,
         Filter::Archived => c.archived,
-        Filter::Starred => false,
+        Filter::Starred | Filter::Status => false,
     };
     chats
         .iter()
@@ -299,10 +359,17 @@ pub fn chat_rows<Tz: TimeZone>(
             preview: match (c.draft.is_empty(), c.last_kind) {
                 _ if typing.contains_key(&c.id) => typing_text(&typing[&c.id], c.is_group).into(),
                 (false, _) => one_line(Kind::Text, &c.draft).into(),
-                (true, Some(kind)) => one_line(kind, &c.last_body).into(),
+                (true, Some(kind)) => {
+                    let line = one_line(kind, &c.last_body);
+                    match c.last_sender.as_str() {
+                        "" => line.into(),
+                        name => format!("{name}: {line}").into(),
+                    }
+                }
                 (true, None) => "".into(),
             },
             is_draft: !c.draft.is_empty(),
+            status: c.last_status.map_or(-2, |s| s as i32),
             time: short_time(c.last_timestamp, now).into(),
             unread: c.unread.min(i32::MAX as u32) as i32,
             marked: c.marked,
@@ -333,12 +400,25 @@ pub fn result_rows<Tz: TimeZone>(
         .collect()
 }
 
+/// What the window knows about messages besides what is stored.
+#[derive(Default)]
+pub struct Marks {
+    /// Where a search or link led to.
+    pub focus: Option<Cursor>,
+    /// Files being fetched.
+    pub busy: HashSet<i64>,
+    pub selected: HashSet<i64>,
+    /// From the AI helper; `None` while it is working.
+    pub answers: HashMap<i64, Option<String>>,
+    /// The first message that was not read when the chat was opened, and how many there were.
+    pub unread: Option<(Cursor, u32)>,
+}
+
 /// Rows for the conversation, plus for each row the index of its message (`None` for a day).
 pub fn message_rows<Tz: TimeZone>(
     messages: &[Message],
     is_group: bool,
-    focus: Option<Cursor>,
-    busy: &HashSet<i64>,
+    marks: &Marks,
     now: &DateTime<Tz>,
 ) -> (Vec<MessageRow>, Vec<Option<usize>>) {
     let (mut rows, mut index) = (Vec::new(), Vec::new());
@@ -350,6 +430,15 @@ pub fn message_rows<Tz: TimeZone>(
             let label = day_label(day, now.naive_local().date());
             rows.push(MessageRow {
                 day: label.into(),
+                ..Default::default()
+            });
+            index.push(None);
+            previous = None;
+        }
+        if let Some((_, count)) = marks.unread.filter(|(first, _)| *first == m.cursor) {
+            rows.push(MessageRow {
+                day: format!("{count} pesan belum dibaca").into(),
+                unread: true,
                 ..Default::default()
             });
             index.push(None);
@@ -445,7 +534,7 @@ pub fn message_rows<Tz: TimeZone>(
             file_name: media.map_or("", |f| &f.name).into(),
             file_info: media
                 .map_or(String::new(), |f| {
-                    let busy = busy.contains(&m.cursor.row);
+                    let busy = marks.busy.contains(&m.cursor.row);
                     match m.kind {
                         Kind::Video | Kind::Audio if !busy => length(f.seconds),
                         _ => file_info(&f.name, f.size, busy),
@@ -470,7 +559,21 @@ pub fn message_rows<Tz: TimeZone>(
                 .collect::<Vec<_>>()
                 .join("  ")
                 .into(),
-            focused: focus == Some(m.cursor),
+            focused: marks.focus == Some(m.cursor),
+            unread: false,
+            in_group: is_group && !mine,
+            author_id: match is_group && !mine {
+                true => m.key.sender.as_str().into(),
+                false => "".into(),
+            },
+            author_initials: initials(name).into(),
+            selected: marks.selected.contains(&m.cursor.row),
+            answer: match marks.answers.get(&m.cursor.row) {
+                Some(Some(answer)) if !m.revoked => answer.as_str().into(),
+                Some(None) => "Sebentar…".into(),
+                _ => "".into(),
+            },
+            long: text.chars().count() > 200,
         });
         index.push(Some(i));
     }
@@ -675,8 +778,7 @@ mod tests {
             message("x", midnight + 60, "c"),
             message("", midnight + 120, "d"),
         ];
-        let (rows, index) =
-            message_rows(&m, true, None, &HashSet::new(), &jakarta(midnight + 3600));
+        let (rows, index) = message_rows(&m, true, &Marks::default(), &jakarta(midnight + 3600));
         let days: Vec<_> = rows.iter().map(|r| r.day.as_str()).collect();
         assert_eq!(days, ["Kemarin", "", "Hari ini", "", "", ""]);
         assert_eq!(index, [None, Some(0), None, Some(1), Some(2), Some(3)]);
@@ -742,7 +844,7 @@ mod tests {
         revoked.revoked = true;
         let mut other = message("x", 2, "");
         other.kind = Kind::Unsupported;
-        let (rows, _) = message_rows(&[revoked, other], false, None, &HashSet::new(), &jakarta(3));
+        let (rows, _) = message_rows(&[revoked, other], false, &Marks::default(), &jakarta(3));
         assert!(rows[1].placeholder && rows[1].spoken.contains("dihapus"));
         assert!(rows[2].placeholder && rows[2].spoken.contains("di HP"));
     }
@@ -793,15 +895,11 @@ mod tests {
         let mut old = message("x", 2, "lama.pdf");
         old.kind = Kind::Document;
         let shown = |busy: &[i64]| {
-            let busy = busy.iter().copied().collect();
-            message_rows(
-                &[file.clone(), old.clone()],
-                false,
-                None,
-                &busy,
-                &jakarta(3),
-            )
-            .0
+            let marks = Marks {
+                busy: busy.iter().copied().collect(),
+                ..Marks::default()
+            };
+            message_rows(&[file.clone(), old.clone()], false, &marks, &jakarta(3)).0
         };
         let rows = shown(&[]);
         assert_eq!((rows[1].media, rows[1].media_id), (2, 1));
@@ -823,6 +921,63 @@ mod tests {
         assert_eq!(initials("Pak Joko Susilo"), "PJ");
         assert_eq!(initials("+62 812"), "68");
         assert!(is_big_emoji("👋🏽") && !is_big_emoji("ok 👍") && !is_big_emoji(""));
+    }
+
+    #[test]
+    fn unread_messages_are_marked_and_answers_shown() {
+        let m = [message("x", 1, "a"), message("x", 2, "b")];
+        let marks = Marks {
+            unread: Some((m[1].cursor, 1)),
+            answers: [(1, None), (2, Some("ok".into()))].into(),
+            selected: [2].into(),
+            ..Marks::default()
+        };
+        let (rows, index) = message_rows(&m, true, &marks, &jakarta(3));
+        assert_eq!(index, [None, Some(0), None, Some(1)]);
+        assert!(rows[2].unread && rows[2].day == "1 pesan belum dibaca");
+        assert!(rows[3].starts_run && rows[3].selected && !rows[1].selected);
+        assert_eq!((&*rows[1].answer, &*rows[3].answer), ("Sebentar…", "ok"));
+    }
+
+    #[test]
+    fn a_status_is_listed_per_person() {
+        let mut m = [
+            message("a", 1, ""),
+            message("b", 2, ""),
+            message("", 3, ""),
+            message("a", 4, ""),
+        ];
+        m[0].sender_name = "Ani".into();
+        let people = status_people(&m, &jakarta(5));
+        assert_eq!(people.len(), 2);
+        let (ani, first, told) = &people[0];
+        assert_eq!((&*ani.name, *first), ("Ani", m[0].cursor));
+        assert!(told.starts_with("2 pembaruan"));
+    }
+
+    #[test]
+    fn last_seen_is_told_in_words() {
+        let now = jakarta(1_767_200_400 + 36_000);
+        let seen = |t| presence_text(false, t, &now);
+        assert_eq!(
+            seen(Some(1_767_200_400)),
+            "terakhir dilihat hari ini pukul 00.00"
+        );
+        assert_eq!(presence_text(true, Some(1), &now), "online");
+        assert_eq!(seen(None), "Chat pribadi");
+    }
+
+    #[test]
+    fn numbers_are_read_from_links() {
+        for link in [
+            "https://wa.me/6281234567890",
+            "wa.me/+6281234567890?text=hai",
+            "https://api.whatsapp.com/send?phone=6281234567890&text=a",
+        ] {
+            assert_eq!(number_in_link(link), Some("6281234567890"), "{link}");
+        }
+        assert_eq!(number_in_link("081234567890"), None);
+        assert_eq!(number_in_link("https://wa.me/message/ABC"), None);
     }
 
     #[test]

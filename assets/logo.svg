@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" stroke-linecap="round" stroke-linejoin="round">
   <defs><clipPath id="tile"><rect x="4" y="4" width="248" height="248" rx="60"/></clipPath></defs>
   <g clip-path="url(#tile)">
-    <rect width="256" height="256" fill="#f5b81c"/>
-    <circle cx="128" cy="116" r="112" fill="#ffd257"/>
+    <rect width="256" height="256" fill="#1daa61"/>
+    <circle cx="128" cy="116" r="112" fill="#46c583"/>
     <g stroke="#3b1a0e" stroke-width="8">
       <!-- shoulders -->
       <path d="M22 270 C22 206 66 186 128 186 S234 206 234 270 Z" fill="#a5441f"/>

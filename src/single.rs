@@ -10,8 +10,12 @@ fn pipe() -> String {
 
 /// Returns whether Walrust was already running, and has been asked to show itself.
 pub fn show_running() -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    // Whoever owns the pipe may learn who we are, but not act in our name.
+    const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
     std::fs::OpenOptions::new()
         .write(true)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
         .open(pipe())
         .is_ok_and(|mut p| p.write_all(b"show").is_ok())
 }

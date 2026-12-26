@@ -1,17 +1,19 @@
 //! Profile photos. Asked for one at a time and only for people on screen, so that a long
 //! chat list does not turn into hundreds of requests.
 use super::{Client, From};
-use std::{sync::Arc, time::Duration};
+use std::{collections::VecDeque, sync::Arc, time::Duration};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use whatsapp_rust::http::HttpRequest;
 use whatsapp_rust::prelude::*;
+use whatsapp_rust::wacore_binary::JidExt as _;
 use whatsapp_rust::{
     ProfilePictureLookup, ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType,
 };
 
 const PAUSE: Duration = Duration::from_millis(250);
-/// After an error, which can mean that we ask too often.
-const LONG_PAUSE: Duration = Duration::from_secs(20);
+/// After an error. Doubles with each one that follows.
+const LONG_PAUSE: Duration = Duration::from_secs(2);
+const TRIES: u8 = 3;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 pub enum Found {
@@ -33,11 +35,34 @@ pub async fn run(
     mut wanted: UnboundedReceiver<Wanted>,
     inbox: UnboundedSender<From>,
 ) {
-    while let Some((id, known)) = wanted.recv().await {
+    // With how often each was tried. What fails goes to the back, so that it does not
+    // hold up the rest.
+    let mut waiting = VecDeque::new();
+    let mut failures = 0;
+    loop {
+        while let Ok(next) = wanted.try_recv() {
+            waiting.push_back((next, 1));
+        }
+        let ((id, known), tries) = match waiting.pop_front() {
+            Some(next) => next,
+            None => match wanted.recv().await {
+                Some(next) => (next, 1),
+                None => return,
+            },
+        };
         let kind = ProfilePictureType::Preview;
         let found = fetch(&client, &id, kind, known.as_deref()).await;
-        let pause = if found.is_some() { PAUSE } else { LONG_PAUSE };
-        if inbox.send(From::Avatar(id, found)).is_err() {
+        let mut pause = PAUSE;
+        if found.is_some() {
+            failures = 0;
+        } else {
+            // It can mean that we ask too often.
+            pause = LONG_PAUSE * (1 << failures.min(4));
+            failures += 1;
+        }
+        if found.is_none() && tries < TRIES {
+            waiting.push_back(((id, known), tries + 1));
+        } else if inbox.send(From::Avatar(id, found)).is_err() {
             return;
         }
         tokio::time::sleep(pause).await;
@@ -51,7 +76,10 @@ pub async fn fetch(
     kind: ProfilePictureType,
     known: Option<&str>,
 ) -> Option<Found> {
-    let jid: Jid = id.parse().ok()?;
+    let jid = match id.parse::<Jid>() {
+        Ok(jid) if !jid.is_newsletter() => jid,
+        _ => return Some(Found::Nothing),
+    };
     let target = match jid.server {
         Server::Group => ProfilePictureTarget::Group(&jid),
         _ => ProfilePictureTarget::Contact(&jid),

@@ -323,7 +323,7 @@ fn forwarding_works_with_an_outdated_id_and_is_marked() {
         e.store.upsert_chat(GROUP, "Grup", true).unwrap();
         e.connected().unwrap();
         e.command(Command::Forward {
-            source: source.clone(),
+            sources: vec![source.clone()],
             chats: vec![GROUP.into(), RANI_LID.into()],
         })
         .unwrap();
@@ -350,7 +350,7 @@ fn forwarding_works_with_an_outdated_id_and_is_marked() {
             ..source
         };
         e.command(Command::Forward {
-            source: missing,
+            sources: vec![missing],
             chats: vec![],
         })
         .unwrap();
@@ -626,7 +626,7 @@ fn photos_keep_their_source_and_can_be_forwarded_without_uploading() {
         e.online = true;
         e.store.upsert_chat(GROUP, "Arisan", true).unwrap();
         e.command(Command::Forward {
-            source: m.key,
+            sources: vec![m.key],
             chats: vec![GROUP.into()],
         })
         .unwrap();
@@ -958,7 +958,7 @@ fn old_files_are_uploaded_again_when_forwarded() {
         e.receive(inbound(RANI, RANI, "", "A", photo("lama")));
         let m = e.all(RANI).pop().unwrap();
         let forward = || Command::Forward {
-            source: m.key.clone(),
+            sources: vec![m.key.clone()],
             chats: vec![GROUP.into()],
         };
         e.command(forward()).unwrap();
@@ -1019,7 +1019,7 @@ fn videos_sounds_and_stickers_can_be_shown_and_forwarded() {
             let media = e.store.media(m.cursor.row).unwrap().unwrap();
             assert!(!media.source.is_empty() && media.name.is_empty());
             e.command(Command::Forward {
-                source: m.key,
+                sources: vec![m.key],
                 chats: vec![GROUP.into()],
             })
             .unwrap();
@@ -1385,4 +1385,60 @@ fn posts_of_a_channel_are_listed_once_and_never_unread() {
         e.input(From::Channels(vec![])).unwrap();
         assert!(e.store.chats().unwrap().is_empty());
     });
+}
+
+#[test]
+fn only_admins_delete_what_others_wrote_in_a_group() {
+    use wa::message::protocol_message::Type::REVOKE;
+    const DINA: &str = "628333@s.whatsapp.net";
+    with_engine(|e, _| {
+        e.receive(inbound(GROUP, RANI, "", "A", wa::Message::text("penting")));
+        let delete = |id: &str| {
+            let fake = protocol(REVOKE, key(false, Some(RANI), "A"), "");
+            inbound(GROUP, DINA, "", id, fake)
+        };
+        e.store.set_admins(GROUP, &[RANI.into()]).unwrap();
+        e.receive(delete("B"));
+        assert!(!e.all(GROUP)[0].revoked, "a member who is no admin");
+        e.store
+            .set_admins(GROUP, &[RANI.into(), DINA.into()])
+            .unwrap();
+        e.receive(delete("C"));
+        assert!(e.all(GROUP)[0].revoked, "an admin");
+    });
+}
+
+#[test]
+fn without_a_key_or_a_connection_the_helper_answers_at_once() {
+    use crate::model::Wish;
+    with_engine(|e, updates| {
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("halo")));
+        let row = e.all(RANI)[0].cursor.row;
+        let wish = Wish::Translate;
+        e.command(Command::Ask { row, wish }).unwrap();
+        let chat = RANI.to_string();
+        e.command(Command::Digest { chat, count: 9 }).unwrap();
+        let told: Vec<_> = updates.try_iter().collect();
+        let waits = |u: &UiUpdate| {
+            matches!(
+                u,
+                UiUpdate::Answer { text: None, .. } | UiUpdate::Digest { text: None, .. }
+            )
+        };
+        assert_eq!(told.iter().filter(|u| waits(u)).count(), 2);
+    });
+}
+
+#[tokio::test]
+async fn logging_out_leaves_no_personal_file() {
+    let folder = std::env::temp_dir().join(format!("walrust-logout-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("media")).unwrap();
+    for file in ["session.db", "ai.key", "wallpaper.jpg", "media/foto.jpg"] {
+        std::fs::write(folder.join(file), "x").unwrap();
+    }
+    delete_session(&folder).await.unwrap();
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+    // And once more, when there is nothing left.
+    delete_session(&folder).await.unwrap();
+    std::fs::remove_dir(&folder).unwrap();
 }

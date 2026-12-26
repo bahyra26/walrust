@@ -1,21 +1,24 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, Icon, IconButton, Avatar, Logo } from "theme.slint";
+import { Theme, Icon, IconButton, Avatar } from "theme.slint";
+import { StatusMark } from "status_mark.slint";
 import { Bridge, ChatRow, Connection } from "bridge.slint";
 
 component Tab inherits Rectangle {
     in property <string> label;
     in property <int> filter;
     property <bool> on: Bridge.filter == root.filter;
-    width: text.preferred-width + 18px;
-    height: 28px;
-    border-radius: 9px;
-    background: root.on ? Theme.accent : touch.has-hover ? Theme.selected : Theme.field;
+    width: text.preferred-width + 24px;
+    height: 32px;
+    border-radius: 16px;
+    border-width: root.on ? 0px : 1px;
+    border-color: Theme.line;
+    background: root.on ? Theme.mine : touch.has-hover ? Theme.hover : transparent;
     accessible-role: tab;
     accessible-label: root.label;
     accessible-item-selected: root.on;
     accessible-action-default => { Bridge.set-filter(root.filter); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { Bridge.set-filter(root.filter); } }
-    text := Text { text: root.label; color: root.on ? Theme.on-accent : Theme.ink; font-size: 12.5px; font-weight: 600; }
+    text := Text { text: root.label; color: Theme.ink; font-size: 13px; font-weight: 600; }
 }
 
 component ChatItem inherits Rectangle {
@@ -23,7 +26,7 @@ component ChatItem inherits Rectangle {
     in property <bool> selected: root.chat.id == Bridge.current-id;
     callback ask-delete(id: string);
     function act(action: string) { Bridge.chat-action(root.chat.id, action); }
-    height: 68px;
+    height: 72px;
     accessible-role: list-item;
     accessible-label: root.chat.name + ", " + root.chat.preview
         + (root.chat.unread > 0 ? ", " + root.chat.unread + " belum dibaca" : "");
@@ -58,7 +61,7 @@ component ChatItem inherits Rectangle {
             spacing: 12px;
             VerticalLayout {
                 alignment: center;
-                Avatar { chat: root.chat.id; initials: root.chat.initials; tint: root.chat.tint; }
+                Avatar { width: 49px; height: 49px; chat: root.chat.id; initials: root.chat.initials; tint: root.chat.tint; }
             }
             VerticalLayout {
                 alignment: center;
@@ -73,11 +76,12 @@ component ChatItem inherits Rectangle {
                         overflow: elide;
                         horizontal-stretch: 1;
                     }
-                    Text { text: root.chat.time; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+                    Text { text: root.chat.time; color: root.chat.unread > 0 ? Theme.accent : Theme.muted; font-size: 12px; font-weight: root.chat.unread > 0 ? 600 : 400; vertical-alignment: center; }
                 }
                 HorizontalLayout {
                     spacing: 8px;
                     height: 20px;
+                    if root.chat.status > -2 && !root.chat.is-draft && !root.chat.typing: VerticalLayout { alignment: center; StatusMark { status: root.chat.status; } }
                     if root.chat.is-draft && !root.chat.typing: Text {
                         text: "Draf:";
                         color: Theme.danger;
@@ -86,8 +90,8 @@ component ChatItem inherits Rectangle {
                     }
                     Text {
                         text: root.chat.preview;
-                        color: root.chat.typing ? Theme.link : Theme.muted;
-                        font-size: 13px;
+                        color: root.chat.typing ? Theme.accent : Theme.muted;
+                        font-size: 13.5px;
                         overflow: elide;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
@@ -97,7 +101,7 @@ component ChatItem inherits Rectangle {
                     if root.chat.marked && root.chat.unread == 0: VerticalLayout { alignment: center; Rectangle { width: 12px; height: 12px; border-radius: 6px; background: Theme.accent; } }
                     if root.chat.unread > 0: Rectangle {
                         width: max(20px, count.preferred-width + 12px);
-                        border-radius: 7px;
+                        border-radius: 10px;
                         background: Theme.accent;
                         count := Text {
                             text: root.chat.unread > 999 ? "999+" : root.chat.unread;
@@ -109,6 +113,32 @@ component ChatItem inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+component StatusItem inherits Rectangle {
+    in property <string> name;
+    in property <string> detail;
+    in property <string> chat;
+    in property <string> initials;
+    in property <int> tint;
+    in property <bool> fresh;
+    callback opened();
+    height: 72px;
+    accessible-role: list-item;
+    accessible-label: root.name + ", " + root.detail;
+    accessible-action-default => { root.opened(); }
+    Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height - 2px;
+        border-radius: 12px;
+        background: hit.has-hover ? Theme.hover : transparent;
+        hit := TouchArea { mouse-cursor: pointer; clicked => { root.opened(); } }
+        Rectangle { x: 8px; width: 52px; height: 52px; border-radius: 26px; border-width: root.fresh ? 2px : 0px; border-color: Theme.accent; }
+        Avatar { x: 12px; chat: root.chat; initials: root.initials; tint: root.tint; }
+        Text { x: 72px; y: 14px; width: parent.width - 84px; text: root.name; color: Theme.ink; font-size: 15px; font-weight: 600; overflow: elide; }
+        Text { x: 72px; y: 37px; width: parent.width - 84px; text: root.detail; color: Theme.muted; font-size: 13px; overflow: elide; }
     }
 }
 
@@ -127,30 +157,30 @@ export component ChatList inherits Rectangle {
             padding: 12px;
             padding-left: 16px;
             spacing: 10px;
-            VerticalLayout { alignment: center; Logo { width: 32px; height: 32px; } }
             Text {
-                text: "Walrust";
-                color: Theme.ink;
-                font-size: 20px;
+                text: Bridge.filter == 3 ? "Arsip" : Bridge.filter == 4 ? "Pesan berbintang" : Bridge.filter == 5 ? "Saluran" : Bridge.filter == 6 ? "Status" : "Walrust";
+                color: Bridge.filter < 3 ? Theme.accent : Theme.ink;
+                font-size: 22px;
                 font-weight: 700;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
+                overflow: elide;
             }
-            IconButton { label: "Status"; icon: "M 12 8.2 A 3.8 3.8 0 1 0 12 15.8 A 3.8 3.8 0 1 0 12 8.2 M 14.5 3.9 A 8.5 8.5 0 0 1 20.2 14 M 17.5 18.5 A 8.5 8.5 0 0 1 6.5 18.5 M 3.8 14 A 8.5 8.5 0 0 1 9.5 3.9"; clicked => { Bridge.open-chat("status@broadcast"); } }
+            IconButton { label: "Chat baru"; tint: Theme.ink; icon: "M 20 11 V 18 A 2 2 0 0 1 18 20 H 6 A 2 2 0 0 1 4 18 V 6 A 2 2 0 0 1 6 4 H 13 M 10.5 13.5 L 19 5 M 16.5 3.8 L 20.2 7.5"; clicked => { Bridge.open-start(); } }
             menu-area := ContextMenuArea {
                 enabled: false;
                 width: 36px;
                 Menu {
                     MenuItem { title: "Chat baru…"; activated => { Bridge.open-start(); } }
                     MenuItem { title: "Grup baru…"; activated => { Bridge.open-pick(true); } }
-                    MenuItem { title: "Saluran"; activated => { Bridge.set-filter(5); } }
                     MenuItem { title: "Pengaturan"; activated => { Bridge.open-settings(); } }
                     MenuSeparator { }
                     MenuItem { title: "Keluar dan hapus data lokal…"; activated => { root.ask-log-out(); } }
                 }
                 IconButton {
                     label: "Menu";
-                    icon: "M 5 7 H 19 M 5 12 H 19 M 5 17 H 19";
+                    tint: Theme.ink;
+                    icon: "M 12 5.5 V 5.7 M 12 12 V 12.2 M 12 18.5 V 18.7";
                     clicked => { menu-area.show({ x: 0px, y: self.height }); }
                 }
             }
@@ -160,20 +190,20 @@ export component ChatList inherits Rectangle {
             padding-right: 12px;
             padding-bottom: 10px;
             Rectangle {
-                height: 38px;
-                border-radius: 10px;
+                height: 40px;
+                border-radius: 20px;
                 background: Theme.field;
                 border-width: search.has-focus ? 2px : 0px;
                 border-color: Theme.accent;
                 Icon {
-                    x: 11px;
+                    x: 14px;
                     y: (parent.height - self.height) / 2;
                     width: 17px;
                     height: 17px;
                     commands: "M 11 4 A 7 7 0 1 0 11 18 A 7 7 0 1 0 11 4 M 16 16 L 20.5 20.5";
                 }
                 Text {
-                    x: 38px;
+                    x: 42px;
                     text: "Cari chat atau pesan";
                     color: Theme.muted;
                     font-size: 14px;
@@ -181,8 +211,8 @@ export component ChatList inherits Rectangle {
                     accessible-role: none;
                 }
                 search := TextInput {
-                    x: 38px;
-                    width: parent.width - 50px;
+                    x: 42px;
+                    width: parent.width - 58px;
                     height: parent.height;
                     vertical-alignment: center;
                     single-line: true;
@@ -208,18 +238,15 @@ export component ChatList inherits Rectangle {
             }
         }
         HorizontalLayout {
-            visible: search.text == "";
-            height: search.text == "" ? 38px : 0px;
+            visible: search.text == "" && Bridge.filter < 3;
+            height: search.text == "" && Bridge.filter < 3 ? 42px : 0px;
             padding-left: 12px;
             padding-bottom: 10px;
-            spacing: 5px;
+            spacing: 6px;
             alignment: start;
             Tab { label: "Semua"; filter: 0; }
-            Tab { label: "Baru"; filter: 1; }
+            Tab { label: "Belum dibaca"; filter: 1; }
             Tab { label: "Grup"; filter: 2; }
-            Tab { label: "Arsip"; filter: 3; }
-            if Bridge.filter != 5: Tab { label: "Bintang"; filter: 4; }
-            if Bridge.filter == 5: Tab { label: "Saluran"; filter: 5; }
         }
         if Bridge.connection != Connection.online: Rectangle {
             height: 34px;
@@ -230,7 +257,7 @@ export component ChatList inherits Rectangle {
                 font-size: 13px;
             }
         }
-        if Bridge.chats.length == 0 && Bridge.results.length == 0: Text {
+        if Bridge.chats.length == 0 && Bridge.results.length == 0 && (Bridge.filter != 6 || search.text != ""): Text {
             text: search.text != "" ? "Tidak ada yang cocok."
                 : Bridge.filter == 1 ? "Semua sudah dibaca."
                 : Bridge.filter == 2 ? "Belum ada grup."
@@ -244,6 +271,12 @@ export component ChatList inherits Rectangle {
             vertical-alignment: center;
             vertical-stretch: 1;
             wrap: word-wrap;
+        }
+        if Bridge.filter == 6 && search.text == "": StatusItem { name: "Statusku"; detail: "Tulis atau lihat status"; chat: Bridge.me-id; initials: Bridge.me-initials; tint: Bridge.me-tint; opened => { Bridge.open-chat("status@broadcast"); } }
+        if Bridge.filter == 6 && search.text == "": ListView {
+            vertical-stretch: 1;
+            accessible-label: "Status";
+            for p[i] in Bridge.statuses: StatusItem { name: p.name; detail: p.number; chat: p.id; initials: p.initials; tint: p.tint; fresh: true; opened => { Bridge.open-status(i); } }
         }
         if Bridge.chats.length > 0: ListView {
             vertical-stretch: 1;
