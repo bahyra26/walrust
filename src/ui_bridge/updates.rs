@@ -1,6 +1,7 @@
 //! What the backend reports, and showing it.
 use super::connect::person_row;
 use super::*;
+use crate::say;
 
 impl State {
     pub(super) fn drain(&mut self) {
@@ -34,15 +35,21 @@ impl State {
                     self.close_pages();
                     self.bridge(|b| b.set_start_open(false));
                     self.shared.clear();
+                    self.lock_known(false);
                     self.avatars.borrow_mut().clear();
                     self.bridge(|b| b.set_settings_open(false));
                     self.pictures.borrow_mut().clear();
                     self.marks = Default::default();
                     self.presence.clear();
                     self.group_names.clear();
-                    self.statuses.clear();
+                    self.updates_seen.clear();
+                    self.posting = Default::default();
+                    self.close_story();
+                    self.show_stories();
+                    self.ringing.clear();
                     self.bridge(|b| {
-                        b.set_statuses(Default::default());
+                        b.set_story_files(0);
+                        b.set_story_writing(false);
                         b.set_stickers(Default::default());
                         b.set_wallpaper(Image::default());
                     });
@@ -86,7 +93,7 @@ impl State {
                     b.set_qr_expired(false);
                     b.set_has_qr(true);
                 }),
-                Err(e) => self.error(&format!("Kode QR gagal dibuat: {e}")),
+                Err(e) => self.error(&say!("Kode QR gagal dibuat: {e}", e)),
             },
             UiUpdate::PairingExpired => self.bridge(|b| b.set_qr_expired(true)),
             UiUpdate::Chats(mut chats) => {
@@ -187,43 +194,24 @@ impl State {
                     self.player = None;
                     match Player::play(&path, self.speed) {
                         Ok(player) => self.player = Some((row, player)),
-                        Err(e) => self.error(&format!("Suara tidak bisa diputar: {e}")),
+                        Err(e) => self.error(&say!("Suara tidak bisa diputar: {e}", e)),
                     }
                     self.show_playing();
                 }
             }
-            UiUpdate::Info(info) if info.id == self.current => self.bridge(|b| {
-                b.set_info_about(info.about.into());
-                b.set_info_blocked(info.blocked);
-                b.set_info_timer(info.timer as i32);
-                b.set_info_admin(info.members.iter().any(|m| m.me && m.admin));
-                let members = info.members.into_iter();
-                let members = members.map(|m| ui::MemberRow {
-                    initials: view::initials(&m.name).into(),
-                    tint: view::tint(&m.id),
-                    name: m.name.into(),
-                    id: m.id.into(),
-                    admin: m.admin,
-                    me: m.me,
-                });
-                b.set_info_members(ModelRc::new(VecModel::from_iter(members)));
-            }),
-            UiUpdate::Blocked { id, blocked } if id == self.current => {
-                self.bridge(|b| b.set_info_blocked(blocked));
-            }
-            UiUpdate::Info(_) | UiUpdate::Blocked { .. } => {}
+            UiUpdate::Info(info) => self.info_loaded(info),
+            UiUpdate::Blocked { id, blocked } => self.blocked(&id, blocked),
+            UiUpdate::Tick => self.lock_if_unused(),
+            UiUpdate::Lock(set) => self.lock_known(set),
+            UiUpdate::Unlocked(right) => self.unlocked(right),
+            UiUpdate::ContactSaved => self.contact_saved(),
             UiUpdate::Invite(link) => {
                 if let Some(w) = self.window.upgrade() {
                     w.invoke_copy(link.into());
                 }
                 self.error("Link undangan disalin. Siapa pun yang punya link bisa bergabung.");
             }
-            // Not for a chat the user has already left.
-            UiUpdate::Shared(messages) if messages.iter().any(|m| m.key.chat != self.current) => {}
-            UiUpdate::Shared(messages) => {
-                self.shared = messages;
-                self.show_shared();
-            }
+            UiUpdate::Shared(messages) => self.shared_loaded(messages),
             UiUpdate::Privacy {
                 about,
                 items,
@@ -271,6 +259,7 @@ impl State {
             }
             UiUpdate::Settings(settings) => {
                 self.settings = settings;
+                self.speak();
                 self.show_settings();
                 self.apply_theme();
             }
@@ -332,6 +321,14 @@ impl State {
                 is_group,
                 message,
             } => self.arrived(&chat_name, is_group, &message),
+            UiUpdate::Show(chat) if chat.as_deref() == Some(model::STATUS) => {
+                self.show_window();
+                self.take_back(model::STATUS);
+                self.bridge(|b| b.invoke_wake());
+                if !self.guard.locked {
+                    self.choose_filter(6);
+                }
+            }
             UiUpdate::Show(chat) => {
                 self.show_window();
                 if let Some(chat) = chat.filter(|id| self.chats.iter().any(|c| c.id == *id)) {
@@ -351,16 +348,35 @@ impl State {
                 self.presence.insert(chat, (online, last_seen));
                 self.show_subtitle();
             }
-            UiUpdate::Statuses(updates) => {
-                let people = view::status_people(&updates, &chrono::Local::now());
-                self.statuses = people.iter().map(|p| p.1).collect();
-                let rows = people.into_iter().map(|(person, _, told)| ui::PersonRow {
-                    number: told.into(),
-                    ..person_row(person)
-                });
-                let rows = rows.collect();
-                self.bridge(|b| replace(b.get_statuses(), rows, |m| b.set_statuses(m)));
+            UiUpdate::Statuses(updates) => self.stories_changed(updates),
+            UiUpdate::StatusAudience(told) => {
+                self.bridge(|b| b.set_story_audience(told.into()));
             }
+            UiUpdate::Viewers { row, people } => self.show_viewers(row, people),
+            UiUpdate::StatusFiles(files) => self.add_story_files(files),
+            UiUpdate::StatusPreview(file, picture) => self.show_preview(&file, picture.as_ref()),
+            UiUpdate::Notice {
+                chat,
+                title,
+                body,
+                discreet,
+            } => {
+                let body = if self.settings.preview {
+                    body
+                } else {
+                    discreet
+                };
+                self.notice(&chat, &title, &body);
+            }
+            UiUpdate::Ringing {
+                call,
+                chat,
+                name,
+                what,
+                can_answer,
+            } => self.ring(call, chat, &name, &what, can_answer),
+            UiUpdate::Call(call) => self.call_changed(call),
+            UiUpdate::RingingOver(call) => self.stop_ringing(&call),
             UiUpdate::Stickers(rows) => {
                 let rows = rows.into_iter().map(|r| r as i32);
                 let rows = ModelRc::new(VecModel::from_iter(rows));
@@ -592,6 +608,21 @@ mod tests {
     }
 
     #[test]
+    fn only_what_was_read_takes_its_notification_back() {
+        let chat = |unread| Chat {
+            id: "a".into(),
+            unread,
+            ..Default::default()
+        };
+        let mut told = HashMap::from([("a".to_string(), false)]);
+        // A reaction: nothing was ever unread.
+        assert!(actions::read_since(&mut told, &[chat(0)]).is_empty());
+        assert!(actions::read_since(&mut told, &[chat(2)]).is_empty());
+        assert_eq!(actions::read_since(&mut told, &[chat(0)]), ["a"]);
+        assert!(told.is_empty());
+    }
+
+    #[test]
     fn a_reload_replaces_what_it_covers_and_keeps_older_pages() {
         let message = |row: i64, body: &str| Message {
             cursor: Cursor {
@@ -617,6 +648,7 @@ mod tests {
             starred: false,
             poll: None,
             link: None,
+            paper: None,
             reactions: vec![],
         };
         let mut shown: Vec<_> = (1..=5).map(|i| message(i, "lama")).collect();

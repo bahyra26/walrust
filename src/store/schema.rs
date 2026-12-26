@@ -157,6 +157,15 @@ ALTER TABLE chats ADD COLUMN pinned_message TEXT NOT NULL DEFAULT '';
 -- Ids of a group's admins with spaces between them; empty while unknown.
 ALTER TABLE chats ADD COLUMN admins TEXT NOT NULL DEFAULT '';
 ",
+    "
+-- Colour (0xRRGGBB) and font of a status in words.
+CREATE TABLE papers (message INTEGER PRIMARY KEY REFERENCES messages (row) ON DELETE CASCADE,
+    color INTEGER NOT NULL, font INTEGER NOT NULL) STRICT;
+-- What the password that opens the window is checked against.
+CREATE TABLE lock (one INTEGER PRIMARY KEY CHECK (one = 1), proof TEXT NOT NULL) STRICT;
+-- WhatsApp sends numbers of strangers with dots in the middle; the whole one is known.
+UPDATE chats SET name = '' WHERE NOT is_group AND name LIKE '%∙∙%';
+",
 ];
 
 pub fn migrate(db: &mut Connection) -> Result<()> {

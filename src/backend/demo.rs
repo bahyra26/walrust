@@ -1,10 +1,12 @@
 //! Fake data, no network: for UI work, tests, benchmarks and screenshots.
 use super::{Backend, Updates, handle_local};
 use crate::model::{
-    Audience, ChatAction, Command, Connection, Info, Kind, Media, Member, Mention, MessageKey,
-    NewMessage, Picture, PrivacyItem, STATUS, Status, UiUpdate, Wish,
+    Audience, Call, ChatAction, Command, Connection, Info, Kind, Media, Member, Mention,
+    MessageKey, NewMessage, Paper, Picture, PrivacyItem, STATUS, Stage, Status, UiUpdate, Wish,
 };
+use crate::say;
 use crate::store::Store;
+use crate::story::PAPERS;
 use rusqlite::Result;
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -75,6 +77,7 @@ fn person(chat: usize, is_group: bool, i: i64) -> String {
 pub struct DemoBackend {
     store: Store,
     clock: i64,
+    call: Option<Call>,
 }
 
 impl DemoBackend {
@@ -193,27 +196,58 @@ impl DemoBackend {
                 s.set_unread(&chat, if c % 3 == 0 { c as u32 + 2 } else { 0 })?;
             }
             s.upsert_chat(STATUS, "Status", true)?;
-            for (i, text) in ["Akhirnya libur!", "Ada yang jual sepeda bekas?"]
-                .iter()
-                .enumerate()
-            {
+            // Sender, words, colour, font, whether it was seen and whether it is a photo.
+            let updates = [
+                ("demo-person-0", "Akhirnya libur!", 3, 0, true, false),
+                ("demo-person-0", "Pagi dari puncak", 0, 0, false, true),
+                (
+                    "demo-person-1",
+                    "Ada yang jual sepeda bekas?",
+                    7,
+                    6,
+                    false,
+                    false,
+                ),
+                ("demo-person-2", "Latihan jam 5 ya", 2, 0, true, false),
+                ("", "Kopi dulu ☕", 0, 10, true, false),
+            ];
+            for (i, (sender, text, paper, font, seen, photo)) in updates.into_iter().enumerate() {
+                let key = MessageKey {
+                    chat: STATUS.into(),
+                    sender: sender.into(),
+                    id: format!("status-{i}"),
+                };
                 s.insert_message(&NewMessage {
-                    key: MessageKey {
-                        chat: STATUS.into(),
-                        sender: format!("demo-person-{i}"),
-                        id: format!("status-{i}"),
-                    },
+                    key: key.clone(),
                     timestamp: EPOCH - 900 + i as i64,
-                    kind: Kind::Text,
-                    body: (*text).into(),
+                    kind: if photo { Kind::Image } else { Kind::Text },
+                    body: text.into(),
                     quoted_id: None,
-                    status: Status::Read,
+                    status: if seen {
+                        Status::Read
+                    } else {
+                        Status::Delivered
+                    },
                     address: String::new(),
                     mentions: vec![],
                     forwarded: false,
                     expires_at: None,
-                    media: None,
+                    media: photo.then(|| Media {
+                        width: 1000,
+                        height: 1400,
+                        size: 240_000,
+                        ..Media::default()
+                    }),
                 })?;
+                if !photo {
+                    let paper = PAPERS[paper];
+                    s.set_paper(&key, Paper { font, ..paper })?;
+                }
+                if sender.is_empty() {
+                    for who in ["demo-person-0", "demo-person-3"] {
+                        s.group_receipt(&key.id, who, Status::Read)?;
+                    }
+                }
             }
             s.upsert_chat("demo@newsletter", "Info Cuaca", true)?;
             s.set_pinned("demo-0", 1)?;
@@ -223,6 +257,7 @@ impl DemoBackend {
         Ok(Self {
             store,
             clock: EPOCH,
+            call: None,
         })
     }
 
@@ -360,7 +395,8 @@ impl DemoBackend {
             }
             Command::LoadAvatar { id } => {
                 // Some have a photo, the others show their initials.
-                let has = ["demo-0", "demo-2", "demo-5", "demo-me"].contains(&id.as_str());
+                let has = ["demo-0", "demo-2", "demo-5", "demo-me", "demo-person-1"]
+                    .contains(&id.as_str());
                 let picture = has.then(|| landscape(0, 96, 96));
                 updates(UiUpdate::Avatar { id, picture });
                 return Ok(());
@@ -440,9 +476,12 @@ impl DemoBackend {
                 };
                 let members = members.chain([me]);
                 let timer = self.store.expiration(&id)?;
+                let about = "Info kegiatan warga. Tolong tidak kirim iklan.\n\nJadwal: https://example.com/jadwal\n1. Kerja bakti tiap Minggu pagi, kumpul di balai warga jam 6.\n2. Iuran dibayar sebelum tanggal 10.\n3. Rapat bulanan di minggu pertama.\n4. Titip kunci balai ke Rani.\n5. Lapor lampu jalan mati di sini.";
                 updates(UiUpdate::Info(Info {
+                    name: self.store.chat_name(&id)?,
+                    saved: self.store.is_saved(&id)?,
                     about: if is_group {
-                        "Info kegiatan warga. Tolong tidak kirim iklan.".into()
+                        about.into()
                     } else {
                         "Sibuk, chat dulu ya".into()
                     },
@@ -506,6 +545,63 @@ impl DemoBackend {
                 });
                 return Ok(());
             }
+            Command::SaveContact { who, name, .. } => {
+                let id = match who.contains('@') {
+                    true => who,
+                    false => format!("{who}@s.whatsapp.net"),
+                };
+                self.store.set_person(&id, &name)?;
+                updates(UiUpdate::ContactSaved);
+                return Ok(());
+            }
+            Command::ForgetContact(id) => {
+                self.store.set_person(&id, "")?;
+                updates(UiUpdate::ContactSaved);
+                return Ok(());
+            }
+            Command::StartCall { chat } => {
+                let known = self.store.chats()?.into_iter().find(|c| c.id == chat);
+                self.call = Some(Call {
+                    name: known.map_or_else(String::new, |c| c.name),
+                    chat,
+                    stage: Stage::Active,
+                    muted: false,
+                });
+                updates(UiUpdate::Call(self.call.clone()));
+                return Ok(());
+            }
+            Command::MuteCall(on) => {
+                if let Some(call) = &mut self.call {
+                    call.muted = on;
+                }
+                updates(UiUpdate::Call(self.call.clone()));
+                return Ok(());
+            }
+            Command::HangUp => {
+                self.call = None;
+                updates(UiUpdate::Call(None));
+                return Ok(());
+            }
+            Command::StartMeta => {
+                let id = "demo-meta".to_string();
+                self.store.upsert_chat(&id, "Meta AI", false)?;
+                updates(UiUpdate::Started(id.clone()));
+                id
+            }
+            Command::PostStatus { text, paper } => {
+                self.send(STATUS, text, None, false, None)?;
+                let key = MessageKey {
+                    chat: STATUS.into(),
+                    sender: String::new(),
+                    id: format!("sent-{}", self.clock),
+                };
+                self.store.set_paper(&key, paper)?;
+                STATUS.into()
+            }
+            Command::SeeStatus { target } => {
+                self.store.see_status(&target.id)?;
+                target.chat
+            }
             Command::SaveName(name) => {
                 let id = "demo-me".into();
                 updates(UiUpdate::Me { id, name });
@@ -558,7 +654,7 @@ impl DemoBackend {
             Command::SendContacts { chat, people } => {
                 for p in people {
                     let number = crate::view::number(&p.address);
-                    let body = format!("Kontak: {}\n{number}", p.name);
+                    let body = say!("Kontak: {name}\n{number}", name = p.name, number);
                     self.send(&chat, body, None, false, None)?;
                 }
                 chat

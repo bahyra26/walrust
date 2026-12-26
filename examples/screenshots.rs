@@ -41,6 +41,20 @@ fn click(w: &AppWindow, x: f32, y: f32) {
     }
 }
 
+/// Like a person: the pointer moves there, and the window tells where it was let go.
+fn right_click(w: &AppWindow, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    let button = PointerEventButton::Right;
+    for event in [
+        WindowEvent::PointerMoved { position },
+        WindowEvent::PointerPressed { position, button },
+        WindowEvent::PointerReleased { position, button },
+    ] {
+        w.window().dispatch_event(event);
+    }
+    ui_bridge::right_click(&w.global::<Bridge>(), position);
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A failed step ends the run at once instead of leaving the window open.
     let report = std::panic::take_hook();
@@ -60,7 +74,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .global::<Palette>()
         .set_color_scheme(ColorScheme::Light);
     let weak = window.as_weak();
-    let mut step = 0;
+    // Another first step, and the one to stop before: parts can run side by side.
+    let number = |at| std::env::args().nth(at).map(|s| s.parse().expect("a step"));
+    let mut step: i32 = number(2).map_or(0, |s: i32| s - 1);
+    let end: Option<i32> = number(3);
+    let mut midway = step > 0;
     let mut rows = 0;
     let mut next = Instant::now();
     let timer = Timer::default();
@@ -72,10 +90,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if Instant::now() < next {
             return;
         }
+        if std::mem::take(&mut midway) {
+            // What step 1 does, after the app has loaded its own settings.
+            let mut new = b.get_settings();
+            new.shown_in = 1;
+            b.invoke_change_settings(new);
+            b.invoke_open_chat("demo-0".into());
+            next = Instant::now() + Duration::from_millis(1500);
+            return;
+        }
         step += 1;
+        if Some(step) == end {
+            println!("stopped before step {step}");
+            std::process::exit(0);
+        }
         let began = Instant::now();
         match step {
             1 => {
+                // Not the language of this PC: the texts are compared below.
+                let mut new = b.get_settings();
+                new.shown_in = 1;
+                b.invoke_change_settings(new);
                 w.global::<Palette>().set_color_scheme(ColorScheme::Light);
                 save(&w, dir.join("0-empty.ppm"));
                 b.invoke_open_chat("demo-0".into());
@@ -373,19 +408,63 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             93 => {
                 assert_eq!(b.get_current_name(), "Panitia Baru");
-                assert!(b.get_shared().row_count() >= 3, "photo, document and video");
+                assert!(b.get_shared_open() && b.get_shared_media_count() == 2);
+                assert_eq!(b.get_shared_documents().row_count(), 1);
+                assert!(b.get_shared_links().row_count() > 3);
                 b.set_error("".into());
                 save(&w, dir.join("27-shared.ppm"));
-                b.invoke_close_shared();
-                b.invoke_open_chat("status@broadcast".into());
+                b.set_shared_tab(2);
             }
             94 => {
-                save(&w, dir.join("28-status.ppm"));
-                let listed = b.get_chats().iter().any(|c| c.id == "status@broadcast");
-                assert!(!listed && b.get_rows().row_count() == 3);
+                save(&w, dir.join("28-links.ppm"));
+                b.set_shared_tab(0);
+                // One step back, not out of everything.
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_shared_open() && b.get_info_open());
+                b.invoke_open_person("demo-person-1".into(), "".into());
+                assert!(b.get_info_from_group());
+                step = 119;
+            }
+            120 => {
+                assert_eq!(b.get_info_name(), "Bagas");
+                assert_eq!(b.get_info_members().row_count(), 0);
+                save(&w, dir.join("41-member.ppm"));
+                b.invoke_view_photo_of(b.get_info_id(), b.get_info_name());
+            }
+            121 => {
+                assert!(b.get_viewing());
+                save(&w, dir.join("42-member-photo.ppm"));
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_viewing() && b.get_info_open());
+                type_text(&w, "\u{1b}");
+            }
+            122 => {
+                assert_eq!(b.get_info_members().row_count(), 5, "back to the group");
+                b.invoke_open_contact_form("".into(), "".into());
+            }
+            123 => {
+                save(&w, dir.join("43-contact.ppm"));
+                b.invoke_save_contact("628123".into(), "Wati".into(), true);
+            }
+            124 => {
+                assert!(!b.get_contact_open() && b.get_info_open());
+                b.set_error("".into());
+                b.invoke_close_info();
+                // The menu of the newest message, and one of a chat.
+                right_click(&w, 500., 560.);
+            }
+            125 => {
+                save(&w, dir.join("44-message-menu.ppm"));
+                type_text(&w, "\u{1b}");
+                right_click(&w, 200., 250.);
+            }
+            126 => {
+                save(&w, dir.join("45-chat-menu.ppm"));
+                type_text(&w, "\u{1b}");
                 b.invoke_set_filter(5);
                 assert_eq!(b.get_chats().row_count(), 1);
                 b.invoke_open_chat("demo@newsletter".into());
+                step = 94;
             }
             95 => {
                 assert!(b.get_read_only());
@@ -394,7 +473,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 b.invoke_open_pick(true);
             }
             96 => {
-                assert_eq!(b.get_pick_people().row_count(), 3);
+                // With the one saved before.
+                assert_eq!(b.get_pick_people().row_count(), 4);
                 b.invoke_pick_toggle(b.get_pick_people().row_data(1).unwrap().id);
                 b.invoke_pick_query("a".into());
                 assert_eq!(b.get_pick_count(), 1);
@@ -411,14 +491,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 step = 99;
             }
             100 => {
-                assert_eq!(b.get_statuses().row_count(), 2, "two people posted");
-                b.invoke_open_status(1);
-            }
-            101 => {
+                assert_eq!(b.get_current_id(), "", "the chat makes room");
+                assert_eq!(b.get_stories_new().row_count(), 2);
+                assert_eq!(b.get_stories_seen().row_count(), 1);
+                assert!(b.get_has_story());
                 save(&w, dir.join("31-status-list.ppm"));
-                assert_eq!(b.get_current_id(), "status@broadcast");
+                let first = b.get_stories_new().row_data(0).unwrap();
+                b.invoke_open_story(first.id);
+                step = 129;
+            }
+            130 => {
+                assert_eq!(b.get_story().name, "Bagas");
+                save(&w, dir.join("46-status-words.ppm"));
+                b.invoke_story_step(1);
+                // The first of Rani was seen before.
+                assert_eq!(
+                    (b.get_story().name.as_str(), b.get_story().index),
+                    ("Rani", 1)
+                );
+            }
+            131 => {
+                save(&w, dir.join("47-status-photo.ppm"));
+                b.invoke_story_step(1);
+                assert!(!b.get_story_open(), "over after the last one");
+            }
+            132 => {
+                assert_eq!(b.get_stories_new().row_count(), 0);
+                assert_eq!(b.get_stories_seen().row_count(), 3);
+                b.invoke_open_story("".into());
+            }
+            133 => {
+                assert!(b.get_story().mine);
+                assert_eq!(b.get_story_views().row_count(), 2);
+                save(&w, dir.join("48-status-mine.ppm"));
+                b.invoke_close_story();
+                assert!(b.invoke_post_story("Tes status".into(), 5, 1));
+            }
+            134 => {
+                b.invoke_open_story("".into());
+                assert_eq!(b.get_story().count, 2);
+                b.invoke_close_story();
+                w.global::<Palette>().set_color_scheme(ColorScheme::Dark);
+            }
+            135 => {
+                save(&w, dir.join("49-status-dark.ppm"));
+                w.global::<Palette>().set_color_scheme(ColorScheme::Light);
                 b.invoke_set_filter(0);
                 b.invoke_open_chat("demo-0".into());
+                step = 101;
             }
             102 => {
                 b.invoke_open_find();
@@ -505,6 +625,74 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             114 => {
                 assert!(last(&b).contains("Kontak: Ayu"), "{}", last(&b));
+                b.invoke_open_settings();
+                b.set_settings_page(3);
+                b.invoke_set_lock("".into(), "rahasia".into());
+            }
+            115 => {
+                assert!(
+                    b.get_has_lock() && !b.get_locked(),
+                    "{} {}",
+                    b.get_has_lock(),
+                    b.get_error()
+                );
+                save(&w, dir.join("50-lock-settings.ppm"));
+                b.invoke_close_settings();
+                b.invoke_lock();
+                assert!(b.get_locked());
+            }
+            116 => {
+                save(&w, dir.join("51-locked.ppm"));
+                type_text(&w, "salah\n");
+            }
+            117 => {
+                assert!(b.get_locked() && b.get_lock_problem() != "");
+                type_text(&w, "rahasia\n");
+            }
+            118 => {
+                assert!(!b.get_locked(), "{}", b.get_lock_problem());
+                b.invoke_open_chat("demo-0".into());
+                b.invoke_start_call("demo-1".into());
+                step = 139;
+            }
+            140 => {
+                assert!(b.get_calling() && b.get_call().stage == 4);
+                b.invoke_mute_call(true);
+            }
+            141 => {
+                assert!(b.get_call().muted);
+                save(&w, dir.join("52-call.ppm"));
+                b.invoke_end_call();
+            }
+            142 => {
+                assert!(!b.get_calling());
+                let mut new = b.get_settings();
+                new.shown_in = 2;
+                b.invoke_change_settings(new);
+                b.invoke_open_chat("demo-2".into());
+                b.invoke_open_info();
+            }
+            143 => {
+                assert_eq!(b.get_presets().row_data(0).unwrap().name, "Green");
+                save(&w, dir.join("53-english-info.ppm"));
+                b.invoke_close_info();
+                b.invoke_open_settings();
+                b.set_settings_page(2);
+            }
+            144 => {
+                save(&w, dir.join("54-english-settings.ppm"));
+                let mut new = b.get_settings();
+                new.shown_in = 3;
+                b.invoke_change_settings(new);
+                b.set_settings_page(3);
+            }
+            145 => {
+                assert_eq!(b.get_privacy().row_data(0).unwrap().title, "Última vez");
+                save(&w, dir.join("55-spanish-settings.ppm"));
+                let mut new = b.get_settings();
+                new.shown_in = 1;
+                b.invoke_change_settings(new);
+                b.invoke_close_settings();
                 b.invoke_open_chat("demo-0".into());
                 step = 15;
             }

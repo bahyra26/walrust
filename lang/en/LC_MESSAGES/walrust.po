@@ -1,0 +1,1769 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid " anggota"
+msgstr " members"
+
+msgid " belum dibaca"
+msgstr " unread"
+
+msgid " chat"
+msgstr " chats"
+
+msgid " chat belum dibaca"
+msgstr " unread chats"
+
+msgid " dari "
+msgstr " of "
+
+msgid " dipilih"
+msgstr " selected"
+
+msgid " orang"
+msgstr " people"
+
+msgid " pesan"
+msgstr " messages"
+
+msgid " pesan?"
+msgstr " messages?"
+
+msgid " suara"
+msgstr " votes"
+
+msgid ", Admin"
+msgstr ", Admin"
+
+msgid ". Angkat di HP."
+msgstr ". Answer on your phone."
+
+msgid "1 jam"
+msgstr "1 hour"
+
+msgid "1 menit"
+msgstr "1 minute"
+
+msgid "15 menit"
+msgstr "15 minutes"
+
+msgid "24 jam"
+msgstr "24 hours"
+
+msgid "7 hari"
+msgstr "7 days"
+
+msgid "90 hari"
+msgstr "90 days"
+
+msgid "API key Google Gemini"
+msgstr "Google Gemini API key"
+
+msgid "API key ditolak Google. Cek lagi di Pengaturan, bagian Terjemahan."
+msgstr "Google rejected the API key. Check it in Settings, under Translation."
+
+msgid "API key tidak bisa disimpan: {e}"
+msgstr "The API key could not be saved: {e}"
+
+msgid "Abu-abu"
+msgstr "Gray"
+
+msgid "Ada pilihan yang sama. Setiap pilihan harus berbeda."
+msgstr "Two options are the same. Each one has to be different."
+
+msgid "Agu"
+msgstr "Aug"
+
+msgid "Akhiri dulu panggilan yang sedang berjalan."
+msgstr "End the current call first."
+
+msgid "Akhiri panggilan"
+msgstr "End call"
+
+msgid "Aktif"
+msgstr "On"
+
+msgid "Angkat"
+msgstr "Answer"
+
+msgid "Aplikasi"
+msgstr "App"
+
+msgid "Aplikasi tidak resmi, tidak berafiliasi dengan WhatsApp."
+msgstr "Unofficial app, not affiliated with WhatsApp."
+
+msgid "Apr"
+msgstr "Apr"
+
+msgid "Arab"
+msgstr "Arabic"
+
+msgid "Arsip"
+msgstr "Archive"
+
+msgid "Arsip kosong."
+msgstr "The archive is empty."
+
+msgid "Arsipkan"
+msgstr "Archive"
+
+msgid "Atur privasi status di HP dulu"
+msgstr "Set your status privacy on your phone first"
+
+msgid "Baca selengkapnya"
+msgstr "Read more"
+
+msgid "Bagian aplikasi"
+msgstr "Sections"
+
+msgid "Bagikan foto, video, dan teks yang hilang setelah 24 jam."
+msgstr "Share photos, videos, and text that disappear after 24 hours."
+
+msgid "Bagikan status"
+msgstr "Share a status"
+
+msgid "Bagikan tema"
+msgstr "Share theme"
+
+msgid "Bahasa aplikasi"
+msgstr "App language"
+
+msgid "Bahasa hasil"
+msgstr "Translate into"
+
+msgid "Balas"
+msgstr "Reply"
+
+msgid "Balas "
+msgstr "Reply to "
+
+msgid "Balas dengan "
+msgstr "Reply with "
+
+msgid "Balas status"
+msgstr "Reply to status"
+
+msgid "Balas {author}"
+msgstr "Reply to {author}"
+
+msgid "Bantuan AI gagal."
+msgstr "The AI helper failed."
+
+msgid "Batal"
+msgstr "Cancel"
+
+msgid "Batal kirim "
+msgstr "Don't send "
+
+msgid "Batal pilih"
+msgstr "Cancel selection"
+
+msgid "Belum ada"
+msgstr "None yet"
+
+msgid "Belum ada chat.\nSetelah ditautkan, riwayat dari HP masuk bertahap."
+msgstr "No chats yet.\nOnce linked, the history from your phone arrives bit by bit."
+
+msgid "Belum ada dokumen."
+msgstr "No documents yet."
+
+msgid "Belum ada foto atau video."
+msgstr "No photos or videos yet."
+
+msgid "Belum ada grup."
+msgstr "No groups yet."
+
+msgid "Belum ada link."
+msgstr "No links yet."
+
+msgid "Belum ada pesan berbintang."
+msgstr "No starred messages yet."
+
+msgid "Belum ada rangkuman. Pilih jumlah pesan di atas untuk mencoba lagi."
+msgstr "No summary yet. Pick a number of messages above to try again."
+
+msgid "Belum ada status dari kontakmu.\nStatus baru muncul di sini selama 24 jam."
+msgstr "No statuses from your contacts yet.\nNew ones show up here for 24 hours."
+
+msgid "Belum ada stiker.\nStiker yang kamu terima muncul di sini."
+msgstr "No stickers yet.\nStickers you receive show up here."
+
+msgid "Belum ada yang melihat, atau mereka mematikan laporan dibaca."
+msgstr "Nobody has seen it yet, or they turned off read receipts."
+
+msgid "Belum dibaca"
+msgstr "Unread"
+
+msgid "Belum mengikuti saluran.\nTempel link saluran di Chat baru untuk mengikutinya."
+msgstr "You don't follow any channels.\nPaste a channel link in New chat to follow one."
+
+msgid "Berdering…"
+msgstr "Ringing…"
+
+msgid "Bereaksi"
+msgstr "Reacted"
+
+msgid "Bereaksi pada statusmu"
+msgstr "Reacted to your status"
+
+msgid "Berhenti"
+msgstr "Unfollow"
+
+msgid "Berhenti mengikuti"
+msgstr "Unfollow"
+
+msgid "Berhenti mengikuti saluran ini?"
+msgstr "Unfollow this channel?"
+
+msgid "Beri bintang"
+msgstr "Star"
+
+msgid "Besar"
+msgstr "Large"
+
+msgid "Biasa"
+msgstr "Normal"
+
+msgid "Biru"
+msgstr "Blue"
+
+msgid "Bisukan 1 minggu"
+msgstr "Mute for 1 week"
+
+msgid "Bisukan 8 jam"
+msgstr "Mute for 8 hours"
+
+msgid "Bisukan selalu"
+msgstr "Mute always"
+
+msgid "Bisukan…"
+msgstr "Mute…"
+
+msgid "Blokir"
+msgstr "Block"
+
+msgid "Boleh pilih lebih dari satu"
+msgstr "Allow more than one answer"
+
+msgid "Buat grup"
+msgstr "Create group"
+
+msgid "Buat key di Google AI Studio"
+msgstr "Get a key at Google AI Studio"
+
+msgid "Buat kode baru"
+msgstr "Get a new code"
+
+msgid "Buat status"
+msgstr "New status"
+
+msgid "Buka"
+msgstr "Open"
+
+msgid "Buka "
+msgstr "Open "
+
+msgid "Buka Walrust"
+msgstr "Open Walrust"
+
+msgid "Buka WhatsApp di HP"
+msgstr "Open WhatsApp on your phone"
+
+msgid "Buka bersama Windows"
+msgstr "Start with Windows"
+
+msgid "Buka blokir"
+msgstr "Unblock"
+
+msgid "Buka foto"
+msgstr "Open photo"
+
+msgid "Buka link"
+msgstr "Open link"
+
+msgid "Buka pengaturan"
+msgstr "Open settings"
+
+msgid "Buka pengaturan Windows"
+msgstr "Open Windows settings"
+
+msgid "Bunyikan lagi"
+msgstr "Unmute"
+
+msgid "Butuh API key Gemini"
+msgstr "Needs a Gemini API key"
+
+msgid "Cabut admin"
+msgstr "Dismiss as admin"
+
+msgid "Cari"
+msgstr "Search"
+
+msgid "Cari chat"
+msgstr "Search chats"
+
+msgid "Cari chat atau pesan"
+msgstr "Search chats or messages"
+
+msgid "Cari di chat ini"
+msgstr "Search in this chat"
+
+msgid "Cari di chat yang terbuka"
+msgstr "Search in the open chat"
+
+msgid "Cari emoji, misalnya senang"
+msgstr "Search emoji, for example happy"
+
+msgid "Cari kata di chat ini"
+msgstr "Search words in this chat"
+
+msgid "Cari kontak atau tulis nomor HP"
+msgstr "Search a contact or type a phone number"
+
+msgid "Chat baru"
+msgstr "New chat"
+
+msgid "Chat berikutnya, tambah Shift untuk sebelumnya"
+msgstr "Next chat, add Shift for the previous one"
+
+msgid "Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari Walrust menghapus semuanya."
+msgstr "Chats are kept only on this PC, in the folder AppData\\Local\\Walrust. Logging out of Walrust deletes everything."
+
+msgid "Chat hanya disimpan di PC ini. Walrust adalah aplikasi tidak resmi dan tidak berafiliasi dengan WhatsApp."
+msgstr "Chats are kept only on this PC. Walrust is an unofficial app and is not affiliated with WhatsApp."
+
+msgid "Chat ke "
+msgstr "Chat with "
+
+msgid "Chat pribadi"
+msgstr "Private chat"
+
+msgid "Chat yang dibisukan tetap diam."
+msgstr "Muted chats stay quiet."
+
+msgid "Coba lagi"
+msgstr "Try again"
+
+msgid "Coba notifikasi"
+msgstr "Try a notification"
+
+msgid "Daftar chat"
+msgstr "Chat list"
+
+msgid "Data lokal belum terhapus semua: {e}. Buka ulang Walrust."
+msgstr "Some local data could not be deleted: {e}. Restart Walrust."
+
+msgid "Database error: {e}"
+msgstr "Database error: {e}"
+
+msgid "Des"
+msgstr "Dec"
+
+msgid "Deskripsi"
+msgstr "Description"
+
+msgid "Deskripsi grup"
+msgstr "Group description"
+
+msgid "Dibantu AI"
+msgstr "Written by AI"
+
+msgid "Diblokir"
+msgstr "Blocked"
+
+msgid "Dilihat"
+msgstr "Viewed"
+
+msgid "Dilihat "
+msgstr "Seen by "
+
+msgid "Diteruskan"
+msgstr "Forwarded"
+
+msgid "Dokumen"
+msgstr "Document"
+
+msgid "Dokumen: {text}"
+msgstr "Document: {text}"
+
+msgid "Draf:"
+msgstr "Draft:"
+
+msgid "Edit"
+msgstr "Edit"
+
+msgid "Edit kontak"
+msgstr "Edit contact"
+
+msgid "Edit nama"
+msgstr "Edit name"
+
+msgid "Edit nama dan deskripsi"
+msgstr "Edit name and description"
+
+msgid "Edit pesan"
+msgstr "Edit message"
+
+msgid "Edit pesan terakhirmu, saat kolom tulis kosong"
+msgstr "Edit your last message, while the text box is empty"
+
+msgid "Emoji dan stiker"
+msgstr "Emoji and stickers"
+
+msgid "Enter membuat baris baru. Kirim dengan Ctrl+Enter."
+msgstr "Enter starts a new line. Send with Ctrl+Enter."
+
+msgid "Enter untuk mengirim"
+msgstr "Enter sends"
+
+msgid "Feb"
+msgstr "Feb"
+
+msgid "File berikutnya"
+msgstr "Next file"
+
+msgid "File ini belum selesai dikirim. Teruskan setelah terkirim."
+msgstr "This file is still being sent. Forward it once that is done."
+
+msgid "File ini bukan foto."
+msgstr "This file is not a photo."
+
+msgid "File ini sudah lama. Buka dulu, lalu teruskan lagi."
+msgstr "This file is old. Open it first, then forward it again."
+
+msgid "File ini sudah tidak ada di WhatsApp. Coba buka chat ini di HP."
+msgstr "This file is no longer on WhatsApp. Try opening this chat on your phone."
+
+msgid "File sebelumnya"
+msgstr "Previous file"
+
+msgid "File tidak bisa dibuka: {e}"
+msgstr "The file could not be opened: {e}"
+
+msgid "File tidak bisa disimpan: {e}"
+msgstr "The file could not be saved: {e}"
+
+msgid "File yang akan dikirim"
+msgstr "Files to send"
+
+msgid "Folder data tidak bisa dibuat: {e}"
+msgstr "The data folder could not be created: {e}"
+
+msgid "Foto"
+msgstr "Photo"
+
+msgid "Foto belum bisa dimuat. Coba lagi"
+msgstr "The photo could not be loaded. Try again"
+
+msgid "Foto dan video"
+msgstr "Photos and videos"
+
+msgid "Foto gagal dimuat, coba lagi"
+msgstr "Loading the photo failed, try again"
+
+msgid "Foto profil"
+msgstr "Profile photo"
+
+msgid "Foto profil ukuran penuh tidak bisa dimuat."
+msgstr "The full-size profile photo could not be loaded."
+
+msgid "Foto tidak bisa dibaca: {e}"
+msgstr "The photo could not be read: {e}"
+
+msgid "Foto tidak bisa disiapkan: {e}"
+msgstr "The photo could not be prepared: {e}"
+
+msgid "Foto tidak bisa disimpan: {e}"
+msgstr "The photo could not be saved: {e}"
+
+msgid "Foto: {text}"
+msgstr "Photo: {text}"
+
+msgid "Foto…"
+msgstr "Photo…"
+
+msgid "Gagal terkirim"
+msgstr "Not sent"
+
+msgid "Gambar ini belum bisa dimuat."
+msgstr "This image could not be loaded."
+
+msgid "Gambar kecil di latar"
+msgstr "Little drawings in the background"
+
+msgid "Ganti dengan key lain"
+msgstr "Replace with another key"
+
+msgid "Ganti foto grup"
+msgstr "Change group photo"
+
+msgid "Ganti foto…"
+msgstr "Change photo…"
+
+msgid "Ganti huruf"
+msgstr "Change font"
+
+msgid "Ganti kata sandi"
+msgstr "Change password"
+
+msgid "Ganti warna"
+msgstr "Change color"
+
+msgid "Gelap"
+msgstr "Dark"
+
+msgid "Google tidak bisa dihubungi. Cek internetmu, lalu coba lagi."
+msgstr "Google could not be reached. Check your internet and try again."
+
+msgid "Google tidak mau mengolah teks ini."
+msgstr "Google refused to process this text."
+
+msgid "Grup"
+msgstr "Groups"
+
+msgid "Grup baru"
+msgstr "New group"
+
+msgid "Grup belum bisa dibuat. Coba lagi."
+msgstr "The group could not be created. Try again."
+
+msgid "HP belum berhasil ditautkan. Scan kodenya lagi."
+msgstr "Your phone could not be linked. Scan the code again."
+
+msgid "Hanya chat pribadi yang bisa ditelepon dari sini."
+msgstr "Only private chats can be called from here."
+
+msgid "Hanya pesan sendiri yang bisa diubah."
+msgstr "Only your own messages can be changed."
+
+msgid "Hanya saat kamu menekan Terjemahkan atau Rangkum: teks pesan itu, atau pesan terbaru di chat yang dirangkum. Nama pengirim diganti P1, P2, dan seterusnya. Nama atau nomor yang tertulis di dalam pesan tetap ikut."
+msgstr "Only when you press Translate or Summarize: the text of that message, or the newest messages of the chat being summarized. Senders are renamed P1, P2, and so on. Names or numbers written inside messages are still included."
+
+msgid "Hanya yang dipilih"
+msgstr "Only selected people"
+
+msgid "Hapus "
+msgstr "Delete "
+
+msgid "Hapus bintang"
+msgstr "Unstar"
+
+msgid "Hapus chat"
+msgstr "Delete chat"
+
+msgid "Hapus chat ini?"
+msgstr "Delete this chat?"
+
+msgid "Hapus chat…"
+msgstr "Delete chat…"
+
+msgid "Hapus foto"
+msgstr "Delete photo"
+
+msgid "Hapus foto grup"
+msgstr "Delete group photo"
+
+msgid "Hapus key"
+msgstr "Delete key"
+
+msgid "Hapus kontak"
+msgstr "Delete contact"
+
+msgid "Hapus pesan ini?"
+msgstr "Delete this message?"
+
+msgid "Hapus reaksiku"
+msgstr "Remove my reaction"
+
+msgid "Hapus status"
+msgstr "Delete status"
+
+msgid "Hapus untuk saya"
+msgstr "Delete for me"
+
+msgid "Hapus untuk saya: hilang dari semua perangkatmu. Hapus untuk semua: hilang juga dari HP penerima."
+msgstr "Delete for me: gone from all your devices. Delete for everyone: also gone from their phones."
+
+msgid "Hapus…"
+msgstr "Delete…"
+
+msgid "Hari ini"
+msgstr "Today"
+
+msgid "Hasil pencarian pesan"
+msgstr "Messages found"
+
+msgid "Hijau"
+msgstr "Green"
+
+msgid "Hilang sendiri setelah 24 jam"
+msgstr "Disappears after 24 hours"
+
+msgid "Ikuti Windows"
+msgstr "Follow Windows"
+
+msgid "Indonesia"
+msgstr "Indonesian"
+
+msgid "Info"
+msgstr "About"
+
+msgid "Info "
+msgstr "Info about "
+
+msgid "Info chat"
+msgstr "Chat info"
+
+msgid "Info grup"
+msgstr "Group info"
+
+msgid "Info kontak"
+msgstr "Contact info"
+
+msgid "Info saluran"
+msgstr "Channel info"
+
+msgid "Inggris"
+msgstr "English"
+
+msgid "Isinya dihapus dari PC ini."
+msgstr "Its posts are deleted from this PC."
+
+msgid "Jadikan admin"
+msgstr "Make admin"
+
+msgid "Jalan di latar, buka bersama Windows"
+msgstr "Runs in the background, starts with Windows"
+
+msgid "Jan"
+msgstr "Jan"
+
+msgid "Jangan Ganggu di Windows sedang menyala"
+msgstr "Do Not Disturb is on in Windows"
+
+msgid "Jatah gratis Google habis. Coba lagi nanti."
+msgstr "Google's free quota is used up. Try again later."
+
+msgid "Jawa"
+msgstr "Javanese"
+
+msgid "Jeda"
+msgstr "Pause"
+
+msgid "Jepang"
+msgstr "Japanese"
+
+msgid "Jul"
+msgstr "Jul"
+
+msgid "Jun"
+msgstr "Jun"
+
+msgid "Kalau ini muncul di layar, notifikasi Walrust sudah jalan."
+msgstr "If you can see this, Walrust notifications work."
+
+msgid "Kalau mati, notifikasi hanya menyebut siapa yang mengirim."
+msgstr "When off, notifications only say who wrote."
+
+msgid "Kamu"
+msgstr "You"
+
+msgid "Kamu tidak menerima pesannya lagi. Untuk masuk lagi, kamu perlu diundang."
+msgstr "You will no longer get its messages. To come back, you need an invite."
+
+msgid "Kata sandi"
+msgstr "Password"
+
+msgid "Kata sandi baru"
+msgstr "New password"
+
+msgid "Kata sandi lama tidak cocok."
+msgstr "The old password is wrong."
+
+msgid "Kata sandi salah."
+msgstr "Wrong password."
+
+msgid "Kata sandi sekarang"
+msgstr "Current password"
+
+msgid "Kata sandi tidak bisa dilihat lagi. Keluar dari akun menghapus chat di PC ini, lalu kamu bisa menautkan HP lagi."
+msgstr "The password cannot be recovered. Logging out deletes the chats on this PC; then you can link your phone again."
+
+msgid "Kata sandi, minimal 4 karakter"
+msgstr "Password, at least 4 characters"
+
+msgid "Ke pesan terbaru"
+msgstr "Go to newest message"
+
+msgid "Kecepatan "
+msgstr "Speed "
+
+msgid "Kecil"
+msgstr "Small"
+
+msgid "Kedua kata sandi belum sama."
+msgstr "The two passwords are not the same."
+
+msgid "Keluar"
+msgstr "Leave"
+
+msgid "Keluar dan hapus"
+msgstr "Log out and delete"
+
+msgid "Keluar dan hapus data"
+msgstr "Log out and delete data"
+
+msgid "Keluar dan hapus data…"
+msgstr "Log out and delete data…"
+
+msgid "Keluar dari Walrust?"
+msgstr "Log out of Walrust?"
+
+msgid "Keluar dari chat"
+msgstr "Leave the chat"
+
+msgid "Keluar dari grup"
+msgstr "Leave group"
+
+msgid "Keluar dari grup ini?"
+msgstr "Leave this group?"
+
+msgid "Keluarkan dari arsip"
+msgstr "Unarchive"
+
+msgid "Keluarkan dari grup"
+msgstr "Remove from group"
+
+msgid "Keluar…"
+msgstr "Log out…"
+
+msgid "Kemarin"
+msgstr "Yesterday"
+
+msgid "Kembali"
+msgstr "Back"
+
+msgid "Kembali ke daftar chat"
+msgstr "Back to the chat list"
+
+msgid "Kembali ke pengaturan"
+msgstr "Back to settings"
+
+msgid "Key sudah tersimpan, terenkripsi untuk akun Windows ini."
+msgstr "A key is saved, encrypted for this Windows account."
+
+msgid "Kirim"
+msgstr "Send"
+
+msgid "Kirim balasan"
+msgstr "Send reply"
+
+msgid "Kirim kontak"
+msgstr "Send contact"
+
+msgid "Kirim polling"
+msgstr "Send poll"
+
+msgid "Kirim status"
+msgstr "Post status"
+
+msgid "Kirim stiker"
+msgstr "Send sticker"
+
+msgid "Kirim suara"
+msgstr "Send vote"
+
+msgid "Kirim ulang"
+msgstr "Send again"
+
+msgid "Klik untuk membuat status"
+msgstr "Click to post a status"
+
+msgid "Kode QR gagal dibuat: {e}"
+msgstr "The QR code could not be made: {e}"
+
+msgid "Kode QR untuk menautkan perangkat"
+msgstr "QR code to link this device"
+
+msgid "Kode ini tidak dikenal. Contoh: #1DAA61 atau walrust-1DAA61-0-0-1"
+msgstr "Unknown code. Examples: #1DAA61 or walrust-1DAA61-0-0-1"
+
+msgid "Kode sudah kedaluwarsa"
+msgstr "The code has expired"
+
+msgid "Kode sumber"
+msgstr "Source code"
+
+msgid "Kode tema berisi warna, mode terang atau gelap, dan latar. Kirim ke teman, atau tempel kode mereka di sini. Kode warna seperti #1DAA61 juga bisa."
+msgstr "A theme code holds the color, light or dark mode, and background. Send it to a friend, or paste theirs here. A color code like #1DAA61 works too."
+
+msgid "Kontak"
+msgstr "Contacts"
+
+msgid "Kontak baru"
+msgstr "New contact"
+
+msgid "Kontak belum terhapus. Coba lagi."
+msgstr "The contact could not be deleted. Try again."
+
+msgid "Kontak belum terkirim. Coba lagi."
+msgstr "The contact could not be sent. Try again."
+
+msgid "Kontak belum tersimpan. Coba lagi."
+msgstr "The contact could not be saved. Try again."
+
+msgid "Kontak dari HP belum masuk. Kamu tetap bisa menulis nomornya."
+msgstr "The contacts from your phone are not here yet. You can still type a number."
+
+msgid "Kontak diperbarui, juga di HP kamu."
+msgstr "Contact updated, also on your phone."
+
+msgid "Kontak kecuali…"
+msgstr "Contacts except…"
+
+msgid "Kontak, dengan pengecualian"
+msgstr "Contacts, with exceptions"
+
+msgid "Korea"
+msgstr "Korean"
+
+msgid "Kunci Walrust"
+msgstr "Lock Walrust"
+
+msgid "Kunci aplikasi"
+msgstr "App lock"
+
+msgid "Lampirkan"
+msgstr "Attach"
+
+msgid "Langsung jalan di dekat jam, tanpa jendela."
+msgstr "Starts next to the clock, without a window."
+
+msgid "Lanjutkan"
+msgstr "Continue"
+
+msgid "Laporan dibaca"
+msgstr "Read receipts"
+
+msgid "Latar "
+msgstr "Background "
+
+msgid "Latar chat"
+msgstr "Chat background"
+
+msgid "Layanan Google sedang bermasalah. Coba lagi nanti."
+msgstr "Google's service has a problem. Try again later."
+
+msgid "Layanan chat berhenti. Buka ulang Walrust."
+msgstr "The chat service stopped. Restart Walrust."
+
+msgid "Lebih baru"
+msgstr "Newer"
+
+msgid "Lebih lama"
+msgstr "Older"
+
+msgid "Lebih sedikit"
+msgstr "Show less"
+
+msgid "Lepas sematan"
+msgstr "Unpin"
+
+msgid "Lepas untuk dikirim ke "
+msgstr "Drop to send to "
+
+msgid "Lihat foto profil"
+msgstr "View profile photo"
+
+msgid "Lihat info"
+msgstr "View info"
+
+msgid "Link"
+msgstr "Links"
+
+msgid "Link tidak bisa dibuka: {e}"
+msgstr "The link could not be opened: {e}"
+
+msgid "Link undangan disalin. Siapa pun yang punya link bisa bergabung."
+msgstr "Invite link copied. Anyone with the link can join."
+
+msgid "Link undangan ini tidak bisa dipakai."
+msgstr "This invite link does not work."
+
+msgid "Link undangan tidak bisa diambil. Mungkin hanya admin yang boleh."
+msgstr "Could not get the invite link. Maybe only admins can."
+
+msgid "Lupa kata sandi?"
+msgstr "Forgot your password?"
+
+msgid "Mandarin"
+msgstr "Mandarin"
+
+msgid "Mar"
+msgstr "Mar"
+
+msgid "Masuk ke Perangkat tertaut"
+msgstr "Go to Linked devices"
+
+msgid "Mati"
+msgstr "Off"
+
+msgid "Matikan kunci"
+msgstr "Turn lock off"
+
+msgid "Matikan mikrofon"
+msgstr "Mute microphone"
+
+msgid "Media"
+msgstr "Media"
+
+msgid "Media, dokumen, dan link"
+msgstr "Media, documents, and links"
+
+msgid "Mei"
+msgstr "May"
+
+msgid "Melayu"
+msgstr "Malay"
+
+msgid "Memuat…"
+msgstr "Loading…"
+
+msgid "Menelepon…"
+msgstr "Calling…"
+
+msgid "Mengirim…"
+msgstr "Sending…"
+
+msgid "Mengunduh…"
+msgstr "Downloading…"
+
+msgid "Menu"
+msgstr "Menu"
+
+msgid "Menunggu pesan ini. Cek WhatsApp di HP."
+msgstr "Waiting for this message. Check WhatsApp on your phone."
+
+msgid "Menyambungkan…"
+msgstr "Connecting…"
+
+msgid "Menyiapkan kode…"
+msgstr "Preparing the code…"
+
+msgid "Merah"
+msgstr "Red"
+
+msgid "Merah muda"
+msgstr "Pink"
+
+msgid "Merekam "
+msgstr "Recording "
+
+msgid "Meta AI belum bisa dibuka. Coba lagi."
+msgstr "Meta AI could not be opened. Try again."
+
+msgid "Mikrofon atau speaker tidak bisa dipakai. Cek izin mikrofon di pengaturan Windows."
+msgstr "The microphone or speaker could not be used. Check the microphone permission in Windows settings."
+
+msgid "Mikrofon tidak bisa dipakai. Cek izin mikrofon di Pengaturan Windows."
+msgstr "The microphone could not be used. Check the microphone permission in Windows settings."
+
+msgid "Minta kata sandi setiap Walrust dibuka. Ini menutup layar dari orang lain, bukan mengenkripsi file di PC."
+msgstr "Ask for a password whenever Walrust opens. This hides the screen from others; it does not encrypt the files on this PC."
+
+msgid "Nama"
+msgstr "Name"
+
+msgid "Nama folder data tidak didukung."
+msgstr "The name of the data folder is not supported."
+
+msgid "Nama grup"
+msgstr "Group name"
+
+msgid "Nama ini dilihat orang yang belum menyimpan nomormu."
+msgstr "People who have not saved your number see this name."
+
+msgid "Nama ini langsung sama di WhatsApp di HP dan perangkatmu yang lain."
+msgstr "The name also changes in WhatsApp on your phone and your other devices."
+
+msgid "Nama kontak atau nomor HP"
+msgstr "Contact name or phone number"
+
+msgid "Nama kontak, nomor HP, atau link undangan"
+msgstr "Contact name, phone number, or invite link"
+
+msgid "Nama tidak boleh kosong."
+msgstr "The name cannot be empty."
+
+msgid "Nila"
+msgstr "Indigo"
+
+msgid "Nomor HP"
+msgstr "Phone number"
+
+msgid "Nomor HP, misalnya +62 812 3456 7890"
+msgstr "Phone number, for example +62 812 3456 7890"
+
+msgid "Nomor belum bisa dicek. Coba lagi."
+msgstr "The number could not be checked. Try again."
+
+msgid "Nomor ini tidak memakai WhatsApp."
+msgstr "This number is not on WhatsApp."
+
+msgid "Nomor orang ini tidak dibagikan ke kamu, jadi belum bisa disimpan."
+msgstr "This person's number is not shared with you, so it cannot be saved."
+
+msgid "Notifikasi"
+msgstr "Notifications"
+
+msgid "Notifikasi Walrust dimatikan di Windows"
+msgstr "Walrust notifications are off in Windows"
+
+msgid "Notifikasi tetap masuk, tapi hanya ke pusat notifikasi dan tanpa suara. Matikan Jangan Ganggu supaya muncul di layar."
+msgstr "Notifications still arrive, but only in the notification center and without sound. Turn off Do Not Disturb to see them on screen."
+
+msgid "Nov"
+msgstr "Nov"
+
+msgid "Nyala"
+msgstr "On"
+
+msgid "Nyalakan kunci"
+msgstr "Turn lock on"
+
+msgid "Nyalakan lagi untuk Walrust supaya notifikasi bisa muncul."
+msgstr "Turn them back on for Walrust so that they can appear."
+
+msgid "Nyalakan mikrofon"
+msgstr "Unmute microphone"
+
+msgid "Offline. Pesan baru belum bisa masuk."
+msgstr "Offline. New messages cannot arrive yet."
+
+msgid "Okt"
+msgstr "Oct"
+
+msgid "Oranye"
+msgstr "Orange"
+
+msgid "Pada paket gratis, Google bisa memakai teks itu untuk mengembangkan produknya. Jangan pakai untuk chat rahasia."
+msgstr "On the free plan, Google may use this text to improve its products. Do not use it for confidential chats."
+
+msgid "Pakai"
+msgstr "Apply"
+
+msgid "Pakai key milikmu sendiri. Key disimpan terenkripsi di PC ini dan hanya dikirim ke Google."
+msgstr "Use your own key. It is stored encrypted on this PC and sent only to Google."
+
+msgid "Paling banyak 12 pilihan."
+msgstr "At most 12 options."
+
+msgid "Paling banyak 30 file sekali kirim."
+msgstr "At most 30 files at once."
+
+msgid "Panah atas"
+msgstr "Up arrow"
+
+msgid "Panggilan belum bisa ditolak. Tolak di HP kamu."
+msgstr "The call could not be declined. Decline it on your phone."
+
+msgid "Panggilan suara masuk"
+msgstr "Incoming voice call"
+
+msgid "Panggilan suara tak terjawab"
+msgstr "Missed voice call"
+
+msgid "Panggilan tak terjawab"
+msgstr "Missed call"
+
+msgid "Panggilan tidak tersambung."
+msgstr "The call did not connect."
+
+msgid "Panggilan tidak tersambung. Coba lagi, atau pakai HP kamu."
+msgstr "The call did not connect. Try again, or use your phone."
+
+msgid "Panggilan video masuk"
+msgstr "Incoming video call"
+
+msgid "Panggilan video tak terjawab"
+msgstr "Missed video call"
+
+msgid "Pasir"
+msgstr "Sand"
+
+msgid "Pengaturan"
+msgstr "Settings"
+
+msgid "Pengaturan Windows tidak bisa dibuka."
+msgstr "Windows settings could not be opened."
+
+msgid "Pengaturan Windows tidak bisa diubah: {e}"
+msgstr "The Windows setting could not be changed: {e}"
+
+msgid "Pengaturan privasi belum bisa dimuat. Coba lagi."
+msgstr "The privacy settings could not be loaded. Try again."
+
+msgid "Pengaturan privasi diambil dari WhatsApp. Tunggu sampai tersambung."
+msgstr "Privacy settings come from WhatsApp. Wait until it is connected."
+
+msgid "Perangkat ini dilepas dari WhatsApp, dan semua chat yang tersimpan di PC ini dihapus. Chat di HP tetap ada."
+msgstr "This device is unlinked from WhatsApp, and all chats stored on this PC are deleted. The chats on your phone stay."
+
+msgid "Permintaan bergabung terkirim. Tunggu disetujui admin."
+msgstr "Request to join sent. Wait for an admin to approve it."
+
+msgid "Pertanyaan"
+msgstr "Question"
+
+msgid "Pesan"
+msgstr "Message"
+
+msgid "Pesan asli tidak tersedia"
+msgstr "Original message not available"
+
+msgid "Pesan baru"
+msgstr "New message"
+
+msgid "Pesan baru dan isinya"
+msgstr "New messages and their text"
+
+msgid "Pesan berbintang"
+msgstr "Starred messages"
+
+msgid "Pesan bisa diteruskan ke paling banyak 5 chat sekaligus."
+msgstr "Messages can be forwarded to at most 5 chats at once."
+
+msgid "Pesan dengan "
+msgstr "Messages with "
+
+msgid "Pesan gagal diedit. WhatsApp hanya mengizinkannya dalam 15 menit setelah terkirim."
+msgstr "The message could not be edited. WhatsApp only allows it within 15 minutes of sending."
+
+msgid "Pesan gagal dihapus untuk semua orang."
+msgstr "The message could not be deleted for everyone."
+
+msgid "Pesan hilang dari semua perangkatmu, tapi masih ada di HP orang lain."
+msgstr "The message goes away on all your devices, but stays on other people's phones."
+
+msgid "Pesan ini belum terkirim."
+msgstr "This message has not been sent yet."
+
+msgid "Pesan ini dihapus"
+msgstr "This message was deleted"
+
+msgid "Pesan ini hanya bisa dibuka di HP"
+msgstr "This message can only be opened on your phone"
+
+msgid "Pesan ini sudah tidak ada, jadi tidak bisa diteruskan."
+msgstr "This message is gone, so it cannot be forwarded."
+
+msgid "Pesan ini sudah tidak ada."
+msgstr "This message is gone."
+
+msgid "Pesan ini tidak bisa diubah."
+msgstr "This message cannot be changed."
+
+msgid "Pesan jenis ini belum bisa diteruskan."
+msgstr "This kind of message cannot be forwarded yet."
+
+msgid "Pesan sementara"
+msgstr "Disappearing messages"
+
+msgid "Pesan suara"
+msgstr "Voice message"
+
+msgid "Pesan suara tidak bisa disimpan: {e}"
+msgstr "The voice message could not be saved: {e}"
+
+msgid "Pesan suara, "
+msgstr "Voice message, "
+
+msgid "Pesan terbaru di chat ini dikirim ke Google Gemini tanpa nama pengirimnya. Rangkuman AI bisa salah, jadi cek lagi pesannya untuk hal penting."
+msgstr "The newest messages of this chat are sent to Google Gemini without the senders' names. AI summaries can be wrong, so check the messages for anything important."
+
+msgid "Pesan tetap masuk. Buka lagi dari ikon di dekat jam."
+msgstr "Messages keep arriving. Open it again from the icon next to the clock."
+
+msgid "Pesan yang disematkan: "
+msgstr "Pinned message: "
+
+msgid "Pilih Tautkan perangkat, lalu scan kode ini"
+msgstr "Choose Link a device, then scan this code"
+
+msgid "Pilih chat"
+msgstr "Choose chats"
+
+msgid "Pilih chat untuk mulai"
+msgstr "Choose a chat to start"
+
+msgid "Pilih pesan"
+msgstr "Select messages"
+
+msgid "Pilihan"
+msgstr "Options"
+
+msgid "Pilihan chat"
+msgstr "Chat options"
+
+msgid "Pilihan file tidak bisa dibuka."
+msgstr "The file picker could not be opened."
+
+msgid "Pilihan untuk "
+msgstr "Options for "
+
+msgid "Pilihan, satu per baris"
+msgstr "Options, one per line"
+
+msgid "Pilih…"
+msgstr "Choose…"
+
+msgid "Polling"
+msgstr "Poll"
+
+msgid "Polling baru"
+msgstr "New poll"
+
+msgid "Polling belum terkirim. Coba lagi."
+msgstr "The poll could not be sent. Try again."
+
+msgid "Polling tidak bisa diteruskan."
+msgstr "Polls cannot be forwarded."
+
+msgid "Polling: {text}"
+msgstr "Poll: {text}"
+
+msgid "Pratinjau"
+msgstr "Preview"
+
+msgid "Privasi"
+msgstr "Privacy"
+
+msgid "Profil"
+msgstr "Profile"
+
+msgid "Profil, "
+msgstr "Profile, "
+
+msgid "Putar"
+msgstr "Play"
+
+msgid "Putar suara"
+msgstr "Play sound"
+
+msgid "Putar video"
+msgstr "Play video"
+
+msgid "Putar video, "
+msgstr "Play video, "
+
+msgid "Rangkum"
+msgstr "Summarize"
+
+msgid "Rangkum chat"
+msgstr "Summarize chat"
+
+msgid "Rangkuman chat"
+msgstr "Chat summary"
+
+msgid "Reaksi gagal dikirim. Coba lagi."
+msgstr "The reaction could not be sent. Try again."
+
+msgid "Reaksi {}"
+msgstr "React {}"
+
+msgid "Rekam pesan suara"
+msgstr "Record a voice message"
+
+msgid "Rekaman terlalu pendek."
+msgstr "The recording is too short."
+
+msgid "Riwayat chat tidak bisa dibuka: {e}"
+msgstr "The chat history could not be opened: {e}"
+
+msgid "Salin"
+msgstr "Copy"
+
+msgid "Salin kode temaku"
+msgstr "Copy my theme code"
+
+msgid "Salin link"
+msgstr "Copy link"
+
+msgid "Salin teks"
+msgstr "Copy text"
+
+msgid "Saluran"
+msgstr "Channels"
+
+msgid "Saluran belum bisa dimuat. Coba lagi."
+msgstr "The channels could not be loaded. Try again."
+
+msgid "Saluran ini tidak bisa diikuti."
+msgstr "This channel cannot be followed."
+
+msgid "Sangat besar"
+msgstr "Very large"
+
+msgid "Sebentar…"
+msgstr "One moment…"
+
+msgid "Sebut anggota grup"
+msgstr "Mention a group member"
+
+msgid "Sedang merangkum…"
+msgstr "Summarizing…"
+
+msgid "Sedang offline. Coba lagi setelah tersambung."
+msgstr "You are offline. Try again once connected."
+
+msgid "Sematan gagal diubah. Di grup, mungkin hanya admin yang boleh."
+msgstr "The pin could not be changed. In groups, maybe only admins can."
+
+msgid "Sematkan"
+msgstr "Pin"
+
+msgid "Sematkan pesan"
+msgstr "Pin message"
+
+msgid "Semua"
+msgstr "All"
+
+msgid "Semua orang"
+msgstr "Everyone"
+
+msgid "Semua pesannya dihapus dari PC ini dan dari HP kamu. Ini tidak bisa dibatalkan."
+msgstr "All its messages are deleted from this PC and from your phone. This cannot be undone."
+
+msgid "Semua sudah dibaca."
+msgstr "Everything has been read."
+
+msgid "Senada"
+msgstr "Matching"
+
+msgid "Sep"
+msgstr "Sep"
+
+msgid "Sesi WhatsApp tidak bisa dibuka: {e}"
+msgstr "The WhatsApp session could not be opened: {e}"
+
+msgid "Sesi ini dipakai aplikasi lain, jadi Walrust terputus."
+msgstr "Another app is using this session, so Walrust was disconnected."
+
+msgid "Sesi lama tidak bisa dihapus: {e}"
+msgstr "The old session could not be deleted: {e}"
+
+msgid "Shift+Enter membuat baris baru."
+msgstr "Shift+Enter starts a new line."
+
+msgid "Simpan"
+msgstr "Save"
+
+msgid "Simpan API key"
+msgstr "Save API key"
+
+msgid "Simpan info"
+msgstr "Save about"
+
+msgid "Simpan juga ke buku telepon HP"
+msgstr "Also save to the phone's address book"
+
+msgid "Simpan kontak"
+msgstr "Save contact"
+
+msgid "Simpan nama"
+msgstr "Save name"
+
+msgid "Simpan sebagai"
+msgstr "Save as"
+
+msgid "Simpan sebagai…"
+msgstr "Save as…"
+
+msgid "Spanyol"
+msgstr "Spanish"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Status "
+msgstr "Status "
+
+msgid "Status foto dan video"
+msgstr "Photo and video status"
+
+msgid "Status gagal dihapus. Coba lagi."
+msgstr "The status could not be deleted. Try again."
+
+msgid "Status hanya bisa berisi foto (JPG, PNG, WebP) dan video MP4."
+msgstr "A status can only hold photos (JPG, PNG, WebP) and MP4 videos."
+
+msgid "Status teks"
+msgstr "Text status"
+
+msgid "Status teks paling panjang 700 huruf."
+msgstr "A text status can have at most 700 characters."
+
+msgid "Status: "
+msgstr "Status: "
+
+msgid "Statusku"
+msgstr "My status"
+
+msgid "Stiker"
+msgstr "Sticker"
+
+msgid "Stiker belum\nbisa dimuat"
+msgstr "Sticker could\nnot be loaded"
+
+msgid "Suara tidak bisa diputar: {e}"
+msgstr "The sound could not be played: {e}"
+
+msgid "Suara untuk polling ini hanya bisa dikirim dari HP."
+msgstr "You can only vote in this poll from your phone."
+
+msgid "Suaramu belum terkirim. Coba lagi."
+msgstr "Your vote could not be sent. Try again."
+
+msgid "Sunda"
+msgstr "Sundanese"
+
+msgid "Tambah"
+msgstr "Add"
+
+msgid "Tambah anggota"
+msgstr "Add members"
+
+msgid "Tambah status"
+msgstr "Add status"
+
+msgid "Tambahkan keterangan"
+msgstr "Add a caption"
+
+msgid "Tampilan"
+msgstr "Appearance"
+
+msgid "Tampilkan di chat"
+msgstr "Show in chat"
+
+msgid "Tampilkan isi pesan"
+msgstr "Show message text"
+
+msgid "Tampilkan notifikasi"
+msgstr "Show notifications"
+
+msgid "Tandai belum dibaca"
+msgstr "Mark as unread"
+
+msgid "Tandai sudah dibaca"
+msgstr "Mark as read"
+
+msgid "Tautkan ke HP kamu"
+msgstr "Link your phone"
+
+msgid "Tautkan perangkat"
+msgstr "Link a device"
+
+msgid "Teks"
+msgstr "Text"
+
+msgid "Telepon"
+msgstr "Call"
+
+msgid "Tema"
+msgstr "Theme"
+
+msgid "Tema, warna, latar chat"
+msgstr "Theme, colors, chat background"
+
+msgid "Tempel API key"
+msgstr "Paste an API key"
+
+msgid "Tempel dulu API key-nya."
+msgstr "Paste the API key first."
+
+msgid "Tempel kode tema atau warna"
+msgstr "Paste a theme or color code"
+
+msgid "Tentang"
+msgstr "About"
+
+msgid "Tentang dan data"
+msgstr "About and data"
+
+msgid "Terakhir dilihat"
+msgstr "Last seen"
+
+msgid "Terakhir dilihat, foto, blokir"
+msgstr "Last seen, photo, blocked"
+
+msgid "Terang"
+msgstr "Light"
+
+msgid "Terbaru"
+msgstr "Recent"
+
+msgid "Terjemahan dan rangkuman"
+msgstr "Translation and summaries"
+
+msgid "Terjemahan dan rangkuman butuh API key Google Gemini. Isi dulu di sini."
+msgstr "Translations and summaries need a Google Gemini API key. Enter one here first."
+
+msgid "Terjemahkan"
+msgstr "Translate"
+
+msgid "Terlalu banyak salah. Coba lagi dalam {left} detik."
+msgstr "Too many wrong tries. Try again in {left} seconds."
+
+msgid "Teruskan"
+msgstr "Forward"
+
+msgid "Teruskan ke"
+msgstr "Forward to"
+
+msgid "Teruskan ke "
+msgstr "Forward to "
+
+msgid "Teruskan pesan"
+msgstr "Forward messages"
+
+msgid "Tes notifikasi"
+msgstr "Test notification"
+
+msgid "Tetap jalan saat jendela ditutup"
+msgstr "Keep running when the window closes"
+
+msgid "Tidak ada"
+msgstr "Nobody"
+
+msgid "Tidak ada di kontak. Kalau ini nomor HP, chat bisa langsung dimulai."
+msgstr "Not in your contacts. If this is a phone number, you can start a chat right away."
+
+msgid "Tidak ada emoji yang cocok."
+msgstr "No emoji found."
+
+msgid "Tidak ada kontak yang cocok.\nTulis nomor lengkap untuk memilih yang belum disimpan."
+msgstr "No contact found.\nType a full number to choose someone you have not saved."
+
+msgid "Tidak ada yang cocok."
+msgstr "Nothing found."
+
+msgid "Tidak dipakai di atas foto."
+msgstr "Not used on top of a photo."
+
+msgid "Tidak otomatis"
+msgstr "Never"
+
+msgid "Tolak"
+msgstr "Decline"
+
+msgid "Tombol cepat"
+msgstr "Shortcuts"
+
+msgid "Toska"
+msgstr "Teal"
+
+msgid "Tulis dulu namanya."
+msgstr "Enter a name first."
+
+msgid "Tulis dulu pertanyaannya."
+msgstr "Write the question first."
+
+msgid "Tulis keterangan"
+msgstr "Write a caption"
+
+msgid "Tulis nomor dengan kode negara, misalnya +62 812 3456 7890."
+msgstr "Type the number with its country code, for example +62 812 3456 7890."
+
+msgid "Tulis paling sedikit 2 pilihan, satu per baris."
+msgstr "Write at least 2 options, one per line."
+
+msgid "Tulis pesan"
+msgstr "Type a message"
+
+msgid "Tulis sesuatu tentangmu"
+msgstr "Write something about you"
+
+msgid "Tulis status"
+msgstr "Type a status"
+
+msgid "Tutup"
+msgstr "Close"
+
+msgid "Tutup Walrust"
+msgstr "Quit Walrust"
+
+msgid "Tutup chat"
+msgstr "Close chat"
+
+msgid "Tutup pencarian"
+msgstr "Close search"
+
+msgid "Tutup pengaturan"
+msgstr "Close settings"
+
+msgid "Ukuran teks chat"
+msgstr "Chat text size"
+
+msgid "Ukuran teks, tombol Enter"
+msgstr "Text size, Enter key"
+
+msgid "Ulangi kata sandi"
+msgstr "Repeat the password"
+
+msgid "Ungu"
+msgstr "Purple"
+
+msgid "Untuk semua"
+msgstr "For everyone"
+
+msgid "Video"
+msgstr "Video"
+
+msgid "Video "
+msgstr "Video "
+
+msgid "Video: {text}"
+msgstr "Video: {text}"
+
+msgid "Walrus"
+msgstr "Walrus"
+
+msgid "Walrust meminta kata sandi saat dibuka. Kunci kapan saja dengan Ctrl+L."
+msgstr "Walrust asks for the password when it opens. Lock it any time with Ctrl+L."
+
+msgid "Walrust sudah terbuka di jendela lain. Tutup salah satunya."
+msgstr "Walrust is already open in another window. Close one of them."
+
+msgid "Walrust terkunci"
+msgstr "Walrust is locked"
+
+msgid "Walrust: "
+msgstr "Walrust: "
+
+msgid "Warna "
+msgstr "Color "
+
+msgid "Warna utama"
+msgstr "Main color"
+
+msgid "WhatsApp belum membuka Meta AI untuk akun ini."
+msgstr "WhatsApp has not opened Meta AI for this account yet."
+
+msgid "WhatsApp belum menerima perubahan ini. Coba lagi."
+msgstr "WhatsApp did not accept this change. Try again."
+
+msgid "WhatsApp di HP terlalu lama. Perbarui dulu, lalu scan lagi."
+msgstr "WhatsApp on your phone is too old. Update it, then scan again."
+
+msgid "WhatsApp memblokir nomor ini untuk sementara. Tutup Walrust dan cek WhatsApp di HP."
+msgstr "WhatsApp has blocked this number for a while. Close Walrust and check WhatsApp on your phone."
+
+msgid "WhatsApp menolak versi ini. Pakai Walrust versi terbaru."
+msgstr "WhatsApp rejects this version. Use the newest Walrust."
+
+msgid "WhatsApp tidak menjawab. Coba lagi."
+msgstr "WhatsApp is not answering. Try again."
+
+msgid "Windows menolak notifikasi dari Walrust."
+msgstr "Windows refused the notification from Walrust."
+
+msgid "Windows tidak bisa memutar suara ini. Simpan dulu, lalu buka di aplikasi lain."
+msgstr "Windows cannot play this sound. Save it first, then open it in another app."
+
+msgid "Yang boleh menambahkanku ke grup"
+msgstr "Who can add me to groups"
+
+msgid "Yang dikirim ke Google"
+msgstr "What is sent to Google"
+
+msgid "diedit "
+msgstr "edited "
+
+msgid "online"
+msgstr "online"
+
+msgid "terakhir dilihat {day} pukul {time}"
+msgstr "last seen {day} at {time}"
+
+msgid "{count} orang mengetik…"
+msgstr "{count} people are typing…"
+
+msgid "{count} pesan baru dari {chats} chat"
+msgstr "{count} new messages from {chats} chats"
+
+msgid "{count} pesan belum dibaca"
+msgstr "{count} unread messages"
+
+msgid "{day} pukul {time}"
+msgstr "{day} at {time}"
+
+msgid "{name} bukan foto yang bisa dibaca."
+msgstr "{name} is not a readable photo."
+
+msgid "{name} kosong atau lebih besar dari 2 GB."
+msgstr "{name} is empty or larger than 2 GB."
+
+msgid "{name} mengetik…"
+msgstr "{name} is typing…"
+
+msgid "{name} tidak bisa diproses."
+msgstr "{name} could not be processed."
+
+msgid "{shown} lebih besar dari 100 MB. Kirim sebagai dokumen."
+msgstr "{shown} is larger than 100 MB. Send it as a document."
+
+msgid "{what} dari {who}"
+msgstr "{what} from {who}"
+
+msgid "{what}\nAngkat di HP kamu."
+msgstr "{what}\nAnswer on your phone."
+
+msgid "{what}\nBuka Walrust untuk mengangkat."
+msgstr "{what}\nOpen Walrust to answer."
+
+msgid "{which} ({count} orang)"
+msgstr "{which} ({count} people)"
+
+msgid "{who} bereaksi"
+msgstr "{who} reacted"
+
+msgid "Data di PC ini dihapus, tapi WhatsApp belum mengonfirmasi. Cek Perangkat tertaut di HP dan keluarkan Walrust dari sana."
+msgstr "The data on this PC is deleted, but WhatsApp has not confirmed. Check Linked devices on your phone and remove Walrust there."
+
+msgid "Walrust belum tahu siapa yang boleh melihat statusmu. Buka privasi status di HP, simpan sekali, lalu coba lagi."
+msgstr "Walrust does not know yet who may see your status. Open status privacy on your phone, save it once, then try again."
+
+msgid "Tutup dulu aplikasi Enteng, lalu buka ulang Walrust. ({e})"
+msgstr "Close the Enteng app first, then restart Walrust. ({e})"
+
+msgid "Tanpa nama"
+msgstr "No name"
+
+msgid "Grup tanpa nama"
+msgstr "Group without a name"
+
+msgid "Kontak: {name}"
+msgstr "Contact: {name}"
+
+msgid "Kontak: {name}\n{number}"
+msgstr "Contact: {name}\n{number}"
+
+msgid "Lokasi {name}"
+msgstr "Location {name}"
+
+msgid "Lokasi terkini (tidak diperbarui di sini)"
+msgstr "Live location (not updated here)"
+
+msgid "Acara dibatalkan: {name}"
+msgstr "Event canceled: {name}"
+
+msgid "Acara: {name}"
+msgstr "Event: {name}"
+
+msgid "Untuk bergabung, buka di HP."
+msgstr "To join, open this on your phone."
+
+msgid "Undangan grup: {name}"
+msgstr "Group invite: {name}"

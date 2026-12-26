@@ -3,9 +3,10 @@ mod schema;
 #[cfg(test)]
 mod tests;
 
+use crate::lang::t;
 use crate::model::{
-    Chat, Cursor, Kind, Media, MediaInfo, Mention, Message, MessageKey, NewMessage, Pinned, Poll,
-    PollOption, Quote, Settings, Status, Theme,
+    Chat, Cursor, Kind, Media, MediaInfo, Mention, Message, MessageKey, NewMessage, Paper, Pinned,
+    Poll, PollOption, Quote, STATUS, Settings, Status, Theme,
 };
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::path::Path;
@@ -46,7 +47,7 @@ pub struct UnsentReads {
 fn fallback_name(id: &str) -> String {
     match id.split_once('@') {
         Some((number, "s.whatsapp.net")) => format!("+{number}"),
-        Some((_, "lid")) => "Tanpa nama".into(),
+        Some((_, "lid")) => t("Tanpa nama").into(),
         _ => id.into(),
     }
 }
@@ -115,6 +116,30 @@ impl Store {
         Ok(())
     }
 
+    /// Whether the name comes from the address book.
+    pub fn is_saved(&self, id: &str) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM people WHERE id = ?1 AND name <> ''")?
+            .exists([id])
+    }
+
+    pub fn lock(&self) -> Result<Option<String>> {
+        self.db
+            .query_row("SELECT proof FROM lock", [], |r| r.get(0))
+            .optional()
+    }
+
+    pub fn set_lock(&self, proof: Option<&str>) -> Result<()> {
+        match proof {
+            Some(proof) => self.db.execute(
+                "INSERT OR REPLACE INTO lock (one, proof) VALUES (1, ?1)",
+                [proof],
+            )?,
+            None => self.db.execute("DELETE FROM lock", [])?,
+        };
+        Ok(())
+    }
+
     /// The name a person chose for themselves. Returns whether it changed.
     pub fn set_push_name(&self, id: &str, name: &str) -> Result<bool> {
         let n = self
@@ -146,7 +171,7 @@ impl Store {
             .optional()?;
         match name {
             Some(name) => Ok(name),
-            None if id.ends_with("@g.us") => Ok("Grup tanpa nama".into()),
+            None if id.ends_with("@g.us") => Ok(t("Grup tanpa nama").into()),
             None => self.person_name(id),
         }
     }
@@ -452,6 +477,8 @@ impl Store {
                 "doodles" => found.doodles = value != 0,
                 "accent" => found.accent = value as u32 & 0xff_ffff,
                 "language" => found.language = value as i32,
+                "shown_in" => found.shown_in = value as i32,
+                "lock_after" => found.lock_after = value.clamp(0, 24 * 60) as u32,
                 "text_size" => found.text_size = value.clamp(80, 160) as u32,
                 _ => {}
             }
@@ -464,7 +491,7 @@ impl Store {
             "INSERT OR REPLACE INTO settings (name, value) VALUES ('theme', ?1),
              ('notify', ?2), ('preview', ?3), ('enter_sends', ?4), ('keep_running', ?5),
              ('text_size', ?6), ('wallpaper', ?7), ('doodles', ?8), ('accent', ?9),
-             ('language', ?10)",
+             ('language', ?10), ('shown_in', ?11), ('lock_after', ?12)",
             params![
                 s.theme as i64,
                 s.notify,
@@ -475,7 +502,9 @@ impl Store {
                 s.wallpaper,
                 s.doodles,
                 s.accent,
-                s.language
+                s.language,
+                s.shown_in,
+                s.lock_after
             ],
         )?;
         Ok(())
@@ -629,11 +658,51 @@ impl Store {
         Ok(())
     }
 
+    pub fn set_paper(&self, key: &MessageKey, paper: Paper) -> Result<()> {
+        if let Some(row) = self.row_of(key)? {
+            self.db.execute(
+                "INSERT OR REPLACE INTO papers (message, color, font) VALUES (?1, ?2, ?3)",
+                params![row, paper.color, paper.font],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Remembers that we looked at a status. False if we already had, or it is gone.
+    pub fn see_status(&self, id: &str) -> Result<bool> {
+        let n = self
+            .db
+            .prepare_cached(
+                "UPDATE messages SET status = ?3 WHERE chat = ?1 AND id = ?2 AND sender <> ''
+             AND status < ?3",
+            )?
+            .execute(params![STATUS, id, Status::Read as i64])?;
+        Ok(n > 0)
+    }
+
+    /// Who read one of our messages, as far as they let us know.
+    pub fn viewers(&self, row: i64) -> Result<Vec<Mention>> {
+        let mut query = self.db.prepare_cached(
+            "SELECT person FROM receipts WHERE message = ?1 AND status >= ?2 AND person <> ''",
+        )?;
+        let people = query
+            .query_map(params![row, Status::Read as i64], |r| r.get(0))?
+            .collect::<Result<Vec<String>>>()?;
+        let mut found = Vec::new();
+        for address in people {
+            let name = self.person_name(&address)?;
+            found.push(Mention { address, name });
+        }
+        found.sort_by_cached_key(|p| p.name.to_lowercase());
+        Ok(found)
+    }
+
     /// Files in a chat, newest first.
     pub fn shared(&self, chat: &str) -> Result<Vec<Message>> {
         self.select(
-            "m.chat = ?1 AND a.message IS NOT NULL AND m.kind IN (?2, ?3, ?4) AND m.revoked = 0
-             ORDER BY m.timestamp DESC, m.row DESC LIMIT 500",
+            "m.chat = ?1 AND m.revoked = 0 AND (a.message IS NOT NULL AND m.kind IN (?2, ?3, ?4)
+                 OR m.body LIKE '%http://%' OR m.body LIKE '%https://%')
+             ORDER BY m.timestamp DESC, m.row DESC LIMIT 1000",
             params![
                 chat,
                 Kind::Image as i64,
@@ -732,9 +801,12 @@ impl Store {
         // Compared as plain text: LIKE would treat % and _ in the query as wildcards.
         self.db
             .prepare_cached(
-                "SELECT id, name FROM people WHERE name <> '' AND id LIKE '%@s.whatsapp.net'
-                 AND (instr(lower(name), lower(?1)) OR instr(id, ?1))
-             ORDER BY name COLLATE NOCASE LIMIT 200",
+                "SELECT id, coalesce(nullif(name, ''), push) AS shown FROM people
+             WHERE id LIKE '%@s.whatsapp.net' AND shown <> ''
+                 -- Of those not saved, only whom we have a chat with.
+                 AND (name <> '' OR id IN (SELECT chat FROM messages))
+                 AND (instr(lower(shown), lower(?1)) OR instr(id, ?1))
+             ORDER BY name = '', shown COLLATE NOCASE LIMIT 300",
             )?
             .query_map([query], |r| {
                 Ok(Mention {
@@ -765,6 +837,14 @@ impl Store {
             )?;
         }
         Ok(new)
+    }
+
+    pub fn unread(&self, chat: &str) -> Result<u32> {
+        self.db
+            .prepare_cached("SELECT unread FROM chats WHERE id = ?1")?
+            .query_row([chat], |r| r.get(0))
+            .optional()
+            .map(Option::unwrap_or_default)
     }
 
     pub fn set_unread(&self, chat: &str, unread: u32) -> Result<()> {
@@ -798,7 +878,7 @@ impl Store {
             .db
             .prepare_cached("SELECT id, unsent_reads, unread FROM chats WHERE unsent_reads > 0")?;
         let mut messages = self.db.prepare_cached(
-            "SELECT address, id FROM messages WHERE chat = ?1 AND sender <> ''
+            "SELECT address, id FROM messages WHERE chat = ?1 AND sender <> '' AND kind <> 8
              ORDER BY timestamp DESC, row DESC LIMIT ?2 OFFSET ?3",
         )?;
         let chats = chats
@@ -1099,7 +1179,7 @@ impl Store {
             let mut name: String = r.get(1)?;
             if name.is_empty() {
                 name = if is_group {
-                    "Grup tanpa nama".into()
+                    t("Grup tanpa nama").into()
                 } else {
                     fallback_name(&id)
                 };
@@ -1244,7 +1324,7 @@ impl Store {
     /// of messages are the caller's to delete.
     pub fn wipe(&self) -> Result<()> {
         self.db.execute_batch(
-            "DELETE FROM chats; DELETE FROM people; DELETE FROM aliases; DELETE FROM trash;
+            "DELETE FROM chats; DELETE FROM lock; DELETE FROM people; DELETE FROM aliases; DELETE FROM trash;
              DELETE FROM todo; DELETE FROM avatars; INSERT INTO messages_fts(messages_fts) VALUES ('rebuild');
              VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
         )
@@ -1263,6 +1343,9 @@ impl Store {
         let mut previews = self
             .db
             .prepare_cached("SELECT title, text FROM previews WHERE message = ?1")?;
+        let mut papers = self
+            .db
+            .prepare_cached("SELECT color, font FROM papers WHERE message = ?1")?;
         for m in &mut messages {
             if let Some(quote) = &mut m.quote {
                 let found = quoted
@@ -1304,6 +1387,16 @@ impl Store {
             if m.kind == Kind::Text && m.body.contains("http") {
                 m.link = previews
                     .query_row([m.cursor.row], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .optional()?;
+            }
+            if m.kind == Kind::Text && m.key.chat == STATUS {
+                m.paper = papers
+                    .query_row([m.cursor.row], |r| {
+                        Ok(Paper {
+                            color: r.get(0)?,
+                            font: r.get(1)?,
+                        })
+                    })
                     .optional()?;
             }
             m.reactions = query
@@ -1356,6 +1449,7 @@ fn read_message(r: &Row) -> Result<Message> {
         starred: r.get(19)?,
         poll: None,
         link: None,
+        paper: None,
         reactions: Vec::new(),
     })
 }

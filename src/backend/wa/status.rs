@@ -1,14 +1,16 @@
 //! Status updates and channels.
 use super::{Engine, From, Result, files, ingest};
-use crate::model::{Kind, Media, Message, MessageKey, NewMessage, STATUS, Status};
+use super::{Job, Outgoing, UiUpdate};
+use crate::lang::t;
+use crate::model::{Kind, Media, Message, MessageKey, NewMessage, Paper, STATUS, Status};
+use crate::say;
+use wa::message::extended_text_message::FontType;
 use whatsapp_rust::prelude::*;
+use whatsapp_rust::waproto::protobuf::Enumeration;
 use whatsapp_rust::waproto::{protobuf::MessageField, whatsapp as wa};
 use whatsapp_rust::{StatusPrivacySetting, StatusSendOptions};
 
 type Saved = wa::sync_action_value::StatusPrivacyAction;
-
-/// Behind a status without a picture.
-const BACKGROUND: u32 = 0xff6d_3fc0;
 
 /// Whom a status goes to.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +47,7 @@ pub async fn send(
     id: &str,
     body: String,
     media: Option<Media>,
+    paper: Paper,
     to: &People,
 ) -> bool {
     let message = match media {
@@ -52,7 +55,8 @@ pub async fn send(
         None => {
             let mut text = wa::message::ExtendedTextMessage::default();
             text.text = Some(body);
-            text.background_argb = Some(BACKGROUND);
+            text.background_argb = Some(0xff00_0000 | paper.color);
+            text.font = <FontType as Enumeration>::from_i32(paper.font);
             text.text_argb = Some(0xffff_ffff);
             let mut message = wa::Message::default();
             message.extended_text_message = MessageField::some(text);
@@ -97,6 +101,61 @@ impl Engine<'_> {
         Ok(people(&self.store.contacts()?, &listed, &saved))
     }
 
+    /// Says who will see a new status.
+    pub fn tell_audience(&self) -> Result<()> {
+        let told = match self.status_people()? {
+            None => String::new(),
+            Some(People { all, rule }) => {
+                let which = match rule {
+                    StatusPrivacySetting::AllowList => t("Hanya yang dipilih"),
+                    StatusPrivacySetting::DenyList => t("Kontak, dengan pengecualian"),
+                    _ => t("Kontak"),
+                };
+                say!("{which} ({count} orang)", which, count = all.len())
+            }
+        };
+        (self.updates)(UiUpdate::StatusAudience(told));
+        Ok(())
+    }
+
+    pub fn post_status(&mut self, text: String, paper: Paper) -> Result<()> {
+        if !self.may_post(STATUS)? {
+            return Ok(());
+        }
+        let key = self.queue(Outgoing {
+            chat: STATUS.into(),
+            kind: Kind::Text,
+            body: text,
+            mentions: vec![],
+            quoted_id: None,
+            forwarded: false,
+            media: None,
+        })?;
+        self.store.set_paper(&key, paper)?;
+        self.send_pending()
+    }
+
+    /// Whoever posted it is told that we looked, unless read receipts are off.
+    pub fn see_status(&mut self, target: MessageKey) -> Result<()> {
+        let key = self.current_key(target)?;
+        let Some(m) = self.store.message(&key)? else {
+            return Ok(());
+        };
+        if !self.store.see_status(&key.id)? {
+            return Ok(());
+        }
+        self.changed.insert(STATUS.into());
+        if let (true, Ok(jid), Ok(author)) = (self.online, STATUS.parse(), m.address.parse()) {
+            self.job(Job::Read {
+                chat: STATUS.into(),
+                jid,
+                count: 0,
+                by_sender: vec![(author, vec![key.id])],
+            });
+        }
+        Ok(())
+    }
+
     /// An answer to a status goes to whoever posted it, as an ordinary message.
     pub fn answer_status(&self, chat: String, quoted: Option<&MessageKey>) -> Result<String> {
         match quoted {
@@ -115,8 +174,7 @@ impl Engine<'_> {
         let known = chat != STATUS || self.status_people()?.is_some();
         if !known {
             self.error(
-                "Walrust belum tahu siapa yang boleh melihat statusmu. \
-                 Buka privasi status di HP, simpan sekali, lalu coba lagi.",
+                "Walrust belum tahu siapa yang boleh melihat statusmu. Buka privasi status di HP, simpan sekali, lalu coba lagi.",
             );
         }
         Ok(known)

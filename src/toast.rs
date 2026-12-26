@@ -3,12 +3,30 @@
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{
-    ToastNotification, ToastNotificationManager, ToastNotificationManagerForUser, ToastNotifier,
+    NotificationSetting, ToastNotification, ToastNotificationManager,
+    ToastNotificationManagerForUser, ToastNotificationMode, ToastNotifier,
 };
 use windows::core::{HSTRING, Result};
 
 const APP: &str = "Walrust.Desktop";
 const GROUP: &str = "chat";
+
+const MESSAGE: &str =
+    "<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual></toast>";
+/// Stays on screen and rings until it is closed or taken back. Windows can let calls
+/// through while it keeps other notifications quiet.
+const CALL: &str = "<toast scenario='incomingCall'><visual><binding template='ToastGeneric'><text/><text/></binding></visual>\
+    <actions><action content='Tutup' arguments='dismiss' activationType='system'/></actions>\
+    <audio src='ms-winsoundevent:Notification.Looping.Call' loop='true'/></toast>";
+
+/// Why Windows does not show our notifications on screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Silence {
+    /// Do not disturb is on: they only go to the notification centre.
+    DoNotDisturb,
+    /// Turned off for Walrust, or for all apps.
+    Off,
+}
 
 pub struct Toasts {
     notifier: ToastNotifier,
@@ -24,6 +42,17 @@ impl Toasts {
         Ok(Self { notifier })
     }
 
+    /// What keeps notifications off the screen right now, if anything does.
+    pub fn silence(&self) -> Option<Silence> {
+        if self.notifier.Setting() != Ok(NotificationSetting::Enabled) {
+            return Some(Silence::Off);
+        }
+        // Older versions of Windows cannot tell.
+        let mode = ToastNotificationManager::GetDefault().and_then(|m| m.NotificationMode());
+        let quiet = mode.is_ok_and(|m| m != ToastNotificationMode::Unrestricted);
+        quiet.then_some(Silence::DoNotDisturb)
+    }
+
     /// Replaces the previous notification of this chat. `clicked` runs on another thread.
     pub fn show(
         &self,
@@ -32,11 +61,30 @@ impl Toasts {
         body: &str,
         clicked: impl Fn() + Send + 'static,
     ) -> Result<()> {
+        self.present(MESSAGE, chat, title, body, clicked)
+    }
+
+    /// Rings until [`Self::remove`] is called with the same `call`.
+    pub fn ring(
+        &self,
+        call: &str,
+        title: &str,
+        body: &str,
+        clicked: impl Fn() + Send + 'static,
+    ) -> Result<()> {
+        self.present(CALL, call, title, body, clicked)
+    }
+
+    fn present(
+        &self,
+        layout: &str,
+        chat: &str,
+        title: &str,
+        body: &str,
+        clicked: impl Fn() + Send + 'static,
+    ) -> Result<()> {
         let xml = XmlDocument::new()?;
-        xml.LoadXml(
-            &"<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual></toast>"
-                .into(),
-        )?;
+        xml.LoadXml(&layout.into())?;
         // Set as text, never as XML: names and messages are untrusted.
         let lines = xml.GetElementsByTagName(&"text".into())?;
         lines.Item(0)?.SetInnerText(&clean(title, 100))?;
@@ -106,6 +154,9 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_secs(2));
         assert_eq!(count(), before + 1);
         toasts.remove("tes");
+        toasts.ring("telepon", title, "Tes telepon", || {}).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        toasts.remove("telepon");
         std::thread::sleep(std::time::Duration::from_secs(1));
         assert_eq!(count(), before);
     }

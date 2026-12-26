@@ -1,7 +1,9 @@
 //! The AI helper: only for what the user points at, and only with their own key.
 use super::*;
 use crate::ai;
+use crate::lang::t;
 use crate::model::{Secret, Wish};
+use crate::say;
 
 impl Engine<'_> {
     pub(super) fn load_ai(&mut self) {
@@ -12,7 +14,7 @@ impl Engine<'_> {
     pub(super) fn save_ai_key(&mut self, key: Secret) {
         match ai::save_key(&self.home, &key) {
             Ok(()) => self.load_ai(),
-            Err(e) => self.error(&format!("API key tidak bisa disimpan: {e}")),
+            Err(e) => self.error(&say!("API key tidak bisa disimpan: {e}", e)),
         }
     }
 
@@ -52,7 +54,7 @@ impl Engine<'_> {
             let work = tokio::task::spawn_blocking(move || ai::ask(&key, &question));
             let answer = work
                 .await
-                .unwrap_or_else(|_| Err("Bantuan AI gagal.".into()));
+                .unwrap_or_else(|_| Err(t("Bantuan AI gagal.").into()));
             Some(From::Told(match answer {
                 Ok(text) => vec![tell(Some(text))],
                 Err(problem) => vec![tell(None), UiUpdate::Error(problem)],

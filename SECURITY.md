@@ -8,4 +8,5 @@ What is worth knowing when you look:
 
 - Everything that arrives in a message is untrusted: text, names, file names, links and media.
 - Received files are saved under a safe name and marked as coming from the internet. Types that could run something open their folder instead.
+- The app lock keeps others from using the open window. Its password is stored only as a salted PBKDF2 hash, but it does not encrypt anything.
 - Session and messages in `%LOCALAPPDATA%\Walrust` are not encrypted by Walrust. The Gemini API key is, with Windows' own encryption for the user's account.

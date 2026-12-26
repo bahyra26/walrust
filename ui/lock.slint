@@ -1,0 +1,37 @@
+import { Theme, Logo, Icon, Field, TextButton } from "theme.slint";
+import { Bridge } from "bridge.slint";
+import { Glyphs } from "menu.slint";
+
+// Covers everything until the password is right.
+export component LockScreen inherits Rectangle {
+    callback ask-log-out();
+    property <bool> forgot;
+    background: Theme.canvas;
+    accessible-role: groupbox;
+    accessible-label: @tr("Walrust terkunci");
+    TouchArea { }
+    VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        HorizontalLayout { alignment: center; Logo { width: 92px; height: 92px; } }
+        if Bridge.lock-known: Text { text: @tr("Walrust terkunci"); color: Theme.ink; font-size: 22px; font-weight: 700; horizontal-alignment: center; }
+        if Bridge.lock-known: HorizontalLayout {
+            alignment: center;
+            word := Field { width: 280px; hint: @tr("Kata sandi"); secret: true; init => { self.take-focus(); } accepted => { Bridge.unlock(self.text); self.text = ""; } }
+        }
+        if Bridge.lock-known: Text { text: Bridge.lock-problem; color: Theme.danger; font-size: 13.5px; horizontal-alignment: center; }
+        if Bridge.lock-known: HorizontalLayout {
+            alignment: center;
+            TextButton { label: @tr("Lupa kata sandi?"); height: 34px; fill: transparent; ink: Theme.muted; clicked => { root.forgot = !root.forgot; } }
+        }
+        if root.forgot: HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: 320px;
+                spacing: 12px;
+                Text { text: @tr("Kata sandi tidak bisa dilihat lagi. Keluar dari akun menghapus chat di PC ini, lalu kamu bisa menautkan HP lagi."); color: Theme.muted; font-size: 13.5px; wrap: word-wrap; horizontal-alignment: center; }
+                HorizontalLayout { alignment: center; TextButton { label: @tr("Keluar dan hapus data"); ink: Theme.danger; clicked => { root.ask-log-out(); } } }
+            }
+        }
+    }
+}

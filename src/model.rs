@@ -41,6 +41,8 @@ pub enum Kind {
     /// A place, contact or event, told in words.
     Card = 6,
     Poll = 7,
+    /// A call nobody answered, told in words.
+    Call = 8,
     /// Could not be decrypted yet; replaced if the sender's phone resends it.
     Waiting = 98,
     /// Not supported yet: shown as "open on your phone", never dropped.
@@ -58,6 +60,7 @@ impl Kind {
             5 => Self::Sticker,
             6 => Self::Card,
             7 => Self::Poll,
+            8 => Self::Call,
             98 => Self::Waiting,
             _ => Self::Unsupported,
         }
@@ -157,6 +160,15 @@ impl std::fmt::Debug for Picture {
     }
 }
 
+/// What a status in words is written on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Paper {
+    /// 0xRRGGBB
+    pub color: u32,
+    /// WhatsApp's number of the font.
+    pub font: i32,
+}
+
 /// The message a reply points at. Fields are empty if it is not stored here.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Quote {
@@ -189,6 +201,8 @@ pub struct Message {
     pub poll: Option<Poll>,
     /// Title and description of a link in the text, as its sender saw them.
     pub link: Option<(String, String)>,
+    /// Only a status in words has one.
+    pub paper: Option<Paper>,
     /// `(emoji, count)`.
     pub reactions: Vec<(String, u32)>,
 }
@@ -315,6 +329,23 @@ pub struct Member {
     pub me: bool,
 }
 
+/// A call we take part in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call {
+    pub chat: String,
+    pub name: String,
+    pub stage: Stage,
+    pub muted: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Calling = 1,
+    Ringing = 2,
+    Connecting = 3,
+    Active = 4,
+}
+
 /// More about a person or group.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Info {
@@ -322,6 +353,9 @@ pub struct Info {
     /// What people write about themselves, or the description of a group.
     pub about: String,
     pub blocked: bool,
+    pub name: String,
+    /// The name comes from the address book.
+    pub saved: bool,
     pub members: Vec<Member>,
     /// See [`ChatAction::Timer`].
     pub timer: u32,
@@ -356,6 +390,10 @@ pub struct Settings {
     pub accent: u32,
     /// What texts are translated to, as an index of [`crate::ai::LANGUAGES`].
     pub language: i32,
+    /// What the app itself is written in, as an index of [`crate::lang::LANGUAGES`].
+    pub shown_in: i32,
+    /// Minutes without use until a set password is asked for again; 0 for never.
+    pub lock_after: u32,
 }
 
 /// Something that must not show up in logs.
@@ -388,6 +426,8 @@ impl Default for Settings {
             doodles: true,
             accent: 0x1d_aa61,
             language: 0,
+            shown_in: 0,
+            lock_after: 0,
         }
     }
 }
@@ -531,6 +571,43 @@ pub enum Command {
     },
     /// Status updates of everybody.
     LoadStatuses,
+    /// Keeps a name for a number or id, here and on the phone.
+    SaveContact {
+        who: String,
+        name: String,
+        /// Also in the address book of the phone.
+        on_phone: bool,
+    },
+    ForgetContact(String),
+    StartCall {
+        chat: String,
+    },
+    AnswerCall(String),
+    DeclineCall(String),
+    HangUp,
+    MuteCall(bool),
+    /// Opens the chat with Meta AI.
+    StartMeta,
+    LoadLock,
+    /// Empty to remove it. The old one has to be right.
+    SetLock {
+        old: Secret,
+        new: Secret,
+    },
+    Unlock(Secret),
+    /// A status in words.
+    PostStatus {
+        text: String,
+        paper: Paper,
+    },
+    /// We looked at a status of someone else.
+    SeeStatus {
+        target: MessageKey,
+    },
+    /// Who looked at a status of ours.
+    LoadViewers {
+        row: i64,
+    },
     /// Stickers seen in chats, to be sent again.
     LoadStickers,
     SendSticker {
@@ -668,6 +745,24 @@ pub enum UiUpdate {
     },
     /// Oldest first.
     Statuses(Vec<Message>),
+    /// Time passed; the window may have to be locked.
+    Tick,
+    /// Whether a password is set.
+    Lock(bool),
+    /// Whether the password was right.
+    Unlocked(bool),
+    /// The address book changed.
+    ContactSaved,
+    /// Who will see what we post, in words; empty while that is unknown.
+    StatusAudience(String),
+    Viewers {
+        row: i64,
+        people: Vec<Mention>,
+    },
+    /// The first file about to be posted as a status, or another one, was loaded.
+    StatusPreview(PathBuf, Option<Picture>),
+    /// Picked to be posted as a status.
+    StatusFiles(Vec<PathBuf>),
     /// The photo behind the messages.
     Wallpaper(Picture),
     /// Rows of messages, the latest first.
@@ -723,6 +818,28 @@ pub enum UiUpdate {
         is_group: bool,
         message: Box<Message>,
     },
+    /// Something else worth a notification; `body` is private.
+    Notice {
+        chat: String,
+        title: String,
+        body: String,
+        /// Shown instead when the user keeps messages out of notifications.
+        discreet: String,
+    },
+    /// Someone calls.
+    Ringing {
+        /// Voice calls from one person; others only on the phone.
+        can_answer: bool,
+        call: String,
+        chat: String,
+        name: String,
+        /// "Panggilan video masuk" and the like.
+        what: String,
+    },
+    /// Answered elsewhere, declined or given up.
+    RingingOver(String),
+    /// Our own call, or one we answered; `None` once it is over.
+    Call(Option<Call>),
     /// Bring the window to the front, and open this chat if there is one.
     Show(Option<String>),
     /// Picked in a file dialog.

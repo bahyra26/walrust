@@ -1,5 +1,6 @@
 //! Translating and summing up with Google's Gemini. Nothing is sent unless the user asks
 //! for it, with a key of their own. Neither texts nor the key are ever logged.
+use crate::lang::t;
 use crate::model::{Message, Secret, Wish};
 use crate::view;
 use serde_json::{Value, json};
@@ -141,7 +142,7 @@ pub fn ask(key: &Secret, question: &Question) -> Result<String, String> {
         "contents": [{ "role": "user", "parts": [{ "text": question.text }] }],
         "generationConfig": { "temperature": 0.2, "maxOutputTokens": 8192 },
     });
-    let offline = |_| "Google tidak bisa dihubungi. Cek internetmu, lalu coba lagi.".to_string();
+    let offline = |_| t("Google tidak bisa dihubungi. Cek internetmu, lalu coba lagi.").to_string();
     let mut answer = agent()
         .post(URL)
         .header("x-goog-api-key", &key.0)
@@ -183,11 +184,11 @@ fn read(status: u16, body: &str) -> Result<String, String> {
             if !text.trim().is_empty() {
                 return Ok(text.trim().into());
             }
-            "Google tidak mau mengolah teks ini."
+            t("Google tidak mau mengolah teks ini.")
         }
-        400 | 401 | 403 => "API key ditolak Google. Cek lagi di Pengaturan, bagian Terjemahan.",
-        429 => "Jatah gratis Google habis. Coba lagi nanti.",
-        _ => "Layanan Google sedang bermasalah. Coba lagi nanti.",
+        400 | 401 | 403 => t("API key ditolak Google. Cek lagi di Pengaturan, bagian Terjemahan."),
+        429 => t("Jatah gratis Google habis. Coba lagi nanti."),
+        _ => t("Layanan Google sedang bermasalah. Coba lagi nanti."),
     };
     Err(problem.into())
 }
@@ -286,6 +287,7 @@ mod tests {
             starred: false,
             poll: None,
             link: None,
+            paper: None,
             reactions: vec![],
         }
     }

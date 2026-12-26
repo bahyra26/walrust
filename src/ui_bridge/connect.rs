@@ -1,5 +1,7 @@
 //! What every click and key of the window does.
 use super::*;
+use crate::lang::t;
+use crate::say;
 
 pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     let bridge = window.global::<Bridge>();
@@ -44,6 +46,8 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             doodles: new.doodles,
             accent,
             language: new.language,
+            shown_in: new.shown_in,
+            lock_after: new.lock_after as u32,
         });
     });
     on!(on_theme_code, |s| crate::look::code(&s.settings).into());
@@ -165,16 +169,55 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.find = Some(query);
     });
     on!(on_find_step, |s, delta| s.find_step(delta));
-    on!(on_open_status, |s, i| {
-        if let Some(first) = s.statuses.get(i as usize).copied() {
-            s.open(model::STATUS, Some(first));
+    on!(on_open_story, |s, id| s.open_story(&id));
+    on!(on_close_story, |s| s.close_story());
+    on!(on_story_step, |s, delta| s.step_story(delta));
+    on!(on_story_reply, |s, text| s.reply_story(&text));
+    on!(on_story_delete, |s| s.delete_story());
+    on!(on_story_retry, |s| s.retry_story());
+    on!(on_story_play, |s| s.play_story());
+    on!(on_story_closed, |s| s.focus_back());
+    on!(on_post_story, |s, text, paper, font| s
+        .post_story(&text, paper, font));
+    on!(on_pick_story_files, |s| s.pick_story_files());
+    on!(on_story_file_step, |s, delta, caption| s
+        .step_story_files(delta, &caption));
+    on!(on_drop_story_files, |s| s.drop_story_files());
+    on!(on_post_story_files, |s, caption| s
+        .post_story_files(&caption));
+    bridge.on_join(|text, cursor, added| {
+        let mut text = text.to_string();
+        let at = usize::try_from(cursor).unwrap_or(0).min(text.len());
+        if text.is_char_boundary(at) {
+            text.insert_str(at, &added);
         }
+        text.into()
+    });
+    bridge.on_menu_step(|rows, from, delta| {
+        let rows: Vec<_> = rows.iter().collect();
+        let usable = |i: &i32| !rows[*i as usize].line && !rows[*i as usize].hidden;
+        let mut order: Vec<i32> = (0..rows.len() as i32).filter(usable).collect();
+        if delta < 0 {
+            order.reverse();
+        }
+        let next = order.iter().copied().find(|i| (i - from) * delta > 0);
+        // Round to the other end.
+        next.filter(|_| from >= 0)
+            .or(order.first().copied())
+            .unwrap_or(-1)
     });
     on!(on_change_autostart, |s, on| {
         if let Err(e) = crate::autostart::set(on) {
-            s.error(&format!("Pengaturan Windows tidak bisa diubah: {e}"));
+            s.error(&say!("Pengaturan Windows tidak bisa diubah: {e}", e));
         }
         s.bridge(|b| b.set_autostart(crate::autostart::is_on()));
+    });
+    on!(on_check_silence, |s| s.check_silence());
+    on!(on_try_notification, |s| s.try_notification());
+    on!(on_open_notification_settings, |s| {
+        if open::that_detached("ms-settings:notifications").is_err() {
+            s.error("Pengaturan Windows tidak bisa dibuka.");
+        }
     });
     on!(on_view_avatar, |s| s.view_avatar());
     on!(on_insert, |s, text, cursor, added| {
@@ -199,18 +242,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         }
         any
     });
-    on!(on_set_filter, |s, filter| {
-        s.filter = view::Filter::from_index(filter);
-        s.results.clear();
-        s.bridge(|b| b.set_filter(filter));
-        match s.filter {
-            view::Filter::Starred => s.send(Command::LoadStarred),
-            view::Filter::Channels => s.send(Command::LoadChannels),
-            view::Filter::Status => s.send(Command::LoadStatuses),
-            _ => {}
-        }
-        s.show_chats();
-    });
+    on!(on_set_filter, |s, filter| s.choose_filter(filter));
     on!(on_chat_action, |s, id, name| {
         if let Some(action) = chat_action(&name) {
             s.send(Command::Chat {
@@ -258,27 +290,49 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.act(model::ChatAction::Leave);
         s.focus_back();
     });
-    on!(on_open_shared, |s| {
-        s.shared.clear();
-        s.show_shared();
-        s.bridge(|b| {
-            b.set_info_open(false);
-            b.set_shared_open(true);
-        });
-        s.send(Command::LoadShared {
-            chat: s.current.clone(),
-        });
-    });
-    on!(on_close_shared, |s| {
-        s.bridge(|b| b.set_shared_open(false));
+    on!(on_open_shared, |s| s.bridge(|b| b.set_shared_open(true)));
+    on!(on_close_shared, |s, back| s.close_shared(back));
+    on!(on_open_shared_media, |s, i, in_chat| s
+        .open_shared_media(i as usize, in_chat));
+    on!(on_open_person, |s, id, name| s.open_person(&id, &name));
+    on!(on_info_back, |s| s.info_back());
+    on!(on_view_photo_of, |s, id, name| s
+        .view_photo_of(id.into(), &name));
+    on!(on_open_contact_form, |s, id, name| s.bridge(|b| {
+        b.set_contact_id(id);
+        b.set_contact_name(name);
+        b.set_contact_open(true);
+    }));
+    on!(on_close_contact_form, |s| {
+        s.bridge(|b| b.set_contact_open(false));
         s.focus_back();
     });
-    on!(on_open_shared_item, |s, i| {
-        if let Some(m) = s.shared.get(i as usize) {
-            let (chat, target) = (m.key.chat.clone(), m.cursor);
-            s.bridge(|b| b.set_shared_open(false));
-            s.open(&chat, Some(target));
+    on!(on_save_contact, |s, who, name, on_phone| {
+        s.send(Command::SaveContact {
+            who: who.into(),
+            name: name.into(),
+            on_phone,
+        });
+    });
+    on!(on_forget_contact, |s, id| s
+        .send(Command::ForgetContact(id.into())));
+    on!(on_open_meta, |s| s.send(Command::StartMeta));
+    on!(on_start_call, |s, id| s
+        .send(Command::StartCall { chat: id.into() }));
+    on!(on_answer_call, |s| {
+        if let Some(call) = s.rings.clone() {
+            s.send(Command::AnswerCall(call));
         }
+    });
+    on!(on_end_call, |s| s.end_call());
+    on!(on_mute_call, |s, on| s.send(Command::MuteCall(on)));
+    on!(on_lock, |s| s.lock());
+    on!(on_unlock, |s, word| s.try_unlock(&word));
+    on!(on_set_lock, |s, old, new| {
+        s.send(Command::SetLock {
+            old: model::Secret(old.into()),
+            new: model::Secret(new.into()),
+        });
     });
     on!(on_open_pick, |s, new_group| {
         s.start_picking(match new_group {
@@ -450,25 +504,8 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.send(Command::LoadPrivacy);
     });
     bridge.on_is_link(|text| text.contains("whatsapp.com/") || text.contains("wa.me/"));
-    on!(on_open_info, |s| {
-        let id = s.current.clone();
-        if id == model::STATUS {
-            return;
-        }
-        s.bridge(|b| {
-            b.set_info_about("".into());
-            b.set_info_blocked(false);
-            b.set_info_admin(false);
-            b.set_info_timer(0);
-            b.set_info_members(Default::default());
-            b.set_info_open(true);
-        });
-        s.send(Command::LoadInfo { id });
-    });
-    on!(on_close_info, |s| {
-        s.bridge(|b| b.set_info_open(false));
-        s.focus_back();
-    });
+    on!(on_open_info, |s| s.open_info());
+    on!(on_close_info, |s| s.close_info());
     on!(on_open_start, |s| {
         s.bridge(|b| b.set_start_open(true));
         s.find_people("");
@@ -620,7 +657,8 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_save_viewed, |s| {
         let viewed = |m: &&Message| Some(m.cursor.row) == s.viewing;
-        if let Some(m) = s.messages.iter().find(viewed).cloned() {
+        let all = s.messages.iter().chain(&s.shared);
+        if let Some(m) = all.into_iter().find(viewed).cloned() {
             s.save_as(&m);
         }
     });
@@ -643,13 +681,13 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_reply, |s, row| {
         if let Some(m) = s.at(row).cloned() {
             let author = if m.key.from_me() {
-                "Kamu"
+                t("Kamu")
             } else {
                 &m.sender_name
             };
             s.set_mode(
                 Compose::Reply(m.key.clone()),
-                &format!("Balas {author}"),
+                &say!("Balas {author}", author),
                 &view::one_line(m.kind, &m.body),
             );
         }
@@ -694,7 +732,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         // Message text is untrusted: never hand Windows anything but a web address.
         let web = url.starts_with("https://") || url.starts_with("http://");
         if web && let Err(e) = open::that_detached(url.as_str()) {
-            s.error(&format!("Link tidak bisa dibuka: {e}"));
+            s.error(&say!("Link tidak bisa dibuka: {e}", e));
         }
     });
     on!(on_log_out, |s| s.send(Command::LogOut));

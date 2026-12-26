@@ -22,7 +22,7 @@ component Sticker inherits Rectangle {
     border-radius: 10px;
     background: hit.has-hover ? Theme.selected : transparent;
     accessible-role: button;
-    accessible-label: "Kirim stiker";
+    accessible-label: @tr("Kirim stiker");
     accessible-action-default => { Bridge.send-sticker(root.id); }
     hit := TouchArea { mouse-cursor: pointer; clicked => { Bridge.send-sticker(root.id); } }
     Image { width: 80px; height: 80px; source: root.view.image; image-fit: contain; image-rendering: smooth; accessible-role: none; }
@@ -31,13 +31,14 @@ component Sticker inherits Rectangle {
 // Emoji to write, and stickers seen before.
 export component EmojiPanel inherits Rectangle {
     callback picked(emoji: string);
+    in property <bool> only-emoji;
     property <bool> stickers;
     border-radius: 16px;
     background: Theme.panel;
     border-width: 1px;
     border-color: Theme.line;
     accessible-role: groupbox;
-    accessible-label: "Emoji dan stiker";
+    accessible-label: @tr("Emoji dan stiker");
     init => { Bridge.emoji-query(""); }
     TouchArea { }
     FocusScope {
@@ -48,8 +49,8 @@ export component EmojiPanel inherits Rectangle {
         VerticalLayout {
             padding: 10px;
             spacing: 8px;
-            if !root.stickers: Field { hint: "Cari emoji, misalnya senang"; edited(t) => { Bridge.emoji-query(t); } }
-            if !root.stickers && Bridge.emoji.length == 0: Text { vertical-stretch: 1; text: "Tidak ada emoji yang cocok."; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+            if !root.stickers: Field { hint: @tr("Cari emoji, misalnya senang"); edited(t) => { Bridge.emoji-query(t); } }
+            if !root.stickers && Bridge.emoji.length == 0: Text { vertical-stretch: 1; text: @tr("Tidak ada emoji yang cocok."); color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
             if !root.stickers && Bridge.emoji.length > 0: ListView {
                 vertical-stretch: 1;
                 for row in Bridge.emoji: Rectangle {
@@ -68,7 +69,7 @@ export component EmojiPanel inherits Rectangle {
                     }
                 }
             }
-            if root.stickers && Bridge.stickers.length == 0: Text { vertical-stretch: 1; text: "Belum ada stiker.\nStiker yang kamu terima muncul di sini."; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+            if root.stickers && Bridge.stickers.length == 0: Text { vertical-stretch: 1; text: @tr("Belum ada stiker.\nStiker yang kamu terima muncul di sini."); color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
             if root.stickers && Bridge.stickers.length > 0: scroll := ScrollView {
                 vertical-stretch: 1;
                 content-width: self.visible-width;
@@ -78,9 +79,9 @@ export component EmojiPanel inherits Rectangle {
                     for id[i] in Bridge.stickers: Sticker { id: id; x: mod(i, 4) * 90px; y: floor(i / 4) * 90px; width: 88px; height: 88px; }
                 }
             }
-            HorizontalLayout {
+            if !root.only-emoji: HorizontalLayout {
                 Tab { label: "Emoji"; on: !root.stickers; chosen => { root.stickers = false; } }
-                Tab { label: "Stiker"; on: root.stickers; chosen => { root.stickers = true; Bridge.load-stickers(); } }
+                Tab { label: @tr("Stiker"); on: root.stickers; chosen => { root.stickers = true; Bridge.load-stickers(); } }
             }
         }
     }

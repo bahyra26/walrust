@@ -1,19 +1,23 @@
 //! Pure conversion from stored data to what the UI shows.
+use crate::lang::t;
 use crate::model::{Chat, Cursor, Kind, Mention, Message, Poll, PrivacyItem, STATUS, Status};
-use crate::ui_bridge::ui::{ChatRow, ForwardRow, MessageRow, ResultRow};
+use crate::say;
+use crate::ui_bridge::ui::{
+    ChatRow, ForwardRow, MessageRow, ResultRow, SharedItem, ShelfItem, ShelfRow,
+};
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone};
 use slint::StyledText;
 use std::collections::HashSet;
 use std::{collections::HashMap, fmt::Write, ops::Range};
 
-const MONTHS: [&str; 12] = [
+pub(crate) const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
 ];
 
 fn day_label(day: NaiveDate, today: NaiveDate) -> String {
     match (today - day).num_days() {
-        0 => "Hari ini".into(),
-        1 => "Kemarin".into(),
+        0 => t("Hari ini").into(),
+        1 => t("Kemarin").into(),
         _ => format!(
             "{} {} {}",
             day.day(),
@@ -38,11 +42,11 @@ fn short_time<Tz: TimeZone>(timestamp: i64, now: &DateTime<Tz>) -> String {
     if timestamp == 0 {
         return String::new();
     }
-    let t = local(timestamp, now);
-    let (day, today) = (t.naive_local().date(), now.naive_local().date());
+    let then = local(timestamp, now);
+    let (day, today) = (then.naive_local().date(), now.naive_local().date());
     match (today - day).num_days() {
-        0 => clock(&t),
-        1 => "Kemarin".into(),
+        0 => clock(&then),
+        1 => t("Kemarin").into(),
         _ => format!("{}/{}/{:02}", day.day(), day.month(), day.year() % 100),
     }
 }
@@ -90,17 +94,18 @@ pub fn one_line(kind: Kind, body: &str) -> String {
     match (kind, text.is_empty()) {
         (Kind::Text, _) => text,
         (Kind::Card, _) => text,
-        (Kind::Poll, _) => format!("Polling: {text}"),
-        (Kind::Image, true) => "Foto".into(),
-        (Kind::Video, true) => "Video".into(),
-        (Kind::Video, false) => format!("Video: {text}"),
-        (Kind::Audio, _) => "Pesan suara".into(),
-        (Kind::Sticker, _) => "Stiker".into(),
-        (Kind::Document, true) => "Dokumen".into(),
-        (Kind::Image, false) => format!("Foto: {text}"),
-        (Kind::Document, false) => format!("Dokumen: {text}"),
-        (Kind::Waiting, _) => "Menunggu pesan ini. Cek WhatsApp di HP.".into(),
-        (Kind::Unsupported, _) => "Pesan ini hanya bisa dibuka di HP".into(),
+        (Kind::Poll, _) => say!("Polling: {text}", text),
+        (Kind::Image, true) => t("Foto").into(),
+        (Kind::Video, true) => t("Video").into(),
+        (Kind::Video, false) => say!("Video: {text}", text),
+        (Kind::Audio, _) => t("Pesan suara").into(),
+        (Kind::Sticker, _) => t("Stiker").into(),
+        (Kind::Document, true) => t("Dokumen").into(),
+        (Kind::Image, false) => say!("Foto: {text}", text),
+        (Kind::Document, false) => say!("Dokumen: {text}", text),
+        (Kind::Waiting, _) => t("Menunggu pesan ini. Cek WhatsApp di HP.").into(),
+        (Kind::Call, _) => t(&text).into(),
+        (Kind::Unsupported, _) => t("Pesan ini hanya bisa dibuka di HP").into(),
     }
 }
 
@@ -139,7 +144,7 @@ pub fn file_size(bytes: u64) -> String {
 
 fn file_info(name: &str, size: u64, busy: bool) -> String {
     if busy {
-        return "Mengunduh…".into();
+        return t("Mengunduh…").into();
     }
     let kind = crate::media::extension(name).to_uppercase();
     match kind.is_empty() {
@@ -151,9 +156,9 @@ fn file_info(name: &str, size: u64, busy: bool) -> String {
 pub fn typing_text(names: &[String], is_group: bool) -> String {
     match names {
         [] => String::new(),
-        [name] if is_group => format!("{name} mengetik…"),
+        [name] if is_group => say!("{name} mengetik…", name),
         [_] => "mengetik…".into(),
-        many => format!("{} orang mengetik…", many.len()),
+        many => say!("{count} orang mengetik…", count = many.len()),
     }
 }
 
@@ -164,6 +169,7 @@ pub fn forward_rows(chats: &[Chat], filter: &str, picked: &[String]) -> Vec<Forw
         .filter(|c| !is_apart(c) && c.name.to_lowercase().contains(&filter))
         .map(|c| ForwardRow {
             id: c.id.as_str().into(),
+            number: "".into(),
             name: c.name.as_str().into(),
             initials: initials(&c.name).into(),
             tint: tint(&c.id),
@@ -203,11 +209,11 @@ pub fn is_channel(id: &str) -> bool {
 
 pub fn privacy_title(item: PrivacyItem) -> &'static str {
     match item {
-        PrivacyItem::LastSeen => "Terakhir dilihat",
-        PrivacyItem::Photo => "Foto profil",
-        PrivacyItem::About => "Info",
-        PrivacyItem::Groups => "Yang boleh menambahkanku ke grup",
-        PrivacyItem::ReadReceipts => "Laporan dibaca",
+        PrivacyItem::LastSeen => t("Terakhir dilihat"),
+        PrivacyItem::Photo => t("Foto profil"),
+        PrivacyItem::About => t("Info"),
+        PrivacyItem::Groups => t("Yang boleh menambahkanku ke grup"),
+        PrivacyItem::ReadReceipts => t("Laporan dibaca"),
     }
 }
 
@@ -216,15 +222,15 @@ pub fn poll_options(question: &str, options: &str) -> Result<Vec<String>, &'stat
     let mut found: Vec<String> = vec![];
     for line in options.lines().map(str::trim).filter(|l| !l.is_empty()) {
         if found.iter().any(|o| o == line) {
-            return Err("Ada pilihan yang sama. Setiap pilihan harus berbeda.");
+            return Err(t("Ada pilihan yang sama. Setiap pilihan harus berbeda."));
         }
         found.push(line.into());
     }
     match found.len() {
-        _ if question.trim().is_empty() => Err("Tulis dulu pertanyaannya."),
-        0 | 1 => Err("Tulis paling sedikit 2 pilihan, satu per baris."),
+        _ if question.trim().is_empty() => Err(t("Tulis dulu pertanyaannya.")),
+        0 | 1 => Err(t("Tulis paling sedikit 2 pilihan, satu per baris.")),
         2..=12 => Ok(found),
-        _ => Err("Paling banyak 12 pilihan."),
+        _ => Err(t("Paling banyak 12 pilihan.")),
     }
 }
 
@@ -245,6 +251,94 @@ pub fn poll_text(question: &str, poll: &Poll) -> String {
         );
     }
     text
+}
+
+/// What was shared in a chat, sorted for its page. Indices are those of the messages.
+#[derive(Default)]
+pub struct Shelf {
+    pub media: usize,
+    /// The newest few.
+    pub first: Vec<i32>,
+    pub rows: Vec<ShelfRow>,
+    pub documents: Vec<SharedItem>,
+    pub links: Vec<SharedItem>,
+}
+
+pub fn shelf<Tz: TimeZone>(messages: &[Message], now: &DateTime<Tz>) -> Shelf {
+    let mut shelf = Shelf::default();
+    let mut months: Vec<(String, Vec<ShelfItem>)> = vec![];
+    for (i, m) in messages.iter().enumerate() {
+        let index = i as i32;
+        let time = local(m.cursor.timestamp, now);
+        match (&m.media, m.kind) {
+            (Some(file), Kind::Image | Kind::Video) => {
+                let month = month_label(time.naive_local().date());
+                let item = ShelfItem {
+                    id: m.cursor.row as i32,
+                    index,
+                    length: match m.kind {
+                        Kind::Video => length(file.seconds).into(),
+                        _ => "".into(),
+                    },
+                };
+                match months.last_mut().filter(|l| l.0 == month) {
+                    Some(last) => last.1.push(item),
+                    None => months.push((month, vec![item])),
+                }
+                shelf.media += 1;
+                if shelf.first.len() < 4 {
+                    shelf.first.push(m.cursor.row as i32);
+                }
+            }
+            (Some(file), Kind::Document) => shelf.documents.push(SharedItem {
+                name: file.name.as_str().into(),
+                detail: format!(
+                    "{} · {}",
+                    file_info(&file.name, file.size, false),
+                    short_time(m.cursor.timestamp, now)
+                )
+                .into(),
+                index,
+            }),
+            _ => {}
+        }
+        let who = if m.key.from_me() {
+            t("Kamu")
+        } else {
+            &m.sender_name
+        };
+        shelf.links.extend(links(&m.body).map(|link| SharedItem {
+            name: link.into(),
+            detail: format!("{who} · {}", short_time(m.cursor.timestamp, now)).into(),
+            index,
+        }));
+    }
+    for (month, items) in months {
+        shelf.rows.push(ShelfRow {
+            month: month.into(),
+            ..Default::default()
+        });
+        shelf.rows.extend(items.chunks(3).map(|line| ShelfRow {
+            month: "".into(),
+            items: slint::ModelRc::new(slint::VecModel::from(line.to_vec())),
+        }));
+    }
+    shelf
+}
+
+fn month_label(day: NaiveDate) -> String {
+    format!("{} {}", t(MONTHS[day.month0() as usize]), day.year())
+}
+
+/// The web addresses in a text.
+fn links(text: &str) -> impl Iterator<Item = &str> {
+    text.split_whitespace().filter_map(|word| {
+        let start = word.find("https://").or_else(|| word.find("http://"))?;
+        let link = word[start..].trim_end_matches([
+            '.', ',', ')', ']', '>', '*', '_', '~', '"', '\'', '!', '?', ';', ':',
+        ]);
+        (link.len() > 10).then_some(link)
+    })
 }
 
 /// Which chats are listed.
@@ -285,29 +379,11 @@ pub fn length(seconds: u32) -> String {
     }
 }
 
-/// Who posted a status: the first of their updates, how many there are and when the last
-/// one came. The latest comes first.
-pub fn status_people<Tz: TimeZone>(
-    updates: &[Message],
-    now: &DateTime<Tz>,
-) -> Vec<(Mention, Cursor, String)> {
-    let mut people: Vec<(&Message, &Message, u32)> = vec![];
-    for m in updates.iter().filter(|m| !m.key.from_me() && !m.revoked) {
-        match people.iter_mut().find(|p| p.0.key.sender == m.key.sender) {
-            Some(p) => (p.1, p.2) = (m, p.2 + 1),
-            None => people.push((m, m, 1)),
-        }
-    }
-    people.sort_by_key(|p| std::cmp::Reverse(p.1.cursor));
-    let told = people.into_iter().map(|(first, last, count)| {
-        let person = Mention {
-            address: first.key.sender.clone(),
-            name: first.sender_name.clone(),
-        };
-        let time = short_time(last.cursor.timestamp, now);
-        (person, first.cursor, format!("{count} pembaruan · {time}"))
-    });
-    told.collect()
+/// "Hari ini pukul 19.49"
+pub fn day_and_time<Tz: TimeZone>(timestamp: i64, now: &DateTime<Tz>) -> String {
+    let then = local(timestamp, now);
+    let day = day_label(then.naive_local().date(), now.naive_local().date());
+    say!("{day} pukul {time}", day, time = clock(&then))
 }
 
 pub fn presence_text<Tz: TimeZone>(
@@ -316,14 +392,19 @@ pub fn presence_text<Tz: TimeZone>(
     now: &DateTime<Tz>,
 ) -> String {
     let Some(seen) = last_seen.filter(|_| !online) else {
-        return if online { "online" } else { "Chat pribadi" }.into();
+        return if online {
+            t("online")
+        } else {
+            t("Chat pribadi")
+        }
+        .into();
     };
-    let t = local(seen, now);
-    let day = day_label(t.naive_local().date(), now.naive_local().date());
-    format!(
-        "terakhir dilihat {} pukul {}",
-        day.to_lowercase(),
-        clock(&t)
+    let then = local(seen, now);
+    let day = day_label(then.naive_local().date(), now.naive_local().date());
+    say!(
+        "terakhir dilihat {day} pukul {time}",
+        day = day.to_lowercase(),
+        time = clock(&then)
     )
 }
 
@@ -424,8 +505,8 @@ pub fn message_rows<Tz: TimeZone>(
     let (mut rows, mut index) = (Vec::new(), Vec::new());
     let mut previous: Option<(NaiveDate, &str)> = None;
     for (i, m) in messages.iter().enumerate() {
-        let t = local(m.cursor.timestamp, now);
-        let day = t.naive_local().date();
+        let then = local(m.cursor.timestamp, now);
+        let day = then.naive_local().date();
         if previous.is_none_or(|(d, _)| d != day) {
             let label = day_label(day, now.naive_local().date());
             rows.push(MessageRow {
@@ -437,7 +518,7 @@ pub fn message_rows<Tz: TimeZone>(
         }
         if let Some((_, count)) = marks.unread.filter(|(first, _)| *first == m.cursor) {
             rows.push(MessageRow {
-                day: format!("{count} pesan belum dibaca").into(),
+                day: say!("{count} pesan belum dibaca", count).into(),
                 unread: true,
                 ..Default::default()
             });
@@ -454,10 +535,10 @@ pub fn message_rows<Tz: TimeZone>(
             &m.sender_name
         };
         let media = m.media.as_ref().filter(|_| !m.revoked);
-        let told = matches!(m.kind, Kind::Text | Kind::Card | Kind::Poll);
+        let told = matches!(m.kind, Kind::Text | Kind::Card | Kind::Poll | Kind::Call);
         let placeholder = m.revoked || (!told && media.is_none());
         let text = if m.revoked {
-            "Pesan ini dihapus".into()
+            t("Pesan ini dihapus").into()
         } else if placeholder {
             one_line(m.kind, &m.body)
         } else if let Some(poll) = &m.poll {
@@ -476,7 +557,7 @@ pub fn message_rows<Tz: TimeZone>(
             Kind::Sticker => (150., 150.),
             _ => size,
         };
-        let time = clock(&t);
+        let time = clock(&then);
         rows.push(MessageRow {
             day: "".into(),
             body: if placeholder {
@@ -487,7 +568,7 @@ pub fn message_rows<Tz: TimeZone>(
             single_line: !text.contains('\n'),
             big: !placeholder && is_big_emoji(&text),
             placeholder,
-            spoken: format!("{}: {spoken}, {time}", if mine { "Kamu" } else { name }).into(),
+            spoken: format!("{}: {spoken}, {time}", if mine { t("Kamu") } else { name }).into(),
             time: time.into(),
             mine,
             starts_run,
@@ -500,7 +581,7 @@ pub fn message_rows<Tz: TimeZone>(
             has_quote: (m.quote.is_some() || link.is_some()) && !m.revoked,
             quote_author: match (&m.quote, link) {
                 (None, Some((title, _))) => title.as_str().into(),
-                (Some(q), _) if q.from_me => "Kamu".into(),
+                (Some(q), _) if q.from_me => t("Kamu").into(),
                 (Some(q), _) => q.author.as_str().into(),
                 _ => "".into(),
             },
@@ -511,9 +592,9 @@ pub fn message_rows<Tz: TimeZone>(
                 .map_or(
                     link.map_or(String::new(), |l| one_line(Kind::Text, &l.1)),
                     |q| match q.kind {
-                        Some(Kind::Text) if q.body.is_empty() => "Pesan ini dihapus".into(),
+                        Some(Kind::Text) if q.body.is_empty() => t("Pesan ini dihapus").into(),
                         Some(kind) => one_line(kind, &q.body),
-                        None => "Pesan asli tidak tersedia".into(),
+                        None => t("Pesan asli tidak tersedia").into(),
                     },
                 )
                 .into(),
@@ -542,8 +623,8 @@ pub fn message_rows<Tz: TimeZone>(
                 })
                 .into(),
             can_edit: mine && m.kind == Kind::Text && !placeholder && m.status >= Status::Sent,
-            can_forward: !placeholder && m.kind != Kind::Poll,
-            actionable: !m.revoked && m.kind != Kind::Waiting,
+            can_forward: !placeholder && !matches!(m.kind, Kind::Poll | Kind::Call),
+            actionable: !m.revoked && !matches!(m.kind, Kind::Waiting | Kind::Call),
             forwarded: m.forwarded && !m.revoked,
             starred: m.starred,
             reactions: m
@@ -570,7 +651,7 @@ pub fn message_rows<Tz: TimeZone>(
             selected: marks.selected.contains(&m.cursor.row),
             answer: match marks.answers.get(&m.cursor.row) {
                 Some(Some(answer)) if !m.revoked => answer.as_str().into(),
-                Some(None) => "Sebentar…".into(),
+                Some(None) => t("Sebentar…").into(),
                 _ => "".into(),
             },
             long: text.chars().count() > 200,
@@ -763,6 +844,7 @@ mod tests {
             revoked: false,
             poll: None,
             link: None,
+            paper: None,
             starred: false,
             reactions: vec![],
         }
@@ -937,22 +1019,6 @@ mod tests {
         assert!(rows[2].unread && rows[2].day == "1 pesan belum dibaca");
         assert!(rows[3].starts_run && rows[3].selected && !rows[1].selected);
         assert_eq!((&*rows[1].answer, &*rows[3].answer), ("Sebentar…", "ok"));
-    }
-
-    #[test]
-    fn a_status_is_listed_per_person() {
-        let mut m = [
-            message("a", 1, ""),
-            message("b", 2, ""),
-            message("", 3, ""),
-            message("a", 4, ""),
-        ];
-        m[0].sender_name = "Ani".into();
-        let people = status_people(&m, &jakarta(5));
-        assert_eq!(people.len(), 2);
-        let (ani, first, told) = &people[0];
-        assert_eq!((&*ani.name, *first), ("Ani", m[0].cursor));
-        assert!(told.starts_with("2 pembaruan"));
     }
 
     #[test]

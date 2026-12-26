@@ -2,6 +2,7 @@
 //! library is inside this folder. Message text, numbers and pairing codes are never logged.
 mod account;
 mod avatars;
+mod calls;
 mod cards;
 mod contacts;
 mod files;
@@ -16,11 +17,13 @@ mod tests;
 mod transfers;
 
 use super::{Backend, Updates, handle_local};
+use crate::lang::t;
 use crate::media;
 use crate::model::{
     ChatAction, Command, Connection, Info, Kind, Media, Member, Mention, Message, MessageKey,
     NewMessage, Picture, STATUS, Status, UiUpdate,
 };
+use crate::say;
 use crate::store::{Avatar, Store, mention_token};
 use groups::change_group;
 use ingest::{Effects, Ingest};
@@ -45,6 +48,8 @@ const UI_INTERVAL: Duration = Duration::from_millis(100);
 const TYPING_SHOWN: Duration = Duration::from_secs(15);
 const TYPING_REPEAT: Duration = Duration::from_secs(8);
 const TYPING_PAUSE: Duration = Duration::from_secs(4);
+/// Messages from while we were away come one by one; this long after the last they are told.
+const MISSED_PAUSE: Duration = Duration::from_secs(2);
 const PURGE_INTERVAL: Duration = Duration::from_secs(60);
 /// How long a profile photo is taken to be current, in seconds. Changes are usually
 /// reported at once.
@@ -91,8 +96,12 @@ fn adopt_old_data(folder: &Path) -> Result<(), String> {
         return Ok(());
     }
     // Fails while the old app is open. Starting empty instead would strand the session.
-    std::fs::rename(&old, folder)
-        .map_err(|e| format!("Tutup dulu aplikasi Enteng, lalu buka ulang Walrust. ({e})"))
+    std::fs::rename(&old, folder).map_err(|e| {
+        say!(
+            "Tutup dulu aplikasi Enteng, lalu buka ulang Walrust. ({e})",
+            e
+        )
+    })
 }
 
 /// Only one process may use a session, or WhatsApp keeps disconnecting both.
@@ -148,10 +157,11 @@ async fn run(
     updates: &Updates,
 ) -> Result<(), String> {
     adopt_old_data(folder)?;
-    std::fs::create_dir_all(folder).map_err(|e| format!("Folder data tidak bisa dibuat: {e}"))?;
-    let _lock = lock(folder)
-        .map_err(|_| "Walrust sudah terbuka di jendela lain. Tutup salah satunya.".to_string())?;
-    let database = |e| format!("Riwayat chat tidak bisa dibuka: {e}");
+    std::fs::create_dir_all(folder).map_err(|e| say!("Folder data tidak bisa dibuat: {e}", e))?;
+    let _lock = lock(folder).map_err(|_| {
+        t("Walrust sudah terbuka di jendela lain. Tutup salah satunya.").to_string()
+    })?;
+    let database = |e: rusqlite::Error| say!("Riwayat chat tidak bisa dibuka: {e}", e);
     let mut store = Store::open(&folder.join("messages.db")).map_err(database)?;
     // Left behind when the PC or the app stopped in the middle of logging out.
     let marker = folder.join("logout");
@@ -159,7 +169,7 @@ async fn run(
         store.wipe().map_err(database)?;
         delete_session(folder)
             .await
-            .map_err(|e| format!("Sesi lama tidak bisa dihapus: {e}"))?;
+            .map_err(|e| say!("Sesi lama tidak bisa dihapus: {e}", e))?;
         let _ = std::fs::remove_file(&marker);
     }
     files::delete_unfinished(&media_folder(folder));
@@ -168,8 +178,12 @@ async fn run(
             End::Closed => return Ok(()),
             End::Restart => {}
             End::LoggedOut => {
-                let failed =
-                    |e| format!("Data lokal belum terhapus semua: {e}. Buka ulang Walrust.");
+                let failed = |e: String| {
+                    say!(
+                        "Data lokal belum terhapus semua: {e}. Buka ulang Walrust.",
+                        e
+                    )
+                };
                 let _ = std::fs::write(&marker, "");
                 store.wipe().map_err(|e| failed(e.to_string()))?;
                 updates(UiUpdate::Connection(Connection::LoggedOut));
@@ -224,6 +238,12 @@ pub(crate) enum From {
     Info(Info, Vec<(Jid, bool)>),
     /// A number that is on WhatsApp, and the other id of that account.
     Found(Jid, Option<Jid>),
+    /// The phone took over a new name; empty if it was removed.
+    ContactKept(String, String),
+    CallUp(u64, Option<Box<whatsapp_rust::voip::CallHandle>>),
+    CallStage(u64, crate::model::Stage),
+    CallDown(u64),
+    Meta(Jid),
     Linked(Jid, Jid),
     PollMade(polls::Made),
     Voted(MessageKey, Vec<String>, i64),
@@ -331,9 +351,9 @@ async fn session(
     let path = folder.join(PERSONAL[0]);
     let path = path
         .to_str()
-        .ok_or("Nama folder data tidak didukung.")?
+        .ok_or(t("Nama folder data tidak didukung."))?
         .to_string();
-    let failed = |e: String| format!("Sesi WhatsApp tidak bisa dibuka: {e}");
+    let failed = |e: String| say!("Sesi WhatsApp tidak bisa dibuka: {e}", e);
     let sessions = SqliteStore::open(&path)
         .await
         .map_err(|e| failed(e.to_string()))?;
@@ -395,12 +415,15 @@ async fn session(
             engine.tick(Instant::now(), time)
         });
         if let Err(e) = result {
-            updates(UiUpdate::Error(format!("Database error: {e}")));
+            updates(UiUpdate::Error(say!("Database error: {e}", e)));
         }
         if let Some(end) = engine.end.take() {
             break end;
         }
     };
+    // Nobody would take a call from the screen, or end it, after this.
+    engine.hang_up();
+    engine.stop_ringing();
     // Unanswered batches fail here, so WhatsApp delivers them again next time.
     drop((from, history));
     engine.network = None;
@@ -457,6 +480,15 @@ struct Engine<'a> {
     open: String,
     /// Profile photos to ask for once connected.
     faces: BTreeSet<String>,
+    /// Calls that ring now, by their id.
+    ringing: HashMap<String, calls::Ringing>,
+    /// The call we take part in.
+    talk: Option<calls::Talk>,
+    /// Tells late answers about a call before from those about this one.
+    talks: u64,
+    /// Messages from while we were away, and when to tell about them.
+    missed: Vec<MessageKey>,
+    missed_at: Instant,
     end: Option<End>,
     #[cfg(test)]
     sent: std::cell::RefCell<Vec<Job>>,
@@ -489,6 +521,11 @@ impl<'a> Engine<'a> {
             uploading: HashSet::new(),
             open: String::new(),
             faces: BTreeSet::new(),
+            ringing: HashMap::new(),
+            talk: None,
+            talks: 0,
+            missed: vec![],
+            missed_at: Instant::now(),
             end: None,
             #[cfg(test)]
             sent: Default::default(),
@@ -555,6 +592,7 @@ impl<'a> Engine<'a> {
             .chain(flush)
             .chain(pause)
             .chain([self.purge_at])
+            .chain((!self.missed.is_empty()).then_some(self.missed_at))
             .min()
             .unwrap_or(self.purge_at)
     }
@@ -569,6 +607,9 @@ impl<'a> Engine<'a> {
                     self.store.trashed(&file)?;
                 }
             }
+        }
+        if !self.missed.is_empty() && at >= self.missed_at {
+            self.tell_missed()?;
         }
         if let Some((chat, typed, _)) = &self.writing
             && at >= *typed + TYPING_PAUSE
@@ -612,6 +653,13 @@ impl<'a> Engine<'a> {
         for key in effects.arrived {
             self.arrived(&key)?;
         }
+        if !effects.missed.is_empty() {
+            self.missed.extend(effects.missed);
+            self.missed_at = Instant::now() + MISSED_PAUSE;
+        }
+        for (key, person, emoji) in effects.reacted {
+            self.reacted(&key, &person, &emoji)?;
+        }
         for (chat, person) in effects.spoke {
             self.stopped_typing(&chat, &person)?;
         }
@@ -639,6 +687,74 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    /// Whether nothing in this chat may disturb.
+    fn is_quiet(&self, chat: &str) -> Result<bool> {
+        Ok(self.store.is_muted(chat, self.server_now())? || self.store.is_archived(chat)?)
+    }
+
+    /// Someone reacted to a message of ours.
+    fn reacted(&self, key: &MessageKey, person: &str, emoji: &str) -> Result<()> {
+        let key = self.current_key(key.clone())?;
+        let Some(message) = self.store.message(&key)? else {
+            return Ok(());
+        };
+        if message.revoked || self.is_quiet(&key.chat)? {
+            return Ok(());
+        }
+        let who = self.store.person_name(person)?;
+        let line = crate::view::one_line(message.kind, &message.body);
+        let (title, said) = match key.chat.as_str() {
+            STATUS => (who, t("Bereaksi pada statusmu").to_string()),
+            chat if chat.ends_with("@g.us") => {
+                (self.store.chat_name(chat)?, say!("{who} bereaksi", who))
+            }
+            _ => (who, t("Bereaksi").into()),
+        };
+        (self.updates)(UiUpdate::Notice {
+            chat: key.chat,
+            title,
+            body: format!("{said} {emoji}: {line}"),
+            discreet: said,
+        });
+        Ok(())
+    }
+
+    /// Tells about the messages from while we were away: the latest of each chat, or only
+    /// how many there are if that would be a lot.
+    fn tell_missed(&mut self) -> Result<()> {
+        let mut latest: Vec<(MessageKey, usize)> = vec![];
+        for key in std::mem::take(&mut self.missed) {
+            let key = self.current_key(key)?;
+            match latest.iter_mut().find(|(k, _)| k.chat == key.chat) {
+                Some(found) => *found = (key, found.1 + 1),
+                None => latest.push((key, 1)),
+            }
+        }
+        // Read on the phone in the meantime, or not to be told.
+        let mut told = vec![];
+        for (key, count) in latest {
+            if self.store.unread(&key.chat)? > 0 && !self.is_quiet(&key.chat)? {
+                told.push((key, count));
+            }
+        }
+        if told.len() <= 3 {
+            return told.iter().try_for_each(|(key, _)| self.arrived(key));
+        }
+        let count: usize = told.iter().map(|t| t.1).sum();
+        let body = say!(
+            "{count} pesan baru dari {chats} chat",
+            count,
+            chats = told.len()
+        );
+        (self.updates)(UiUpdate::Notice {
+            chat: String::new(),
+            title: "Walrust".into(),
+            discreet: body.clone(),
+            body,
+        });
+        Ok(())
+    }
+
     /// Tells the UI about a new message, unless its chat is muted.
     fn arrived(&self, key: &MessageKey) -> Result<()> {
         // The chat may have moved to another id in the same batch.
@@ -646,8 +762,7 @@ impl<'a> Engine<'a> {
         let Some(message) = self.store.message(&key)? else {
             return Ok(());
         };
-        let quiet = self.store.is_muted(&key.chat, self.server_now())?;
-        if message.revoked || quiet || self.store.is_archived(&key.chat)? {
+        if message.revoked || self.is_quiet(&key.chat)? {
             return Ok(());
         }
         (self.updates)(UiUpdate::Arrived {
@@ -745,7 +860,7 @@ impl<'a> Engine<'a> {
                     let address = ingest::id(&jid);
                     let me = self.is_me(&address)?;
                     let name = match me {
-                        true => "Kamu".into(),
+                        true => t("Kamu").into(),
                         false => self.store.person_name(&address)?,
                     };
                     info.members.push(Member {
@@ -756,9 +871,25 @@ impl<'a> Engine<'a> {
                     });
                 }
                 info.timer = self.store.expiration(&info.id)?;
+                info.name = self.store.chat_name(&info.id)?;
+                info.saved = self.store.is_saved(&info.id)?;
                 info.members
                     .sort_by_cached_key(|m| (!m.admin, m.name.to_lowercase()));
                 (self.updates)(UiUpdate::Info(info));
+            }
+            From::CallUp(talk, handle) => self.call_up(talk, handle.map(|h| *h)),
+            From::CallStage(talk, stage) => self.call_stage(talk, stage),
+            From::CallDown(talk) => self.call_down(talk),
+            From::ContactKept(id, name) => {
+                self.store.set_person(&id, &name)?;
+                self.changed.insert(id);
+                (self.updates)(UiUpdate::ContactSaved);
+            }
+            From::Meta(bot) => {
+                let id = ingest::id(&bot);
+                self.store.set_person(&id, "Meta AI")?;
+                self.store.upsert_chat(&id, "Meta AI", false)?;
+                self.start_chat(&id)?;
             }
             From::Found(pn, lid) => {
                 if let Some(lid) = lid {
@@ -818,8 +949,7 @@ impl<'a> Engine<'a> {
             From::LoggedOut(confirmed) => {
                 if !confirmed {
                     self.error(
-                        "Data di PC ini dihapus, tapi WhatsApp belum mengonfirmasi. \
-                         Cek Perangkat tertaut di HP dan keluarkan Walrust dari sana.",
+                        "Data di PC ini dihapus, tapi WhatsApp belum mengonfirmasi. Cek Perangkat tertaut di HP dan keluarkan Walrust dari sana.",
                     );
                 }
                 self.end = Some(End::LoggedOut);
@@ -841,6 +971,8 @@ impl<'a> Engine<'a> {
                 self.sending.clear();
                 self.watched.clear();
                 self.asked.clear();
+                // How they end will not be heard.
+                self.stop_ringing();
                 // Nobody will tell us that they stopped.
                 for (chat, _) in std::mem::take(&mut self.typing).into_keys() {
                     (self.updates)(UiUpdate::Typing {
@@ -896,6 +1028,16 @@ impl<'a> Engine<'a> {
                 }
             }
             Event::Receipt(r) => self.receipt(r)?,
+            Event::IncomingCall(call) => self.call(call)?,
+            Event::MissedCall(call) => {
+                self.ringing.remove(&call.call_id);
+                (self.updates)(UiUpdate::RingingOver(call.call_id.clone()));
+                let time = call.timestamp.as_secs();
+                self.missed_call(&call.call_id, ingest::id(&call.from), None, time)?;
+            }
+            Event::CallEndedElsewhere(call) => {
+                self.call_over(&call.call_id, false, call.timestamp.as_secs())?;
+            }
             Event::ChatPresence(p) => {
                 let chat = self.store.canonical(&ingest::id(&p.source.chat))?;
                 let address = ingest::id(&p.source.sender);
@@ -1188,6 +1330,12 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    fn own_number(&self) -> String {
+        let own = self.me.iter().find(|id| id.ends_with("@s.whatsapp.net"));
+        own.map_or("", |id| id.split('@').next().unwrap_or(""))
+            .into()
+    }
+
     /// `who` is an id, or a phone number as people write it.
     fn find_and_start(&mut self, who: &str) -> Result<()> {
         if who.contains('@') {
@@ -1202,9 +1350,7 @@ impl<'a> Engine<'a> {
             return Ok(());
         }
         let who = crate::view::number_in_link(who).unwrap_or(who);
-        let own = self.network.as_ref().and_then(|n| n.client.pn());
-        let own = own.map_or(String::new(), |j| j.user.to_string());
-        let Some(number) = full_number(who, &own) else {
+        let Some(number) = full_number(who, &self.own_number()) else {
             self.error("Tulis nomor dengan kode negara, misalnya +62 812 3456 7890.");
             return Ok(());
         };
@@ -1289,6 +1435,14 @@ impl<'a> Engine<'a> {
             ReceiptType::ReadSelf | ReceiptType::PlayedSelf => {
                 let chat = self.store.canonical(&ingest::id(&r.source.chat))?;
                 let ids: Vec<String> = r.message_ids.iter().map(|i| i.to_string()).collect();
+                if chat == STATUS {
+                    for id in &ids {
+                        if self.store.see_status(id)? {
+                            self.changed.insert(STATUS.into());
+                        }
+                    }
+                    return Ok(());
+                }
                 if self.store.read_elsewhere(&chat, &ids)? {
                     self.changed.insert(chat);
                 }
@@ -1303,7 +1457,11 @@ impl<'a> Engine<'a> {
         }
         let person = self.store.canonical(&person)?;
         for id in &r.message_ids {
-            let changed = if r.source.chat.server == Server::Group {
+            let status_of_ours = ingest::id(&r.source.chat) == STATUS;
+            let changed = if status_of_ours {
+                self.store.group_receipt(id, &person, status)?;
+                Some(STATUS.into())
+            } else if r.source.chat.server == Server::Group {
                 self.store.group_receipt(id, &person, status)?
             } else {
                 self.store.set_status(id, status)?
@@ -1449,10 +1607,40 @@ impl<'a> Engine<'a> {
             self.open.clone_from(chat);
             self.watch_open();
         }
+        if command == Command::LoadStatuses {
+            self.tell_audience()?;
+        }
+        if let Command::FindPeople { query } = &command
+            && let Some(number) = full_number(query, &self.own_number())
+        {
+            // Whoever is not saved can be chosen by number.
+            let address = format!("{number}@s.whatsapp.net");
+            let mut found = self.store.find_people(&number)?;
+            if found.iter().all(|p| p.address != address) {
+                let name = self.store.person_name(&address)?;
+                found.push(crate::model::Mention { address, name });
+            }
+            (self.updates)(UiUpdate::People(found));
+            return Ok(());
+        }
         if handle_local(self.store, &command, self.updates)? {
             return Ok(());
         }
         match command {
+            Command::SaveContact {
+                who,
+                name,
+                on_phone,
+            } => self.save_contact(&who, name, on_phone)?,
+            Command::ForgetContact(id) => self.forget_contact(&id)?,
+            Command::StartMeta => self.start_meta(),
+            Command::StartCall { chat } => self.start_call(&chat)?,
+            Command::AnswerCall(call) => self.answer_call(&call)?,
+            Command::DeclineCall(call) => self.decline_call(&call)?,
+            Command::HangUp => self.hang_up(),
+            Command::MuteCall(on) => self.mute_call(on),
+            Command::PostStatus { text, paper } => self.post_status(text, paper)?,
+            Command::SeeStatus { target } => self.see_status(target)?,
             Command::SendText {
                 chat,
                 text,
@@ -1515,7 +1703,7 @@ impl<'a> Engine<'a> {
                         })?;
                         self.send_pending()?;
                     }
-                    Err(e) => self.error(&format!("Pesan suara tidak bisa disimpan: {e}")),
+                    Err(e) => self.error(&say!("Pesan suara tidak bisa disimpan: {e}", e)),
                 }
             }
             Command::LoadPicture { row, side, full } => {
@@ -1673,6 +1861,7 @@ impl<'a> Engine<'a> {
             }
             Command::NewQr => self.end = Some(End::Restart),
             Command::LogOut => {
+                self.hang_up();
                 self.logging_out = true;
                 (self.updates)(UiUpdate::Connection(Connection::Connecting));
                 self.ask(|client| async move {
@@ -1691,6 +1880,10 @@ impl<'a> Engine<'a> {
             | Command::LoadSettings
             | Command::LoadStarred
             | Command::LoadStatuses
+            | Command::LoadViewers { .. }
+            | Command::LoadLock
+            | Command::SetLock { .. }
+            | Command::Unlock(_)
             | Command::LoadStickers
             | Command::FindPeople { .. }
             | Command::LoadShared { .. }
@@ -1760,7 +1953,7 @@ impl<'a> Engine<'a> {
     }
 
     /// Stores a message of ours as pending.
-    fn queue(&mut self, m: Outgoing) -> Result<()> {
+    fn queue(&mut self, m: Outgoing) -> Result<MessageKey> {
         let chat = m.chat;
         let id = match &self.network {
             Some(n) => n.client.generate_message_id().into_string(),
@@ -1773,12 +1966,13 @@ impl<'a> Engine<'a> {
         // Always below what is already there, whatever the clocks say. The server's
         // acknowledgement brings the exact time.
         let timestamp = self.server_now().max(self.store.newest(&chat)?);
+        let key = MessageKey {
+            chat: chat.clone(),
+            sender: String::new(),
+            id,
+        };
         self.store.insert_message(&NewMessage {
-            key: MessageKey {
-                chat: chat.clone(),
-                sender: String::new(),
-                id,
-            },
+            key: key.clone(),
             timestamp,
             kind: m.kind,
             body: m.body,
@@ -1791,7 +1985,7 @@ impl<'a> Engine<'a> {
             media: m.media,
         })?;
         self.changed.insert(chat);
-        Ok(())
+        Ok(key)
     }
 
     /// Hands every pending message to the outbox, oldest first. One left over from an
@@ -1841,6 +2035,7 @@ impl<'a> Engine<'a> {
                         id: m.key.id,
                         body,
                         media,
+                        paper: m.paper.unwrap_or(crate::story::PAPERS[0]),
                         people,
                     }),
                     None => {

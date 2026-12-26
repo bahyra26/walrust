@@ -2,6 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme, Icon, IconButton, TextButton, Avatar, Check, Field } from "theme.slint";
 import { StatusMark } from "status_mark.slint";
 import { EmojiPanel } from "emoji.slint";
+import { ActionMenu, Glyphs } from "menu.slint";
 import { Bridge, MessageRow, PictureView } from "bridge.slint";
 import { Composer } from "composer.slint";
 
@@ -13,7 +14,7 @@ component Photo inherits Rectangle {
     clip: true;
     background: Theme.ink.with-alpha(0.08);
     accessible-role: button;
-    accessible-label: view.state == 2 ? "Foto gagal dimuat, coba lagi" : "Buka foto";
+    accessible-label: view.state == 2 ? @tr("Foto gagal dimuat, coba lagi") : @tr("Buka foto");
     accessible-action-default => { touch.clicked(); }
     Image { width: 100%; height: 100%; source: root.view.image; image-fit: cover; image-rendering: smooth; accessible-role: none; }
     if view.state == 2: Rectangle {
@@ -21,7 +22,7 @@ component Photo inherits Rectangle {
         height: 32px;
         border-radius: 8px;
         background: Theme.panel;
-        failed := Text { width: min(self.preferred-width, parent.width - 12px); text: "Foto belum bisa dimuat. Coba lagi"; color: Theme.ink; font-size: 12.5px; overflow: elide; }
+        failed := Text { width: min(self.preferred-width, parent.width - 12px); text: @tr("Foto belum bisa dimuat. Coba lagi"); color: Theme.ink; font-size: 12.5px; overflow: elide; }
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -33,7 +34,7 @@ component Photo inherits Rectangle {
 
 // A picture of the video. Windows' own player opens it.
 component Video inherits Photo {
-    accessible-label: "Putar video, " + root.m.file-info;
+    accessible-label: @tr("Putar video, ") + root.m.file-info;
     Rectangle {
         width: 52px;
         height: 52px;
@@ -57,14 +58,14 @@ component Sound inherits Rectangle {
     in property <int> row-index;
     property <bool> mine-plays: Bridge.playing-id == m.media-id;
     accessible-role: groupbox;
-    accessible-label: "Pesan suara, " + m.file-info;
+    accessible-label: @tr("Pesan suara, ") + m.file-info;
     IconButton {
         x: 0px;
         y: 4px;
         width: 40px;
         height: 40px;
         tint: Theme.ink;
-        label: root.mine-plays && !Bridge.paused ? "Jeda" : "Putar";
+        label: root.mine-plays && !Bridge.paused ? @tr("Jeda") : @tr("Putar");
         icon: root.mine-plays && !Bridge.paused ? "M 8.5 5 V 19 M 15.5 5 V 19" : "M 7 4.5 L 19 12 L 7 19.5 Z";
         clicked => { Bridge.play(root.row-index); }
     }
@@ -109,7 +110,7 @@ component Sound inherits Rectangle {
         border-radius: 8px;
         background: Theme.ink.with-alpha(faster.has-hover ? 0.2 : 0.12);
         accessible-role: button;
-        accessible-label: "Kecepatan " + Bridge.speed;
+        accessible-label: @tr("Kecepatan ") + Bridge.speed;
         accessible-action-default => { Bridge.next-speed(); }
         Text { text: Bridge.speed; color: Theme.ink; font-size: 12.5px; font-weight: 600; }
         faster := TouchArea { mouse-cursor: pointer; clicked => { Bridge.next-speed(); } }
@@ -120,9 +121,9 @@ component Sticker inherits Rectangle {
     in property <MessageRow> m;
     property <PictureView> view: Bridge.picture(m.media-id, Bridge.picture-version);
     accessible-role: image;
-    accessible-label: "Stiker";
+    accessible-label: @tr("Stiker");
     Image { width: 100%; height: 100%; source: root.view.image; image-fit: contain; image-rendering: smooth; accessible-role: none; }
-    if view.state == 2: Text { text: "Stiker belum\nbisa dimuat"; color: Theme.muted; font-size: 12.5px; horizontal-alignment: center; }
+    if view.state == 2: Text { text: @tr("Stiker belum\nbisa dimuat"); color: Theme.muted; font-size: 12.5px; horizontal-alignment: center; }
 }
 
 component Document inherits Rectangle {
@@ -131,7 +132,7 @@ component Document inherits Rectangle {
     border-radius: 8px;
     background: Theme.ink.with-alpha(touch.has-hover ? 0.11 : 0.07);
     accessible-role: button;
-    accessible-label: "Buka " + m.file-name;
+    accessible-label: @tr("Buka ") + m.file-name;
     accessible-action-default => { root.open(); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
     Icon { x: 12px; width: 26px; height: 26px; stroke: Theme.ink; commands: "M 6 3 H 14 L 18.5 7.5 V 21 H 6 Z M 13.5 3.5 V 8 H 18 M 9 12.5 H 15.5 M 9 16 H 15.5"; }
@@ -193,7 +194,7 @@ component Bubble inherits Rectangle {
         height: 17px;
         spacing: 5px;
         Icon { width: 14px; height: 14px; y: 2px; commands: "M 13 6 L 19 12 L 13 18 M 19 12 H 5"; }
-        Text { text: "Diteruskan"; color: Theme.muted; font-size: 12.5px; font-italic: true; vertical-alignment: center; }
+        Text { text: @tr("Diteruskan"); color: Theme.muted; font-size: 12.5px; font-italic: true; vertical-alignment: center; }
     }
     Rectangle {
         visible: m.has-quote;
@@ -264,12 +265,12 @@ component Bubble inherits Rectangle {
         y: body.y + body.height + 4px;
         width: root.content-width;
         height: 34px;
-        label: "Pilih…";
+        label: @tr("Pilih…");
         fill: Theme.ink.with-alpha(0.08);
         clicked => { Bridge.open-vote(root.row-index); }
     }
     if m.answer != "": Rectangle { x: 12px; y: answer.y - 24px; width: root.content-width; height: 1px; background: Theme.ink.with-alpha(0.15); }
-    if m.answer != "": Text { x: 12px; y: answer.y - 19px; text: "Dibantu AI"; color: Theme.muted; font-size: 12px; font-weight: 600; }
+    if m.answer != "": Text { x: 12px; y: answer.y - 19px; text: @tr("Dibantu AI"); color: Theme.muted; font-size: 12px; font-weight: 600; }
     answer := Text {
         visible: m.answer != "";
         x: 12px;
@@ -288,7 +289,7 @@ component Bubble inherits Rectangle {
         spacing: 4px;
         if m.starred: VerticalLayout { alignment: center; Icon { width: 12px; height: 12px; stroke-width: 1.4px; commands: "M 12 3.5 L 14.6 9 L 20.5 9.7 L 16.1 13.8 L 17.3 19.7 L 12 16.7 L 6.7 19.7 L 7.9 13.8 L 3.5 9.7 L 9.4 9 Z"; } }
         Text {
-            text: (m.edited ? "diedit " : "") + m.time;
+            text: (m.edited ? @tr("diedit ") : "") + m.time;
             color: Theme.muted;
             font-size: 11.5px;
             vertical-alignment: center;
@@ -303,7 +304,13 @@ component MessageItem inherits Rectangle {
     in property <bool> last;
     callback ask-revoke(row: int);
     callback copy-text(text: string);
+    // Where the list shows, so that what is scrolled away is not clicked.
+    in property <length> top;
+    in property <length> bottom;
+    in property <bool> covered;
     property <bool> actionable: m.actionable && !Bridge.selecting;
+    property <bool> words: m.has-text && !m.placeholder;
+    property <bool> writable: !Bridge.read-only;
     property <length> shift: Bridge.selecting ? 32px : 0px;
     background: m.selected ? Theme.accent.with-alpha(0.16) : transparent;
     height: m.day != "" ? 46px : bubble.height + (m.starts-run ? 10px : 3px) + (m.reactions != "" ? 20px : 0px) + (root.last ? 12px : 0px);
@@ -317,6 +324,46 @@ component MessageItem inherits Rectangle {
         background: m.unread ? Theme.mine : Theme.panel;
         day := Text { text: m.day; color: m.unread ? Theme.ink : Theme.muted; font-size: 12.5px; font-weight: 600; }
     }
+    menu := ActionMenu {
+        x: 0px;
+        y: 0px;
+        reactions: root.writable;
+        rows: [
+            { label: @tr("Balas"), action: "reply", icon: Glyphs.reply, hidden: !root.writable },
+            { label: @tr("Teruskan"), action: "forward", icon: Glyphs.forward, hidden: !m.can-forward },
+            { label: @tr("Salin teks"), action: "copy", icon: Glyphs.copy, hidden: !root.words },
+            { label: @tr("Kirim ulang"), action: "retry", icon: Glyphs.again, hidden: !m.mine || m.status >= 0 },
+            { label: @tr("Buka"), action: "open", icon: Glyphs.open, hidden: m.media != 2 && m.media != 3 },
+            { label: @tr("Simpan sebagai…"), action: "save", icon: Glyphs.save, hidden: m.media == 0 },
+            { label: @tr("Edit"), action: "edit", icon: Glyphs.edit, hidden: !m.can-edit },
+            { line: true, hidden: !root.writable && !root.words },
+            { label: @tr("Terjemahkan"), action: "translate", icon: Glyphs.translate, hidden: !root.words || m.poll },
+            { label: @tr("Rangkum"), action: "shorten", icon: Glyphs.short, hidden: !root.words || m.poll || !m.long },
+            { label: @tr("Sematkan pesan"), action: "pin", icon: Glyphs.pin, hidden: !root.writable },
+            { label: m.starred ? @tr("Hapus bintang") : @tr("Beri bintang"), action: "star", icon: Glyphs.star, hidden: !root.writable },
+            { label: @tr("Pilih pesan"), action: "select", icon: Glyphs.select, hidden: !root.writable },
+            { label: @tr("Hapus reaksiku"), action: "unreact", icon: Glyphs.close, hidden: !root.writable || m.reactions == "" },
+            { line: true, hidden: !root.writable },
+            { label: @tr("Hapus…"), action: "delete", icon: Glyphs.bin, danger: true, hidden: !root.writable },
+        ];
+        reacted(e) => { Bridge.react(root.row-index, e); }
+        picked(action) => {
+            if action == "reply" { Bridge.reply(root.row-index); }
+            else if action == "forward" { Bridge.forward(root.row-index); }
+            else if action == "copy" { root.copy-text(Bridge.copy(root.row-index)); }
+            else if action == "retry" { Bridge.retry(root.row-index); }
+            else if action == "open" { Bridge.open-media(root.row-index); }
+            else if action == "save" { Bridge.save-media(root.row-index); }
+            else if action == "edit" { Bridge.edit(root.row-index); }
+            else if action == "translate" { Bridge.translate(root.row-index); }
+            else if action == "shorten" { Bridge.shorten(root.row-index); }
+            else if action == "pin" { Bridge.pin(root.row-index); }
+            else if action == "star" { Bridge.star(root.row-index); }
+            else if action == "select" { Bridge.start-select(root.row-index); }
+            else if action == "unreact" { Bridge.react(root.row-index, ""); }
+            else { root.ask-revoke(root.row-index); }
+        }
+    }
     if m.in-group && m.starts-run: Avatar {
         x: 20px + root.shift;
         y: 10px;
@@ -325,31 +372,18 @@ component MessageItem inherits Rectangle {
         chat: m.author-id;
         initials: m.author-initials;
         tint: m.author-tint;
-        TouchArea { mouse-cursor: pointer; clicked => { Bridge.member-action(m.author-id, "chat"); } }
+        TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-person(m.author-id, ""); } }
     }
-    ContextMenuArea {
-        visible: m.day == "";
-        enabled: root.actionable;
-        Menu {
-            if !Bridge.is-status && !Bridge.read-only: Menu {
-                title: "Reaksi";
-                for e in ["👍", "❤️", "😂", "😮", "😢", "🙏"]: MenuItem { title: e; activated => { Bridge.react(root.row-index, e); } }
-                MenuItem { title: "Hapus reaksi"; activated => { Bridge.react(root.row-index, ""); } }
-            }
-            if !Bridge.read-only && !(Bridge.is-status && m.mine): MenuItem { title: "Balas"; activated => { Bridge.reply(root.row-index); } }
-            if m.can-forward: MenuItem { title: "Teruskan…"; activated => { Bridge.forward(root.row-index); } }
-            if m.mine && m.status < 0: MenuItem { title: "Kirim ulang"; activated => { Bridge.retry(root.row-index); } }
-            if !Bridge.is-status && !Bridge.read-only: MenuItem { title: "Sematkan pesan"; activated => { Bridge.pin(root.row-index); } }
-            if !Bridge.is-status && !Bridge.read-only: MenuItem { title: m.starred ? "Hapus bintang" : "Beri bintang"; activated => { Bridge.star(root.row-index); } }
-            if m.media == 2 || m.media == 3: MenuItem { title: "Buka"; activated => { Bridge.open-media(root.row-index); } }
-            if m.media != 0: MenuItem { title: "Simpan sebagai…"; activated => { Bridge.save-media(root.row-index); } }
-            if m.has-text && !m.placeholder: MenuItem { title: "Salin teks"; activated => { root.copy-text(Bridge.copy(root.row-index)); } }
-            if m.has-text && !m.placeholder && !m.poll: MenuItem { title: "Terjemahkan"; activated => { Bridge.translate(root.row-index); } }
-            if m.has-text && !m.placeholder && !m.poll && m.long: MenuItem { title: "Rangkum"; activated => { Bridge.shorten(root.row-index); } }
-            if !Bridge.is-status && !Bridge.read-only: MenuItem { title: "Pilih pesan"; activated => { Bridge.start-select(root.row-index); } }
-            if m.can-edit: MenuItem { title: "Edit"; activated => { Bridge.edit(root.row-index); } }
-            if !Bridge.read-only: MenuItem { title: "Hapus…"; activated => { root.ask-revoke(root.row-index); } }
+    property <int> right-clicks: Bridge.right-clicks;
+    changed right-clicks => {
+        if root.actionable && m.day == "" && !root.covered
+            && Bridge.right-y >= max(root.absolute-position.y, root.top) && Bridge.right-y < min(root.absolute-position.y + root.height, root.bottom)
+            && Bridge.right-x >= root.absolute-position.x && Bridge.right-x < root.absolute-position.x + root.width {
+            menu.show-at(Bridge.right-x - root.absolute-position.x, Bridge.right-y - root.absolute-position.y);
         }
+    }
+    Rectangle {
+        visible: m.day == "";
         bubble := Bubble {
             m: root.m;
             row-index: root.row-index;
@@ -437,6 +471,8 @@ export component Conversation inherits Rectangle {
     }
     public function set-composer(text: string) { composer.set-text(text, 100000); }
     public function set-composer-at(text: string, cursor: int) { composer.set-text(text, cursor); }
+    in property <bool> covered;
+    property <string> kind-name: @tr("Info chat");
     public function focus-composer() { composer.focus-input(); }
 
     settle := Timer { interval: 120ms; running: false; triggered => {
@@ -458,13 +494,13 @@ export component Conversation inherits Rectangle {
                 spacing: 12px;
                 if root.show-back: VerticalLayout {
                     alignment: center;
-                    IconButton { label: "Kembali ke daftar chat"; icon: "M 14.5 5.5 L 8 12 L 14.5 18.5"; clicked => { Bridge.close-chat(); } }
+                    IconButton { label: @tr("Kembali ke daftar chat"); icon: "M 14.5 5.5 L 8 12 L 14.5 18.5"; clicked => { Bridge.close-chat(); } }
                 }
                 Avatar {
                     width: 40px; height: 40px;
                     chat: Bridge.current-id; initials: Bridge.current-initials; tint: Bridge.current-tint;
                     accessible-role: button;
-                    accessible-label: "Lihat foto profil";
+                    accessible-label: @tr("Lihat foto profil");
                     accessible-action-default => { Bridge.view-avatar(); }
                     TouchArea { mouse-cursor: pointer; clicked => { Bridge.view-avatar(); } }
                 }
@@ -472,7 +508,7 @@ export component Conversation inherits Rectangle {
                     horizontal-stretch: 1;
                     mouse-cursor: pointer;
                     accessible-role: button;
-                    accessible-label: "Info " + Bridge.current-name;
+                    accessible-label: @tr("Info ") + Bridge.current-name;
                     accessible-action-default => { Bridge.open-info(); }
                     clicked => { Bridge.open-info(); }
                     VerticalLayout {
@@ -481,22 +517,33 @@ export component Conversation inherits Rectangle {
                         Text { text: Bridge.current-kind; color: Bridge.typing ? Theme.accent : Theme.muted; overflow: elide; font-size: 12.5px; }
                     }
                 }
-                VerticalLayout { alignment: center; IconButton { label: "Cari di chat ini"; tint: Theme.ink; icon: "M 11 4 A 7 7 0 1 0 11 18 A 7 7 0 1 0 11 4 M 16 16 L 20.5 20.5"; clicked => { Bridge.open-find(); } } }
+                if Bridge.can-call: VerticalLayout { alignment: center; IconButton { label: @tr("Telepon"); tint: Theme.ink; icon: Glyphs.phone; clicked => { Bridge.start-call(Bridge.current-id); } } }
+                VerticalLayout { alignment: center; IconButton { label: @tr("Cari di chat ini"); tint: Theme.ink; icon: "M 11 4 A 7 7 0 1 0 11 18 A 7 7 0 1 0 11 4 M 16 16 L 20.5 20.5"; clicked => { Bridge.open-find(); } } }
                 VerticalLayout {
                     alignment: center;
-                    more := ContextMenuArea {
-                        enabled: false;
+                    Rectangle {
                         width: 36px;
                         height: 36px;
-                        Menu {
-                            if !Bridge.is-status: MenuItem { title: "Info"; activated => { Bridge.open-info(); } }
-                            if !Bridge.read-only: MenuItem { title: "Media dan dokumen"; activated => { Bridge.open-shared(); } }
-                            if !Bridge.is-status && !Bridge.read-only: MenuItem { title: "Pilih pesan"; activated => { Bridge.start-select(-1); } }
-                            if !Bridge.is-status: MenuItem { title: "Rangkum chat"; activated => { Bridge.digest(100); } }
-                            MenuSeparator { }
-                            MenuItem { title: "Tutup chat"; activated => { Bridge.close-chat(); } }
+                        IconButton { label: @tr("Pilihan chat"); tint: Theme.ink; icon: "M 12 5.5 V 5.7 M 12 12 V 12.2 M 12 18.5 V 18.7"; clicked => { more.show-at(-216px, 40px); } }
+                        more := ActionMenu {
+                            x: 0px;
+                            y: 0px;
+                            rows: [
+                                { label: root.kind-name, action: "info", icon: Glyphs.info },
+                                { label: @tr("Media, dokumen, dan link"), action: "shared", icon: Glyphs.photo },
+                                { label: @tr("Pilih pesan"), action: "select", icon: Glyphs.select, hidden: Bridge.read-only },
+                                { label: @tr("Rangkum chat"), action: "digest", icon: Glyphs.short },
+                                { line: true },
+                                { label: @tr("Tutup chat"), action: "close", icon: Glyphs.close },
+                            ];
+                            picked(action) => {
+                                if action == "info" { Bridge.open-info(); }
+                                else if action == "shared" { Bridge.open-info(); Bridge.open-shared(); }
+                                else if action == "select" { Bridge.start-select(-1); }
+                                else if action == "digest" { Bridge.digest(100); }
+                                else { Bridge.close-chat(); }
+                            }
                         }
-                        IconButton { label: "Pilihan chat"; tint: Theme.ink; icon: "M 12 5.5 V 5.7 M 12 12 V 12.2 M 12 18.5 V 18.7"; clicked => { more.show({ x: 0px, y: self.height }); } }
                     }
                 }
             }
@@ -511,15 +558,15 @@ export component Conversation inherits Rectangle {
                 spacing: 4px;
                 words := Field {
                     horizontal-stretch: 1;
-                    hint: "Cari kata di chat ini";
+                    hint: @tr("Cari kata di chat ini");
                     edited(t) => { Bridge.find(t); }
                     accepted => { Bridge.find-step(1); }
                     init => { self.take-focus(); }
                 }
-                Text { text: words.text == "" ? "" : Bridge.found-count == 0 ? "Tidak ada" : (Bridge.found-at + 1) + " dari " + Bridge.found-count; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                IconButton { label: "Lebih lama"; enabled: Bridge.found-count > 0; icon: "M 6 15 L 12 9 L 18 15"; clicked => { Bridge.find-step(1); } }
-                IconButton { label: "Lebih baru"; enabled: Bridge.found-count > 0; icon: "M 6 9 L 12 15 L 18 9"; clicked => { Bridge.find-step(-1); } }
-                IconButton { label: "Tutup pencarian"; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.close-find(); } }
+                Text { text: words.text == "" ? "" : Bridge.found-count == 0 ? @tr("Tidak ada") : (Bridge.found-at + 1) + @tr(" dari ") + Bridge.found-count; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                IconButton { label: @tr("Lebih lama"); enabled: Bridge.found-count > 0; icon: "M 6 15 L 12 9 L 18 15"; clicked => { Bridge.find-step(1); } }
+                IconButton { label: @tr("Lebih baru"); enabled: Bridge.found-count > 0; icon: "M 6 9 L 12 15 L 18 9"; clicked => { Bridge.find-step(-1); } }
+                IconButton { label: @tr("Tutup pencarian"); icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.close-find(); } }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
         }
@@ -527,7 +574,7 @@ export component Conversation inherits Rectangle {
             height: 40px;
             background: pinned.has-hover ? Theme.hover : Theme.panel;
             accessible-role: button;
-            accessible-label: "Pesan yang disematkan: " + Bridge.pinned-text;
+            accessible-label: @tr("Pesan yang disematkan: ") + Bridge.pinned-text;
             accessible-action-default => { Bridge.open-pinned(); }
             pinned := TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-pinned(); } }
             HorizontalLayout {
@@ -536,13 +583,13 @@ export component Conversation inherits Rectangle {
                 spacing: 10px;
                 VerticalLayout { alignment: center; Icon { width: 16px; height: 16px; commands: "M 9 4 H 15 L 14.5 10 L 17.5 13.5 H 6.5 L 9.5 10 Z M 12 13.5 V 20"; } }
                 Text { horizontal-stretch: 1; text: Bridge.pinned-text; color: Theme.ink; font-size: 13.5px; overflow: elide; vertical-alignment: center; }
-                VerticalLayout { alignment: center; IconButton { width: 30px; height: 30px; label: "Lepas sematan"; icon: "M 7 7 L 17 17 M 17 7 L 7 17"; clicked => { Bridge.unpin(); } } }
+                VerticalLayout { alignment: center; IconButton { width: 30px; height: 30px; label: @tr("Lepas sematan"); icon: "M 7 7 L 17 17 M 17 7 L 7 17"; clicked => { Bridge.unpin(); } } }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
         }
         list := ListView {
             vertical-stretch: 1;
-            accessible-label: "Pesan dengan " + Bridge.current-name;
+            accessible-label: @tr("Pesan dengan ") + Bridge.current-name;
             changed content-y => {
                 root.following = root.at-bottom;
                 if root.settled && self.content-y > -2000px { Bridge.near-top(); }
@@ -556,6 +603,9 @@ export component Conversation inherits Rectangle {
                 m: m;
                 row-index: i;
                 last: i == Bridge.rows.length - 1;
+                top: list.absolute-position.y;
+                bottom: list.absolute-position.y + list.height;
+                covered: root.covered;
                 ask-revoke(r) => { root.ask-revoke(r); }
                 copy-text(t) => { root.copy-text(t); }
             }
@@ -571,9 +621,9 @@ export component Conversation inherits Rectangle {
             padding-left: 12px;
             padding-right: 16px;
             spacing: 6px;
-            VerticalLayout { alignment: center; IconButton { label: "Batal pilih"; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.stop-select(); } init => { self.focus(); } } }
-            Text { horizontal-stretch: 1; text: Bridge.selected-count + " dipilih"; color: Theme.ink; font-size: 15px; vertical-alignment: center; }
-            for a in [{ name: "Salin", icon: "M 9 9 H 19 V 20 H 9 Z M 15 6 V 4 H 5 V 15 H 6.5", id: 0 }, { name: "Beri bintang", icon: "M 12 3.5 L 14.6 9 L 20.5 9.7 L 16.1 13.8 L 17.3 19.7 L 12 16.7 L 6.7 19.7 L 7.9 13.8 L 3.5 9.7 L 9.4 9 Z", id: 1 }, { name: "Hapus untuk saya", icon: "M 5 7 H 19 M 9.5 7 V 4.5 H 14.5 V 7 M 7 7 L 8 20 H 16 L 17 7", id: 2 }, { name: "Teruskan", icon: "M 13 6 L 19 12 L 13 18 M 19 12 H 5", id: 3 }]: VerticalLayout {
+            VerticalLayout { alignment: center; IconButton { label: @tr("Batal pilih"); icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.stop-select(); } init => { self.focus(); } } }
+            Text { horizontal-stretch: 1; text: Bridge.selected-count + @tr(" dipilih"); color: Theme.ink; font-size: 15px; vertical-alignment: center; }
+            for a in [{ name: @tr("Salin"), icon: "M 9 9 H 19 V 20 H 9 Z M 15 6 V 4 H 5 V 15 H 6.5", id: 0 }, { name: @tr("Beri bintang"), icon: "M 12 3.5 L 14.6 9 L 20.5 9.7 L 16.1 13.8 L 17.3 19.7 L 12 16.7 L 6.7 19.7 L 7.9 13.8 L 3.5 9.7 L 9.4 9 Z", id: 1 }, { name: @tr("Hapus untuk saya"), icon: "M 5 7 H 19 M 9.5 7 V 4.5 H 14.5 V 7 M 7 7 L 8 20 H 16 L 17 7", id: 2 }, { name: @tr("Teruskan"), icon: "M 13 6 L 19 12 L 13 18 M 19 12 H 5", id: 3 }]: VerticalLayout {
                 alignment: center;
                 IconButton {
                     label: a.name;
@@ -608,7 +658,7 @@ export component Conversation inherits Rectangle {
         border-width: 1px;
         border-color: Theme.line;
         IconButton {
-            label: "Ke pesan terbaru";
+            label: @tr("Ke pesan terbaru");
             icon: "M 6 9 L 12 15 L 18 9";
             clicked => { root.scroll-to-end(); }
         }

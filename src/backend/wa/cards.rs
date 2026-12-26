@@ -1,4 +1,6 @@
 //! Messages without a file that are told in words, and polls.
+use crate::lang::t;
+use crate::say;
 use whatsapp_rust::waproto::whatsapp as wa;
 
 fn lines(parts: &[&str]) -> String {
@@ -34,9 +36,9 @@ fn numbers(vcard: &str) -> Vec<&str> {
 }
 
 fn contact(c: &wa::message::ContactMessage) -> String {
-    let name = c.display_name.as_deref().unwrap_or("Tanpa nama");
+    let name = c.display_name.as_deref().unwrap_or(t("Tanpa nama"));
     let numbers = numbers(c.vcard.as_deref().unwrap_or_default()).join("\n");
-    lines(&[&format!("Kontak: {name}"), &numbers])
+    lines(&[&say!("Kontak: {name}", name), &numbers])
 }
 
 pub fn poll(m: &wa::Message) -> Option<&wa::message::PollCreationMessage> {
@@ -61,14 +63,14 @@ pub fn card(m: &wa::Message) -> Option<String> {
     if let Some(l) = m.location_message.as_option() {
         let link = map(l.degrees_latitude, l.degrees_longitude);
         let name = l.name.as_deref().unwrap_or_default();
-        let title = format!("Lokasi {name}");
+        let title = say!("Lokasi {name}", name);
         let address = l.address.as_deref().unwrap_or_default();
         return Some(lines(&[title.trim(), address, &link]));
     }
     if let Some(l) = m.live_location_message.as_option() {
         let link = map(l.degrees_latitude, l.degrees_longitude);
         let caption = l.caption.as_deref().unwrap_or_default();
-        let title = "Lokasi terkini (tidak diperbarui di sini)";
+        let title = t("Lokasi terkini (tidak diperbarui di sini)");
         return Some(lines(&[title, caption, &link]));
     }
     if let Some(c) = m.contact_message.as_option() {
@@ -81,8 +83,8 @@ pub fn card(m: &wa::Message) -> Option<String> {
     if let Some(e) = m.event_message.as_option() {
         let name = e.name.as_deref().unwrap_or_default();
         let title = match e.is_canceled {
-            Some(true) => format!("Acara dibatalkan: {name}"),
-            _ => format!("Acara: {name}"),
+            Some(true) => say!("Acara dibatalkan: {name}", name),
+            _ => say!("Acara: {name}", name),
         };
         let time = e
             .start_time
@@ -101,8 +103,8 @@ pub fn card(m: &wa::Message) -> Option<String> {
     let g = m.group_invite_message.as_option()?;
     let name = g.group_name.as_deref().unwrap_or_default();
     let caption = g.caption.as_deref().unwrap_or_default();
-    let how = "Untuk bergabung, buka di HP.";
-    Some(lines(&[&format!("Undangan grup: {name}"), caption, how]))
+    let how = t("Untuk bergabung, buka di HP.");
+    Some(lines(&[&say!("Undangan grup: {name}", name), caption, how]))
 }
 
 /// The words of messages from businesses, such as codes and receipts. Their buttons work

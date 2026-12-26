@@ -1,5 +1,7 @@
 //! Files on their way to and from WhatsApp, and what is done with them here.
 use super::*;
+use crate::lang::t;
+use crate::say;
 
 pub(super) const WALLPAPER: &str = "wallpaper.jpg";
 const WALLPAPER_SIDE: u32 = 1600;
@@ -129,9 +131,9 @@ impl Engine<'_> {
             return (self.updates)(UiUpdate::PictureFailed(row));
         }
         self.error(if self.online {
-            "File ini sudah tidak ada di WhatsApp. Coba buka chat ini di HP."
+            t("File ini sudah tidak ada di WhatsApp. Coba buka chat ini di HP.")
         } else {
-            "Sedang offline. Coba lagi setelah tersambung."
+            t("Sedang offline. Coba lagi setelah tersambung.")
         });
     }
 
@@ -186,7 +188,7 @@ impl Engine<'_> {
                 Then::Play => None,
                 Then::Open => media::open(&path)
                     .err()
-                    .map(|e| From::Problem(format!("File tidak bisa dibuka: {e}"))),
+                    .map(|e| From::Problem(say!("File tidak bisa dibuka: {e}", e))),
                 Then::Save(to) => match std::fs::copy(&path, &to) {
                     Ok(_) => {
                         if untrusted {
@@ -194,7 +196,7 @@ impl Engine<'_> {
                         }
                         None
                     }
-                    Err(e) => Some(From::Problem(format!("File tidak bisa disimpan: {e}"))),
+                    Err(e) => Some(From::Problem(say!("File tidak bisa disimpan: {e}", e))),
                 },
             });
             if let Ok(Some(answer)) = work.await {

@@ -1,7 +1,8 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icon, IconButton, Avatar } from "theme.slint";
 import { StatusMark } from "status_mark.slint";
-import { Bridge, ChatRow, Connection } from "bridge.slint";
+import { ActionMenu, Glyphs } from "menu.slint";
+import { Bridge, ChatRow, Connection, MenuRow } from "bridge.slint";
 
 component Tab inherits Rectangle {
     in property <string> label;
@@ -26,10 +27,26 @@ component ChatItem inherits Rectangle {
     in property <bool> selected: root.chat.id == Bridge.current-id;
     callback ask-delete(id: string);
     function act(action: string) { Bridge.chat-action(root.chat.id, action); }
+    property <bool> muting;
+    property <[MenuRow]> main-rows: [
+        { label: root.chat.pinned ? @tr("Lepas sematan") : @tr("Sematkan"), action: root.chat.pinned ? "unpin" : "pin", icon: Glyphs.pin },
+        { label: root.chat.archived ? @tr("Keluarkan dari arsip") : @tr("Arsipkan"), action: root.chat.archived ? "unarchive" : "archive", icon: Glyphs.archive },
+        { label: @tr("Bunyikan lagi"), action: "unmute", icon: Glyphs.bell, hidden: !root.chat.muted },
+        { label: @tr("Bisukan…"), action: "mute", icon: Glyphs.mute, hidden: root.chat.muted },
+        { label: @tr("Tandai belum dibaca"), action: "unread", icon: Glyphs.unread, hidden: root.chat.marked || root.chat.unread > 0 },
+        { label: @tr("Tandai sudah dibaca"), action: "read", icon: Glyphs.select, hidden: !root.chat.marked },
+        { line: true },
+        { label: @tr("Hapus chat…"), action: "delete", icon: Glyphs.bin, danger: true },
+    ];
+    property <[MenuRow]> mute-rows: [
+        { label: @tr("Bisukan 8 jam"), action: "mute-hours", icon: Glyphs.mute },
+        { label: @tr("Bisukan 1 minggu"), action: "mute-week", icon: Glyphs.mute },
+        { label: @tr("Bisukan selalu"), action: "mute-always", icon: Glyphs.mute },
+    ];
     height: 72px;
     accessible-role: list-item;
     accessible-label: root.chat.name + ", " + root.chat.preview
-        + (root.chat.unread > 0 ? ", " + root.chat.unread + " belum dibaca" : "");
+        + (root.chat.unread > 0 ? ", " + root.chat.unread + @tr(" belum dibaca") : "");
     accessible-item-selected: root.selected;
     accessible-action-default => { Bridge.open-chat(root.chat.id); }
     Rectangle {
@@ -38,24 +55,28 @@ component ChatItem inherits Rectangle {
         height: parent.height - 2px;
         border-radius: 12px;
         background: root.selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
-        ContextMenuArea {
-            Menu {
-                MenuItem { title: root.chat.pinned ? "Lepas sematan" : "Sematkan"; activated => { root.act(root.chat.pinned ? "unpin" : "pin"); } }
-                MenuItem { title: root.chat.archived ? "Keluarkan dari arsip" : "Arsipkan"; activated => { root.act(root.chat.archived ? "unarchive" : "archive"); } }
-                if root.chat.muted: MenuItem { title: "Bunyikan lagi"; activated => { root.act("unmute"); } }
-                if !root.chat.muted: Menu {
-                    title: "Bisukan";
-                    MenuItem { title: "8 jam"; activated => { root.act("mute-hours"); } }
-                    MenuItem { title: "1 minggu"; activated => { root.act("mute-week"); } }
-                    MenuItem { title: "Selalu"; activated => { root.act("mute-always"); } }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Bridge.open-chat(root.chat.id); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                    root.muting = false;
+                    menu.show-at(self.mouse-x, self.mouse-y);
                 }
-                if !root.chat.marked && root.chat.unread == 0: MenuItem { title: "Tandai belum dibaca"; activated => { root.act("unread"); } }
-                if root.chat.marked: MenuItem { title: "Tandai sudah dibaca"; activated => { root.act("read"); } }
-                MenuSeparator { }
-                MenuItem { title: "Hapus chat…"; activated => { root.ask-delete(root.chat.id); } }
             }
-            touch := TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-chat(root.chat.id); } }
         }
+        menu := ActionMenu {
+            x: 0px;
+            y: 0px;
+            rows: root.muting ? root.mute-rows : root.main-rows;
+            picked(action) => {
+                if action == "mute" { root.muting = true; again.running = true; }
+                else if action == "delete" { root.ask-delete(root.chat.id); }
+                else { root.act(action); }
+            }
+        }
+        // The next page of the menu, once this one is gone.
+        again := Timer { interval: 1ms; running: false; triggered => { self.running = false; menu.show-at(touch.mouse-x, touch.mouse-y); } }
         HorizontalLayout {
             padding: 10px;
             spacing: 12px;
@@ -83,7 +104,7 @@ component ChatItem inherits Rectangle {
                     height: 20px;
                     if root.chat.status > -2 && !root.chat.is-draft && !root.chat.typing: VerticalLayout { alignment: center; StatusMark { status: root.chat.status; } }
                     if root.chat.is-draft && !root.chat.typing: Text {
-                        text: "Draf:";
+                        text: @tr("Draf:");
                         color: Theme.danger;
                         font-size: 13px;
                         vertical-alignment: center;
@@ -116,32 +137,6 @@ component ChatItem inherits Rectangle {
     }
 }
 
-component StatusItem inherits Rectangle {
-    in property <string> name;
-    in property <string> detail;
-    in property <string> chat;
-    in property <string> initials;
-    in property <int> tint;
-    in property <bool> fresh;
-    callback opened();
-    height: 72px;
-    accessible-role: list-item;
-    accessible-label: root.name + ", " + root.detail;
-    accessible-action-default => { root.opened(); }
-    Rectangle {
-        x: 8px;
-        width: parent.width - 16px;
-        height: parent.height - 2px;
-        border-radius: 12px;
-        background: hit.has-hover ? Theme.hover : transparent;
-        hit := TouchArea { mouse-cursor: pointer; clicked => { root.opened(); } }
-        Rectangle { x: 8px; width: 52px; height: 52px; border-radius: 26px; border-width: root.fresh ? 2px : 0px; border-color: Theme.accent; }
-        Avatar { x: 12px; chat: root.chat; initials: root.initials; tint: root.tint; }
-        Text { x: 72px; y: 14px; width: parent.width - 84px; text: root.name; color: Theme.ink; font-size: 15px; font-weight: 600; overflow: elide; }
-        Text { x: 72px; y: 37px; width: parent.width - 84px; text: root.detail; color: Theme.muted; font-size: 13px; overflow: elide; }
-    }
-}
-
 export component ChatList inherits Rectangle {
     callback ask-log-out();
     callback ask-delete(id: string);
@@ -158,7 +153,7 @@ export component ChatList inherits Rectangle {
             padding-left: 16px;
             spacing: 10px;
             Text {
-                text: Bridge.filter == 3 ? "Arsip" : Bridge.filter == 4 ? "Pesan berbintang" : Bridge.filter == 5 ? "Saluran" : Bridge.filter == 6 ? "Status" : "Walrust";
+                text: Bridge.filter == 3 ? @tr("Arsip") : Bridge.filter == 4 ? @tr("Pesan berbintang") : Bridge.filter == 5 ? @tr("Saluran") : "Walrust";
                 color: Bridge.filter < 3 ? Theme.accent : Theme.ink;
                 font-size: 22px;
                 font-weight: 700;
@@ -166,22 +161,36 @@ export component ChatList inherits Rectangle {
                 horizontal-stretch: 1;
                 overflow: elide;
             }
-            IconButton { label: "Chat baru"; tint: Theme.ink; icon: "M 20 11 V 18 A 2 2 0 0 1 18 20 H 6 A 2 2 0 0 1 4 18 V 6 A 2 2 0 0 1 6 4 H 13 M 10.5 13.5 L 19 5 M 16.5 3.8 L 20.2 7.5"; clicked => { Bridge.open-start(); } }
-            menu-area := ContextMenuArea {
-                enabled: false;
+            IconButton { label: @tr("Chat baru"); tint: Theme.ink; icon: "M 20 11 V 18 A 2 2 0 0 1 18 20 H 6 A 2 2 0 0 1 4 18 V 6 A 2 2 0 0 1 6 4 H 13 M 10.5 13.5 L 19 5 M 16.5 3.8 L 20.2 7.5"; clicked => { Bridge.open-start(); } }
+            Rectangle {
                 width: 36px;
-                Menu {
-                    MenuItem { title: "Chat baru…"; activated => { Bridge.open-start(); } }
-                    MenuItem { title: "Grup baru…"; activated => { Bridge.open-pick(true); } }
-                    MenuItem { title: "Pengaturan"; activated => { Bridge.open-settings(); } }
-                    MenuSeparator { }
-                    MenuItem { title: "Keluar dan hapus data lokal…"; activated => { root.ask-log-out(); } }
-                }
+                height: 36px;
                 IconButton {
-                    label: "Menu";
+                    label: @tr("Menu");
                     tint: Theme.ink;
                     icon: "M 12 5.5 V 5.7 M 12 12 V 12.2 M 12 18.5 V 18.7";
-                    clicked => { menu-area.show({ x: 0px, y: self.height }); }
+                    clicked => { more.show-at(-216px, 38px); }
+                }
+                more := ActionMenu {
+                    x: 0px;
+                    y: 0px;
+                    rows: [
+                        { label: @tr("Chat baru"), action: "chat", icon: Glyphs.chat },
+                        { label: @tr("Grup baru"), action: "group", icon: Glyphs.group },
+                        { label: @tr("Kontak baru"), action: "contact", icon: Glyphs.person },
+                        { label: @tr("Kunci Walrust"), action: "lock", icon: Glyphs.lock, hidden: !Bridge.has-lock },
+                        { label: @tr("Pengaturan"), action: "settings", icon: Glyphs.gear },
+                        { line: true },
+                        { label: @tr("Keluar dan hapus data…"), action: "leave", icon: Glyphs.leave, danger: true },
+                    ];
+                    picked(action) => {
+                        if action == "chat" { Bridge.open-start(); }
+                        else if action == "group" { Bridge.open-pick(true); }
+                        else if action == "contact" { Bridge.open-contact-form("", ""); }
+                        else if action == "lock" { Bridge.lock(); }
+                        else if action == "settings" { Bridge.open-settings(); }
+                        else { root.ask-log-out(); }
+                    }
                 }
             }
         }
@@ -204,7 +213,7 @@ export component ChatList inherits Rectangle {
                 }
                 Text {
                     x: 42px;
-                    text: "Cari chat atau pesan";
+                    text: @tr("Cari chat atau pesan");
                     color: Theme.muted;
                     font-size: 14px;
                     visible: search.text == "";
@@ -220,7 +229,7 @@ export component ChatList inherits Rectangle {
                     selection-background-color: Theme.accent;
                     selection-foreground-color: Theme.on-accent;
                     font-size: 14px;
-                    accessible-label: "Cari chat atau pesan";
+                    accessible-label: @tr("Cari chat atau pesan");
                     edited => { Bridge.query-changed(self.text); }
                     accepted => {
                         if Bridge.chats.length > 0 { Bridge.open-chat(Bridge.chats[0].id); }
@@ -244,27 +253,27 @@ export component ChatList inherits Rectangle {
             padding-bottom: 10px;
             spacing: 6px;
             alignment: start;
-            Tab { label: "Semua"; filter: 0; }
-            Tab { label: "Belum dibaca"; filter: 1; }
-            Tab { label: "Grup"; filter: 2; }
+            Tab { label: @tr("Semua"); filter: 0; }
+            Tab { label: @tr("Belum dibaca"); filter: 1; }
+            Tab { label: @tr("Grup"); filter: 2; }
         }
         if Bridge.connection != Connection.online: Rectangle {
             height: 34px;
             background: Theme.field;
             Text {
-                text: Bridge.connection == Connection.connecting ? "Menyambungkan…" : "Offline. Pesan baru belum bisa masuk.";
+                text: Bridge.connection == Connection.connecting ? @tr("Menyambungkan…") : @tr("Offline. Pesan baru belum bisa masuk.");
                 color: Theme.ink;
                 font-size: 13px;
             }
         }
-        if Bridge.chats.length == 0 && Bridge.results.length == 0 && (Bridge.filter != 6 || search.text != ""): Text {
-            text: search.text != "" ? "Tidak ada yang cocok."
-                : Bridge.filter == 1 ? "Semua sudah dibaca."
-                : Bridge.filter == 2 ? "Belum ada grup."
-                : Bridge.filter == 3 ? "Arsip kosong."
-                : Bridge.filter == 5 ? "Belum mengikuti saluran.\nTempel link saluran di Chat baru untuk mengikutinya."
-                : Bridge.filter == 4 ? "Belum ada pesan berbintang."
-                : "Belum ada chat.\nSetelah ditautkan, riwayat dari HP masuk bertahap.";
+        if Bridge.chats.length == 0 && Bridge.results.length == 0: Text {
+            text: search.text != "" ? @tr("Tidak ada yang cocok.")
+                : Bridge.filter == 1 ? @tr("Semua sudah dibaca.")
+                : Bridge.filter == 2 ? @tr("Belum ada grup.")
+                : Bridge.filter == 3 ? @tr("Arsip kosong.")
+                : Bridge.filter == 5 ? @tr("Belum mengikuti saluran.\nTempel link saluran di Chat baru untuk mengikutinya.")
+                : Bridge.filter == 4 ? @tr("Belum ada pesan berbintang.")
+                : @tr("Belum ada chat.\nSetelah ditautkan, riwayat dari HP masuk bertahap.");
             color: Theme.muted;
             font-size: 14px;
             horizontal-alignment: center;
@@ -272,24 +281,18 @@ export component ChatList inherits Rectangle {
             vertical-stretch: 1;
             wrap: word-wrap;
         }
-        if Bridge.filter == 6 && search.text == "": StatusItem { name: "Statusku"; detail: "Tulis atau lihat status"; chat: Bridge.me-id; initials: Bridge.me-initials; tint: Bridge.me-tint; opened => { Bridge.open-chat("status@broadcast"); } }
-        if Bridge.filter == 6 && search.text == "": ListView {
-            vertical-stretch: 1;
-            accessible-label: "Status";
-            for p[i] in Bridge.statuses: StatusItem { name: p.name; detail: p.number; chat: p.id; initials: p.initials; tint: p.tint; fresh: true; opened => { Bridge.open-status(i); } }
-        }
         if Bridge.chats.length > 0: ListView {
             vertical-stretch: 1;
-            accessible-label: "Daftar chat";
+            accessible-label: @tr("Daftar chat");
             for c in Bridge.chats: ChatItem { chat: c; ask-delete(id) => { root.ask-delete(id); } }
         }
         if Bridge.results.length > 0: Rectangle {
             height: 32px;
-            Text { x: 20px; text: Bridge.filter == 4 && search.text == "" ? "Pesan berbintang" : "Pesan"; color: Theme.muted; font-size: 13px; font-weight: 600; }
+            Text { x: 20px; text: Bridge.filter == 4 && search.text == "" ? @tr("Pesan berbintang") : @tr("Pesan"); color: Theme.muted; font-size: 13px; font-weight: 600; }
         }
         if Bridge.results.length > 0: ListView {
             vertical-stretch: 3;
-            accessible-label: "Hasil pencarian pesan";
+            accessible-label: @tr("Hasil pencarian pesan");
             for r[i] in Bridge.results: Rectangle {
                 height: 58px;
                 accessible-role: list-item;

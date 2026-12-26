@@ -7,7 +7,10 @@ use crate::voice::{Player, Recorder};
 use crate::{media, view};
 use connect::connect;
 use pictures::{Avatars, Pictures, round_image, to_image};
-use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+use slint::winit_030::{
+    EventResult, WinitWindowAccessor,
+    winit::event::{ElementState, MouseButton, WindowEvent},
+};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -17,7 +20,10 @@ use ui::{AppWindow, Bridge, ComposerMode, Connection, Palette, Tray};
 
 mod actions;
 mod connect;
+mod guard;
+mod people;
 mod pictures;
+mod stories;
 mod updates;
 
 #[allow(clippy::all)]
@@ -80,7 +86,8 @@ struct State {
     tray: Option<slint::Weak<Tray>>,
     toasts: Option<Toasts>,
     /// Chats with a notification that may still be on screen.
-    notified: HashSet<String>,
+    /// Chats with a notification, and whether their messages were seen as unread since.
+    notified: HashMap<String, bool>,
     pictures: Rc<RefCell<Pictures>>,
     avatars: Rc<RefCell<Avatars>>,
     /// Whose profile photo is in the viewer.
@@ -102,8 +109,19 @@ struct State {
     presence: HashMap<String, (bool, Option<i64>)>,
     /// The names under a group's name.
     group_names: HashMap<String, String>,
-    /// The first update of each person listed.
-    statuses: Vec<Cursor>,
+    /// Status updates of everybody, oldest first.
+    updates_seen: Vec<Message>,
+    /// The one being looked at.
+    story: Option<stories::Story>,
+    posting: stories::Posting,
+    guard: guard::Guard,
+    /// The call whose card is shown because it rings.
+    rings: Option<String>,
+    /// A call we take part in goes on.
+    talking: bool,
+    page: people::Page,
+    /// Calls that ring now.
+    ringing: HashSet<String>,
     ai_ready: bool,
     /// Our own id.
     me: String,
@@ -212,6 +230,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         shown: HashMap::new(),
         waiting: HashSet::new(),
         failed: HashSet::new(),
+        round: HashMap::new(),
         clock: 0,
     }));
     let avatars = Rc::new(RefCell::new(Avatars {
@@ -227,7 +246,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         tray: tray.as_ref().map(|t| t.as_weak()),
         // Without them everything else still works.
         toasts: desktop.then(Toasts::new).and_then(Result::ok),
-        notified: HashSet::new(),
+        notified: HashMap::new(),
         pictures: pictures.clone(),
         avatars: avatars.clone(),
         viewing_avatar: None,
@@ -241,7 +260,14 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         opened_unread: 0,
         presence: HashMap::new(),
         group_names: HashMap::new(),
-        statuses: vec![],
+        updates_seen: vec![],
+        story: None,
+        posting: Default::default(),
+        guard: guard::Guard::new(),
+        rings: None,
+        talking: false,
+        page: Default::default(),
+        ringing: HashSet::new(),
         ai_ready: false,
         me: String::new(),
         new_wallpaper: false,
@@ -282,6 +308,10 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         scroll_to_end: false,
     }));
     connect(&window, &state);
+    let small = pictures.clone();
+    window
+        .global::<Bridge>()
+        .on_thumb(move |id, _| small.borrow_mut().thumb(id));
     window
         .global::<Bridge>()
         .on_picture(move |id, _| pictures.borrow_mut().get(id));
@@ -291,14 +321,11 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     window
         .global::<Bridge>()
         .set_version(env!("CARGO_PKG_VERSION").into());
-    let presets = crate::look::PRESETS.map(|(name, color)| ui::Preset {
-        name: name.into(),
-        color: actions::color(color),
-    });
-    let languages = crate::ai::LANGUAGES.map(|l| l.0.into());
     let bridge = window.global::<Bridge>();
-    bridge.set_presets(ModelRc::new(VecModel::from(presets.to_vec())));
-    bridge.set_languages(ModelRc::new(VecModel::from(languages.to_vec())));
+    let papers = crate::story::PAPERS.map(|p| actions::color(p.color));
+    bridge.set_story_colors(ModelRc::new(VecModel::from(papers.to_vec())));
+    bridge.set_story_fonts(ModelRc::new(VecModel::from(crate::story::FONTS.to_vec())));
+    state.borrow().name_choices();
     if let Some(tray) = &tray {
         let show = queue.clone();
         tray.on_open(move || show.send(UiUpdate::Show(None)));
@@ -317,7 +344,36 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         });
     }
     let focus = state.clone();
-    window.window().on_winit_window_event(move |_, event| {
+    let mut pointer = slint::LogicalPosition::default();
+    window.window().on_winit_window_event(move |w, event| {
+        match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                let position = slint::PhysicalPosition::new(position.x as i32, position.y as i32);
+                pointer = position.to_logical(w.scale_factor());
+            }
+            // Menus open wherever the click lands, also on links and photos.
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Right,
+                ..
+            } => {
+                let (state, at) = (focus.clone(), pointer);
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    state.borrow().bridge(|b| right_click(&b, at));
+                });
+            }
+            _ => {}
+        }
+        let input = matches!(
+            event,
+            WindowEvent::CursorMoved { .. }
+                | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::MouseWheel { .. }
+        );
+        // Busy means that something is being done anyway.
+        if let (true, Ok(mut state)) = (input, focus.try_borrow_mut()) {
+            state.used();
+        }
         if let WindowEvent::Focused(focused) = event {
             // Windows can report this while we are in the middle of something else.
             let (focus, focused) = (focus.clone(), *focused);
@@ -353,6 +409,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         })?;
     state.borrow().show_settings();
     state.borrow().send(Command::LoadSettings);
+    // Before anything that could be seen.
+    state.borrow().send(Command::LoadLock);
     state.borrow().send(Command::LoadChats);
     state.borrow().send(Command::LoadAi);
     state.borrow().send(Command::Wallpaper(None));
@@ -363,6 +421,13 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         backend: thread,
         state: Rc::downgrade(&state),
     })
+}
+
+#[doc(hidden)]
+pub fn right_click(b: &Bridge, at: slint::LogicalPosition) {
+    b.set_right_x(at.x);
+    b.set_right_y(at.y);
+    b.set_right_clicks(b.get_right_clicks().wrapping_add(1));
 }
 
 /// As if these photos were picked in the file dialog; for the screenshot run.

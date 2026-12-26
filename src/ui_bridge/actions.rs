@@ -1,6 +1,8 @@
 //! What the user does in the window.
 use super::updates::replace;
 use super::*;
+use crate::lang::t;
+use crate::say;
 
 impl State {
     /// Changes something about the open chat.
@@ -34,12 +36,6 @@ impl State {
         }
     }
 
-    pub(super) fn show_shared(&self) {
-        let now = chrono::Local::now();
-        let rows = view::result_rows(&self.shared, &self.chats, &now);
-        self.bridge(|b| b.set_shared(ModelRc::new(VecModel::from(rows))));
-    }
-
     pub(super) fn show_picking(&self) {
         self.bridge(|b| {
             let Some(p) = &self.picking else {
@@ -47,6 +43,10 @@ impl State {
             };
             let rows = p.found.iter().map(|m| ui::ForwardRow {
                 id: m.address.as_str().into(),
+                number: Some(view::number(&m.address))
+                    .filter(|n| *n != m.name)
+                    .unwrap_or_default()
+                    .into(),
                 name: m.name.as_str().into(),
                 initials: view::initials(&m.name).into(),
                 tint: view::tint(&m.address),
@@ -56,9 +56,9 @@ impl State {
                 b.set_pick_people(m)
             });
             let (title, action) = match p.purpose {
-                Purpose::NewGroup => ("Grup baru", "Buat grup"),
-                Purpose::AddTo(_) => ("Tambah anggota", "Tambah"),
-                Purpose::Contacts(_) => ("Kirim kontak", "Kirim"),
+                Purpose::NewGroup => (t("Grup baru"), t("Buat grup")),
+                Purpose::AddTo(_) => (t("Tambah anggota"), t("Tambah")),
+                Purpose::Contacts(_) => (t("Kirim kontak"), t("Kirim")),
             };
             b.set_pick_title(title.into());
             b.set_pick_action(action.into());
@@ -113,7 +113,7 @@ impl State {
         };
         let dialog = rfd::AsyncFileDialog::new()
             .set_parent(&w.window().window_handle())
-            .add_filter("Foto", &["jpg", "jpeg", "png", "webp"]);
+            .add_filter(t("Foto"), &["jpg", "jpeg", "png", "webp"]);
         let commands = self.commands.clone();
         let picking = slint::spawn_local(async move {
             if let Some(file) = dialog.pick_file().await {
@@ -253,6 +253,7 @@ impl State {
 
     pub(super) fn use_settings(&mut self, new: model::Settings) {
         self.settings = new;
+        self.speak();
         self.show_settings();
         self.apply_theme();
         self.send(Command::SaveSettings(new));
@@ -334,7 +335,7 @@ impl State {
     }
 
     pub(super) fn error(&self, text: &str) {
-        self.bridge(|b| b.set_error(text.into()));
+        self.bridge(|b| b.set_error(t(text).into()));
     }
 
     pub(super) fn set_focus(&mut self, focused: bool) {
@@ -361,36 +362,201 @@ impl State {
         if self.focused && self.current == m.key.chat {
             return;
         }
-        let Some(toasts) = self.toasts.as_ref().filter(|_| self.settings.notify) else {
-            return;
-        };
-        let mut body = if self.settings.preview {
+        let mut body = if self.shows_words() {
             view::one_line(m.kind, &m.body)
         } else {
-            "Pesan baru".into()
+            t("Pesan baru").into()
         };
         if is_group {
             body = format!("{}: {body}", m.sender_name);
         }
-        let (queue, chat) = (self.queue.clone(), m.key.chat.clone());
-        let clicked = move || queue.send(UiUpdate::Show(Some(chat.clone())));
-        // Notifications can be turned off in Windows; the unread count still shows.
-        if toasts.show(&m.key.chat, chat_name, &body, clicked).is_ok() {
-            self.notified.insert(m.key.chat.clone());
+        self.notice(&m.key.chat, chat_name, &body);
+    }
+
+    /// Whether notifications may say what was written.
+    pub(super) fn shows_words(&self) -> bool {
+        self.settings.preview && !self.guard.locked
+    }
+
+    /// Notifies about something in `chat`, or about the app if that is empty.
+    pub(super) fn notice(&mut self, chat: &str, title: &str, body: &str) {
+        if !self.settings.notify || self.focused && self.current == chat && !chat.is_empty() {
+            return;
         }
+        self.call_attention(false);
+        // Behind the password nothing is told but that there is something.
+        let (title, body) = match self.guard.locked {
+            true => ("Walrust", t("Pesan baru")),
+            false => (title, body),
+        };
+        let Some(toasts) = &self.toasts else { return };
+        let (queue, target) = (self.queue.clone(), chat.to_string());
+        let clicked = move || {
+            queue.send(UiUpdate::Show(
+                Some(target.clone()).filter(|c| !c.is_empty()),
+            ));
+        };
+        // Notifications can be turned off in Windows; the unread count still shows.
+        if toasts.show(chat, title, body, clicked).is_ok() {
+            self.notified.insert(chat.into(), false);
+        }
+    }
+
+    /// Lets the button in the taskbar blink until the window is used.
+    fn call_attention(&self, urgent: bool) {
+        use slint::winit_030::winit::window::UserAttentionType as Kind;
+        if let (false, Some(w)) = (self.focused, self.window.upgrade()) {
+            let kind = if urgent {
+                Kind::Critical
+            } else {
+                Kind::Informational
+            };
+            w.window()
+                .with_winit_window(|w| w.request_user_attention(Some(kind)));
+        }
+    }
+
+    pub(super) fn show_call(&self, call: Option<ui::CallView>) {
+        self.bridge(|b| {
+            b.set_calling(call.is_some());
+            b.set_call(call.unwrap_or_default());
+        });
+    }
+
+    /// The one we take part in, or else one that still rings.
+    pub(super) fn call_changed(&mut self, call: Option<model::Call>) {
+        self.talking = call.is_some();
+        if call.is_some() {
+            // Not both into the same microphone.
+            self.recorder = None;
+            self.player = None;
+            self.show_playing();
+        }
+        self.show_call(call.map(|c| ui::CallView {
+            initials: view::initials(&c.name).into(),
+            tint: view::tint(&c.chat),
+            chat: c.chat.into(),
+            name: c.name.into(),
+            what: "".into(),
+            stage: c.stage as i32,
+            can_answer: false,
+            muted: c.muted,
+        }));
+    }
+
+    pub(super) fn end_call(&mut self) {
+        match self.rings.take() {
+            Some(call) if !self.talking => {
+                self.show_call(None);
+                self.send(Command::DeclineCall(call));
+            }
+            _ => self.send(Command::HangUp),
+        }
+    }
+
+    pub(super) fn ring(
+        &mut self,
+        call: String,
+        chat: String,
+        name: &str,
+        what: &str,
+        can_answer: bool,
+    ) {
+        if !self.talking {
+            self.rings = Some(call.clone());
+            self.show_call(Some(ui::CallView {
+                chat: chat.as_str().into(),
+                name: name.into(),
+                initials: view::initials(name).into(),
+                tint: view::tint(&chat),
+                what: what.into(),
+                can_answer,
+                ..Default::default()
+            }));
+        }
+        let muted = |c: &Chat| c.id == chat && c.muted_until > chrono::Utc::now().timestamp();
+        if !self.settings.notify || self.chats.iter().any(muted) {
+            return;
+        }
+        self.call_attention(true);
+        let Some(toasts) = &self.toasts else { return };
+        let queue = self.queue.clone();
+        let clicked = move || queue.send(UiUpdate::Show(Some(chat.clone())));
+        let name = if self.guard.locked { "Walrust" } else { name };
+        let body = match can_answer {
+            true => say!("{what}\nBuka Walrust untuk mengangkat.", what),
+            false => say!("{what}\nAngkat di HP kamu.", what),
+        };
+        if toasts.ring(&call, name, &body, clicked).is_ok() {
+            self.ringing.insert(call);
+        }
+    }
+
+    pub(super) fn stop_ringing(&mut self, call: &str) {
+        if self.rings.take_if(|r| r == call).is_some() && !self.talking {
+            self.show_call(None);
+        }
+        if let (true, Some(toasts)) = (self.ringing.remove(call), &self.toasts) {
+            toasts.remove(call);
+        }
+    }
+
+    /// Tells in the settings what keeps notifications off the screen.
+    pub(super) fn check_silence(&self) {
+        let silence = self.toasts.as_ref().and_then(Toasts::silence);
+        self.bridge(|b| {
+            b.set_silence(match silence {
+                None => 0,
+                Some(crate::toast::Silence::DoNotDisturb) => 1,
+                Some(crate::toast::Silence::Off) => 2,
+            });
+        });
+    }
+
+    pub(super) fn try_notification(&self) {
+        self.check_silence();
+        let shown = self.toasts.as_ref().map(|toasts| {
+            let body = t("Kalau ini muncul di layar, notifikasi Walrust sudah jalan.");
+            toasts.show("tes", t("Tes notifikasi"), body, || {})
+        });
+        if !matches!(shown, Some(Ok(()))) {
+            self.error("Windows menolak notifikasi dari Walrust.");
+        }
+    }
+
+    /// What the list on the left shows.
+    pub(super) fn choose_filter(&mut self, filter: i32) {
+        self.filter = view::Filter::from_index(filter);
+        self.results.clear();
+        self.bridge(|b| b.set_filter(filter));
+        match self.filter {
+            view::Filter::Starred => self.send(Command::LoadStarred),
+            view::Filter::Channels => self.send(Command::LoadChannels),
+            view::Filter::Status => {
+                self.send(Command::LoadStatuses);
+                // Beside the updates there is no chat.
+                if !self.current.is_empty() {
+                    self.close_chat();
+                }
+            }
+            _ => {}
+        }
+        self.show_chats();
     }
 
     /// Takes back notifications of chats that were read, here or on the phone.
     pub(super) fn remove_read_notifications(&mut self) {
         let Some(toasts) = &self.toasts else { return };
-        let chats = &self.chats;
-        self.notified.retain(|id| {
-            let unread = chats.iter().any(|c| c.id == *id && c.unread > 0);
-            if !unread {
-                toasts.remove(id);
-            }
-            unread
-        });
+        for id in read_since(&mut self.notified, &self.chats) {
+            toasts.remove(&id);
+        }
+    }
+
+    /// What it told about is on screen now.
+    pub(super) fn take_back(&mut self, chat: &str) {
+        if let (Some(_), Some(toasts)) = (self.notified.remove(chat), &self.toasts) {
+            toasts.remove(chat);
+        }
     }
 
     pub(super) fn pictures_changed(&self) {
@@ -449,7 +615,7 @@ impl State {
     }
 
     /// First the small one we have.
-    fn view_photo_of(&mut self, id: String, name: &str) {
+    pub(super) fn view_photo_of(&mut self, id: String, name: &str) {
         let small = self.avatars.borrow_mut().get(&id);
         if small.size().width == 0 {
             return;
@@ -467,6 +633,33 @@ impl State {
         });
     }
 
+    /// Uses the language of the settings from now on.
+    pub(super) fn speak(&mut self) {
+        let Some(code) = crate::lang::choose(self.settings.shown_in) else {
+            return;
+        };
+        // Bundled with the window, so it is always there.
+        let _ = slint::select_bundled_translation(code);
+        self.name_choices();
+        self.show_chats();
+        self.show_messages();
+        self.show_stories();
+        self.send(Command::LoadPrivacy);
+    }
+
+    /// Colours and languages, by the names they have in the chosen language.
+    pub(super) fn name_choices(&self) {
+        let presets = crate::look::PRESETS.map(|(name, color)| ui::Preset {
+            name: t(name).into(),
+            color: self::color(color),
+        });
+        let languages = crate::ai::LANGUAGES.map(|l| t(l.0).into());
+        self.bridge(|b| {
+            b.set_presets(ModelRc::new(VecModel::from(presets.to_vec())));
+            b.set_languages(ModelRc::new(VecModel::from(languages.to_vec())));
+        });
+    }
+
     pub(super) fn show_settings(&self) {
         let s = &self.settings;
         let shown = ui::Settings {
@@ -480,6 +673,8 @@ impl State {
             doodles: s.doodles,
             accent: color(s.accent),
             language: s.language,
+            shown_in: s.shown_in,
+            lock_after: s.lock_after as i32,
         };
         let light = crate::look::look(s.accent, false);
         let dark = crate::look::look(s.accent, true);
@@ -531,7 +726,11 @@ impl State {
     /// Keys go to the open chat again, or nowhere.
     pub(super) fn focus_back(&self) {
         if let Some(w) = self.window.upgrade() {
-            if self.current.is_empty() {
+            let theme = w.global::<ui::Theme>();
+            // Only what lay over a page closed.
+            if w.global::<Bridge>().get_info_open() {
+                theme.set_refocus(theme.get_refocus().wrapping_add(1));
+            } else if self.current.is_empty() {
                 w.invoke_focus_window();
             } else {
                 w.invoke_focus_composer();
@@ -573,7 +772,7 @@ impl State {
         let mut dialog = rfd::AsyncFileDialog::new().set_parent(&w.window().window_handle());
         if shown {
             let types = ["jpg", "jpeg", "png", "webp", "mp4"];
-            dialog = dialog.add_filter("Foto dan video", &types);
+            dialog = dialog.add_filter(t("Foto dan video"), &types);
         }
         let (queue, chat) = (self.queue.clone(), self.current.clone());
         let picking = slint::spawn_local(async move {
@@ -727,11 +926,11 @@ impl State {
         let typing = self.typing.get(&chat.id);
         let text = match typing {
             Some(names) => view::typing_text(names, chat.is_group),
-            None if chat.id == model::STATUS => "Hilang sendiri setelah 24 jam".into(),
-            None if view::is_channel(&chat.id) => "Saluran".into(),
+            None if chat.id == model::STATUS => t("Hilang sendiri setelah 24 jam").into(),
+            None if view::is_channel(&chat.id) => t("Info saluran").into(),
             None if chat.is_group => match self.group_names.get(&chat.id) {
                 Some(names) => names.clone(),
-                None => "Grup".into(),
+                None => t("Info grup").into(),
             },
             None => {
                 let (online, seen) = self.presence.get(&chat.id).copied().unwrap_or_default();
@@ -766,6 +965,7 @@ impl State {
         let Some(chat) = self.chat().cloned() else {
             return;
         };
+        self.take_back(id);
         self.marks.focus = target;
         self.older_blocked = true;
         if !same {
@@ -785,6 +985,7 @@ impl State {
             self.show_pinned();
             self.bridge(|b| {
                 b.set_read_only(view::is_channel(id));
+                b.set_can_call(["@s.whatsapp.net", "@lid"].iter().any(|s| id.ends_with(s)));
                 b.set_mode(ComposerMode::New);
                 b.set_current_name(chat.name.as_str().into());
                 b.set_current_initials(view::initials(&chat.name).into());
@@ -937,7 +1138,7 @@ impl State {
     }
 
     pub(super) fn edit(&mut self, m: &Message) {
-        self.set_mode(Compose::Edit(m.key.clone()), "Edit pesan", &m.body);
+        self.set_mode(Compose::Edit(m.key.clone()), t("Edit pesan"), &m.body);
         self.mentioned = m.mentions.clone();
         if let Some(w) = self.window.upgrade() {
             w.invoke_set_composer(m.body.as_str().into());
@@ -975,4 +1176,20 @@ impl State {
 
 pub(super) fn color(rgb: u32) -> slint::Color {
     slint::Color::from_argb_encoded(0xff00_0000 | rgb)
+}
+
+/// The chats whose notification is out of date: they were unread and no longer are. A
+/// reaction or a missed call leaves nothing unread, so those stay until the chat is opened.
+pub(super) fn read_since(notified: &mut HashMap<String, bool>, chats: &[Chat]) -> Vec<String> {
+    let mut read = vec![];
+    notified.retain(|id, was_unread| {
+        let unread = chats.iter().any(|c| c.id == *id && c.unread > 0);
+        if *was_unread && !unread {
+            read.push(id.clone());
+            return false;
+        }
+        *was_unread |= unread;
+        true
+    });
+    read
 }

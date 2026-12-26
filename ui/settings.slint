@@ -135,15 +135,20 @@ export component SettingsPage inherits Rectangle {
     callback copy-text(text: string);
     background: Theme.panel;
     accessible-role: groupbox;
-    accessible-label: "Pengaturan";
+    accessible-label: @tr("Pengaturan");
     init => { keys.focus(); }
     function back() {
         if root.narrow && Bridge.settings-page >= 0 { Bridge.settings-page = -1; } else { Bridge.close-settings(); }
     }
     function change(new: Settings) { Bridge.change-settings(new); }
     property <Settings> now: Bridge.settings;
+    // Typed for the lock, gone once used.
+    property <string> old-word;
+    property <string> new-word;
+    property <string> same-word;
+    function forget-words() { root.old-word = ""; root.new-word = ""; root.same-word = ""; }
     property <int> page: root.narrow ? Bridge.settings-page : max(0, Bridge.settings-page);
-    property <[string]> titles: ["Profil", "Tampilan", "Chat", "Privasi", "Notifikasi", "Terjemahan dan rangkuman", "Aplikasi", "Tombol cepat", "Tentang dan data"];
+    property <[string]> titles: [@tr("Profil"), @tr("Tampilan"), "Chat", @tr("Privasi"), @tr("Notifikasi"), @tr("Terjemahan dan rangkuman"), @tr("Aplikasi"), @tr("Tombol cepat"), @tr("Tentang dan data")];
     TouchArea { }
     keys := FocusScope {
         capture-key-pressed(e) => {
@@ -158,8 +163,8 @@ export component SettingsPage inherits Rectangle {
                 HorizontalLayout {
                     padding: 12px;
                     padding-left: 20px;
-                    Text { horizontal-stretch: 1; text: "Pengaturan"; color: Theme.ink; font-size: 22px; font-weight: 700; vertical-alignment: center; }
-                    IconButton { label: "Tutup pengaturan"; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.close-settings(); } }
+                    Text { horizontal-stretch: 1; text: @tr("Pengaturan"); color: Theme.ink; font-size: 22px; font-weight: 700; vertical-alignment: center; }
+                    IconButton { label: @tr("Tutup pengaturan"); icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.close-settings(); } }
                 }
                 pages := ScrollView {
                     vertical-stretch: 1;
@@ -176,22 +181,22 @@ export component SettingsPage inherits Rectangle {
                             border-radius: 12px;
                             background: !root.narrow && root.page == 0 ? Theme.selected : own.has-hover ? Theme.hover : transparent;
                             accessible-role: tab;
-                            accessible-label: "Profil, " + Bridge.me-name;
+                            accessible-label: @tr("Profil, ") + Bridge.me-name;
                             accessible-action-default => { own.clicked(); }
                             own := TouchArea { mouse-cursor: pointer; clicked => { Bridge.settings-page = 0; } }
                             Avatar { x: 12px; width: 64px; height: 64px; chat: Bridge.me-id; initials: Bridge.me-initials; tint: Bridge.me-tint; }
                             Text { x: 90px; y: 22px; width: parent.width - 100px; text: Bridge.me-name; color: Theme.ink; font-size: 17px; font-weight: 600; overflow: elide; }
                             Text { x: 90px; y: 47px; width: parent.width - 100px; text: Bridge.me-about != "" ? Bridge.me-about : Bridge.me-number; color: Theme.muted; font-size: 13.5px; overflow: elide; }
                         }
-                        Entry { page: 3; title: "Privasi"; detail: "Terakhir dilihat, foto, blokir"; icon: "M 6.5 10.5 H 17.5 V 20 H 6.5 Z M 8.5 10.5 V 8 A 3.5 3.5 0 0 1 15.5 8 V 10.5"; }
-                        Entry { page: 1; title: "Tampilan"; detail: "Tema, warna, latar chat"; icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 C 14 20.5 13 18 14 16.8 C 15.3 15.3 20.5 17 20.5 12 A 8.5 8.5 0 0 0 12 3.5 M 8 10 V 10.2 M 12 7.5 V 7.7 M 16 10 V 10.2"; }
-                        Entry { page: 2; title: "Chat"; detail: "Ukuran teks, tombol Enter"; icon: "M 5 4.5 H 19 A 2 2 0 0 1 21 6.5 V 15 A 2 2 0 0 1 19 17 H 8 L 3 20.5 V 6.5 A 2 2 0 0 1 5 4.5"; }
-                        Entry { page: 4; title: "Notifikasi"; detail: "Pesan baru dan isinya"; icon: "M 6 16.5 V 11 A 6 6 0 0 1 18 11 V 16.5 Z M 10 19.5 H 14"; }
-                        Entry { page: 5; title: "Terjemahan dan rangkuman"; detail: Bridge.ai-ready ? "Aktif" : "Butuh API key Gemini"; icon: "M 4 6 H 13 M 8.5 4 V 6 M 11 6 C 10 10 7.5 12.5 4.5 14 M 6.5 9 C 7.5 11 9.5 13 12 14 M 12.5 20 L 16.5 10.5 L 20.5 20 M 14 17 H 19"; }
-                        Entry { page: 6; title: "Aplikasi"; detail: "Jalan di latar, buka bersama Windows"; icon: "M 3.5 5 H 20.5 V 16 H 3.5 Z M 9 20 H 15 M 12 16 V 20"; }
-                        Entry { page: 7; title: "Tombol cepat"; icon: "M 3 7 H 21 V 17 H 3 Z M 7 10.5 V 10.7 M 11 10.5 V 10.7 M 15 10.5 V 10.7 M 8 14 H 16"; }
-                        Entry { page: 8; title: "Tentang dan data"; icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 A 8.5 8.5 0 1 0 12 3.5 M 12 11 V 16 M 12 8 V 8.2"; }
-                        Entry { page: -9; title: "Keluar…"; ink: Theme.danger; icon: "M 10 4 H 5 V 20 H 10 M 14 8 L 18 12 L 14 16 M 18 12 H 9"; chosen => { root.ask-log-out(); } }
+                        Entry { page: 3; title: @tr("Privasi"); detail: @tr("Terakhir dilihat, foto, blokir"); icon: "M 6.5 10.5 H 17.5 V 20 H 6.5 Z M 8.5 10.5 V 8 A 3.5 3.5 0 0 1 15.5 8 V 10.5"; }
+                        Entry { page: 1; title: @tr("Tampilan"); detail: @tr("Tema, warna, latar chat"); icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 C 14 20.5 13 18 14 16.8 C 15.3 15.3 20.5 17 20.5 12 A 8.5 8.5 0 0 0 12 3.5 M 8 10 V 10.2 M 12 7.5 V 7.7 M 16 10 V 10.2"; }
+                        Entry { page: 2; title: "Chat"; detail: @tr("Ukuran teks, tombol Enter"); icon: "M 5 4.5 H 19 A 2 2 0 0 1 21 6.5 V 15 A 2 2 0 0 1 19 17 H 8 L 3 20.5 V 6.5 A 2 2 0 0 1 5 4.5"; }
+                        Entry { page: 4; title: @tr("Notifikasi"); detail: @tr("Pesan baru dan isinya"); icon: "M 6 16.5 V 11 A 6 6 0 0 1 18 11 V 16.5 Z M 10 19.5 H 14"; }
+                        Entry { page: 5; title: @tr("Terjemahan dan rangkuman"); detail: Bridge.ai-ready ? @tr("Aktif") : @tr("Butuh API key Gemini"); icon: "M 4 6 H 13 M 8.5 4 V 6 M 11 6 C 10 10 7.5 12.5 4.5 14 M 6.5 9 C 7.5 11 9.5 13 12 14 M 12.5 20 L 16.5 10.5 L 20.5 20 M 14 17 H 19"; }
+                        Entry { page: 6; title: @tr("Aplikasi"); detail: @tr("Jalan di latar, buka bersama Windows"); icon: "M 3.5 5 H 20.5 V 16 H 3.5 Z M 9 20 H 15 M 12 16 V 20"; }
+                        Entry { page: 7; title: @tr("Tombol cepat"); icon: "M 3 7 H 21 V 17 H 3 Z M 7 10.5 V 10.7 M 11 10.5 V 10.7 M 15 10.5 V 10.7 M 8 14 H 16"; }
+                        Entry { page: 8; title: @tr("Tentang dan data"); icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 A 8.5 8.5 0 1 0 12 3.5 M 12 11 V 16 M 12 8 V 8.2"; }
+                        Entry { page: -9; title: @tr("Keluar…"); ink: Theme.danger; icon: "M 10 4 H 5 V 20 H 10 M 14 8 L 18 12 L 14 16 M 18 12 H 9"; chosen => { root.ask-log-out(); } }
                     }
                 }
             }
@@ -206,7 +211,7 @@ export component SettingsPage inherits Rectangle {
                     height: 60px;
                     padding-left: root.narrow ? 8px : 24px;
                     spacing: 6px;
-                    if root.narrow: VerticalLayout { alignment: center; IconButton { label: "Kembali ke pengaturan"; icon: "M 14.5 5.5 L 8 12 L 14.5 18.5"; clicked => { Bridge.settings-page = -1; } } }
+                    if root.narrow: VerticalLayout { alignment: center; IconButton { label: @tr("Kembali ke pengaturan"); icon: "M 14.5 5.5 L 8 12 L 14.5 18.5"; clicked => { Bridge.settings-page = -1; } } }
                     Text { horizontal-stretch: 1; text: root.titles[root.page]; color: Theme.ink; font-size: 18px; font-weight: 600; vertical-alignment: center; overflow: elide; }
                 }
                 scroll := ScrollView {
@@ -232,7 +237,7 @@ export component SettingsPage inherits Rectangle {
                                     initials: Bridge.me-initials;
                                     tint: Bridge.me-tint;
                                     accessible-role: button;
-                                    accessible-label: "Lihat foto profil";
+                                    accessible-label: @tr("Lihat foto profil");
                                     accessible-action-default => { Bridge.view-me(); }
                                     if Bridge.me-photo.width > 0: Image { width: 100%; height: 100%; source: Bridge.me-photo; image-rendering: smooth; accessible-role: none; }
                                     TouchArea { mouse-cursor: pointer; clicked => { Bridge.view-me(); } }
@@ -240,37 +245,37 @@ export component SettingsPage inherits Rectangle {
                                 VerticalLayout {
                                     alignment: center;
                                     spacing: 8px;
-                                    TextButton { label: "Ganti foto…"; fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.pick-photo(""); } }
-                                    TextButton { label: "Hapus foto"; ink: Theme.danger; clicked => { Bridge.remove-photo(""); } }
+                                    TextButton { label: @tr("Ganti foto…"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.pick-photo(""); } }
+                                    TextButton { label: @tr("Hapus foto"); ink: Theme.danger; clicked => { Bridge.remove-photo(""); } }
                                 }
                             }
-                            Heading { text: "Nama"; }
+                            Heading { text: @tr("Nama"); }
                             HorizontalLayout {
                                 spacing: 6px;
-                                own-name := Field { horizontal-stretch: 1; hint: "Nama"; text: Bridge.me-name; accepted => { Bridge.save-name(self.text); } }
-                                TextButton { label: "Simpan"; accessible-label: "Simpan nama"; clicked => { Bridge.save-name(own-name.text); } }
+                                own-name := Field { horizontal-stretch: 1; hint: @tr("Nama"); text: Bridge.me-name; accepted => { Bridge.save-name(self.text); } }
+                                TextButton { label: @tr("Simpan"); accessible-label: @tr("Simpan nama"); clicked => { Bridge.save-name(own-name.text); } }
                             }
-                            Note { text: "Nama ini dilihat orang yang belum menyimpan nomormu."; }
-                            Heading { text: "Info"; }
+                            Note { text: @tr("Nama ini dilihat orang yang belum menyimpan nomormu."); }
+                            Heading { text: @tr("Info"); }
                             HorizontalLayout {
                                 spacing: 6px;
-                                own-about := Field { horizontal-stretch: 1; hint: "Tulis sesuatu tentangmu"; text: Bridge.me-about; accepted => { Bridge.save-about(self.text); } }
-                                TextButton { label: "Simpan"; accessible-label: "Simpan info"; clicked => { Bridge.save-about(own-about.text); } }
+                                own-about := Field { horizontal-stretch: 1; hint: @tr("Tulis sesuatu tentangmu"); text: Bridge.me-about; accepted => { Bridge.save-about(self.text); } }
+                                TextButton { label: @tr("Simpan"); accessible-label: @tr("Simpan info"); clicked => { Bridge.save-about(own-about.text); } }
                             }
-                            Heading { text: "Nomor HP"; }
+                            Heading { text: @tr("Nomor HP"); }
                             Text { text: Bridge.me-number; color: Theme.ink; font-size: 15px; }
                         }
                         if root.page == 1: VerticalLayout {
                             Group {
-                                title: "Tema";
+                                title: @tr("Tema");
                                 HorizontalLayout {
                                     alignment: start;
                                     spacing: 8px;
-                                    for name[i] in ["Ikuti Windows", "Terang", "Gelap"]: Choice { label: name; on: root.now.theme == i; clicked => { root.now.theme = i; root.change(root.now); } }
+                                    for name[i] in [@tr("Ikuti Windows"), @tr("Terang"), @tr("Gelap")]: Choice { label: name; on: root.now.theme == i; clicked => { root.now.theme = i; root.change(root.now); } }
                                 }
                             }
                             Group {
-                                title: "Warna utama";
+                                title: @tr("Warna utama");
                                 Rectangle {
                                     height: ceil(Bridge.presets.length / floor(max(1, self.width / 76px))) * 74px;
                                     for p[i] in Bridge.presets: Rectangle {
@@ -283,7 +288,7 @@ export component SettingsPage inherits Rectangle {
                                         border-radius: 12px;
                                         background: dot.has-hover ? Theme.hover : transparent;
                                         accessible-role: button;
-                                        accessible-label: "Warna " + p.name;
+                                        accessible-label: @tr("Warna ") + p.name;
                                         accessible-checkable: true;
                                         accessible-checked: self.on;
                                         accessible-action-default => { dot.clicked(); }
@@ -294,11 +299,11 @@ export component SettingsPage inherits Rectangle {
                                 }
                             }
                             Group {
-                                title: "Latar chat";
+                                title: @tr("Latar chat");
                                 HorizontalLayout {
                                     alignment: start;
                                     spacing: 8px;
-                                    for name[i] in ["Biasa", "Pasir", "Hijau", "Biru", "Senada", "Foto…"]: Rectangle {
+                                    for name[i] in [@tr("Biasa"), @tr("Pasir"), @tr("Hijau"), @tr("Biru"), @tr("Senada"), @tr("Foto…")]: Rectangle {
                                         max-width: 78px;
                                         preferred-width: 78px;
                                         min-width: 40px;
@@ -307,7 +312,7 @@ export component SettingsPage inherits Rectangle {
                                         clip: true;
                                         background: Theme.wall(i);
                                         accessible-role: button;
-                                        accessible-label: "Latar " + name;
+                                        accessible-label: @tr("Latar ") + name;
                                         accessible-checkable: true;
                                         accessible-checked: root.now.wallpaper == i;
                                         accessible-action-default => { behind.clicked(); }
@@ -318,35 +323,51 @@ export component SettingsPage inherits Rectangle {
                                     }
                                 }
                             }
-                            Switch { title: "Gambar kecil di latar"; detail: "Tidak dipakai di atas foto."; on: root.now.doodles; toggled(on) => { root.now.doodles = on; root.change(root.now); } }
+                            Switch { title: @tr("Gambar kecil di latar"); detail: @tr("Tidak dipakai di atas foto."); on: root.now.doodles; toggled(on) => { root.now.doodles = on; root.change(root.now); } }
                             Group {
-                                title: "Bagikan tema";
-                                Note { text: "Kode tema berisi warna, mode terang atau gelap, dan latar. Kirim ke teman, atau tempel kode mereka di sini. Kode warna seperti #1DAA61 juga bisa."; }
+                                title: @tr("Bagikan tema");
+                                Note { text: @tr("Kode tema berisi warna, mode terang atau gelap, dan latar. Kirim ke teman, atau tempel kode mereka di sini. Kode warna seperti #1DAA61 juga bisa."); }
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    code := Field { horizontal-stretch: 1; hint: "Tempel kode tema atau warna"; accepted => { if Bridge.use-theme(self.text) { self.text = ""; } } }
-                                    TextButton { label: "Pakai"; clicked => { if Bridge.use-theme(code.text) { code.text = ""; } } }
+                                    code := Field { horizontal-stretch: 1; hint: @tr("Tempel kode tema atau warna"); accepted => { if Bridge.use-theme(self.text) { self.text = ""; } } }
+                                    TextButton { label: @tr("Pakai"); clicked => { if Bridge.use-theme(code.text) { code.text = ""; } } }
                                 }
-                                HorizontalLayout { alignment: start; TextButton { label: "Salin kode temaku"; clicked => { root.copy-text(Bridge.theme-code()); } } }
+                                HorizontalLayout { alignment: start; TextButton { label: @tr("Salin kode temaku"); clicked => { root.copy-text(Bridge.theme-code()); } } }
                             }
                         }
                         if root.page == 2: VerticalLayout {
                             Group {
-                                title: "Ukuran teks chat";
+                                title: @tr("Bahasa aplikasi");
+                                Rectangle {
+                                    height: ceil(4 / floor(max(1, self.width / 156px))) * 42px;
+                                    // Every language by its own name.
+                                    for name[i] in [@tr("Ikuti Windows"), "Bahasa Indonesia", "English", "Español"]: Choice {
+                                        property <int> across: floor(max(1, parent.width / 156px));
+                                        x: mod(i, across) * 156px;
+                                        y: floor(i / across) * 42px;
+                                        width: 150px;
+                                        label: name;
+                                        on: root.now.shown-in == i;
+                                        clicked => { root.now.shown-in = i; root.change(root.now); }
+                                    }
+                                }
+                            }
+                            Group {
+                                title: @tr("Ukuran teks chat");
                                 HorizontalLayout {
                                     alignment: start;
                                     spacing: 8px;
-                                    for t in [{ name: "Kecil", s: 90 }, { name: "Biasa", s: 100 }, { name: "Besar", s: 120 }, { name: "Sangat besar", s: 145 }]: Choice { label: t.name; on: root.now.text-size == t.s; clicked => { root.now.text-size = t.s; root.change(root.now); } }
+                                    for t in [{ name: @tr("Kecil"), s: 90 }, { name: @tr("Biasa"), s: 100 }, { name: @tr("Besar"), s: 120 }, { name: @tr("Sangat besar"), s: 145 }]: Choice { label: t.name; on: root.now.text-size == t.s; clicked => { root.now.text-size = t.s; root.change(root.now); } }
                                 }
                             }
-                            Switch { title: "Enter untuk mengirim"; detail: root.now.enter-sends ? "Shift+Enter membuat baris baru." : "Enter membuat baris baru. Kirim dengan Ctrl+Enter."; on: root.now.enter-sends; toggled(on) => { root.now.enter-sends = on; root.change(root.now); } }
+                            Switch { title: @tr("Enter untuk mengirim"); detail: root.now.enter-sends ? @tr("Shift+Enter membuat baris baru.") : @tr("Enter membuat baris baru. Kirim dengan Ctrl+Enter."); on: root.now.enter-sends; toggled(on) => { root.now.enter-sends = on; root.change(root.now); } }
                         }
                         if root.page == 3: VerticalLayout {
-                            if Bridge.privacy.length == 0: VerticalLayout { padding: 10px; Note { text: "Pengaturan privasi diambil dari WhatsApp. Tunggu sampai tersambung."; } }
+                            if Bridge.privacy.length == 0: VerticalLayout { padding: 10px; Note { text: @tr("Pengaturan privasi diambil dari WhatsApp. Tunggu sampai tersambung."); } }
                             if Bridge.privacy.length > 0: VerticalLayout {
                                 padding: 10px;
                                 spacing: 6px;
-                                Heading { text: "Privasi"; }
+                                Heading { text: @tr("Privasi"); }
                                 for p[i] in Bridge.privacy: VerticalLayout {
                                     spacing: 5px;
                                     padding-bottom: 6px;
@@ -354,9 +375,9 @@ export component SettingsPage inherits Rectangle {
                                     HorizontalLayout {
                                         alignment: start;
                                         spacing: 6px;
-                                        for a in (i == Bridge.privacy.length - 1 && p.title == "Laporan dibaca") ? [{ name: "Nyala", v: 0 }, { name: "Mati", v: 3 }]
-                                            : p.audience == 2 ? [{ name: "Semua orang", v: 0 }, { name: "Kontak", v: 1 }, { name: "Kontak kecuali…", v: 2 }, { name: "Tidak ada", v: 3 }]
-                                            : [{ name: "Semua orang", v: 0 }, { name: "Kontak", v: 1 }, { name: "Tidak ada", v: 3 }]: TextButton {
+                                        for a in (i == Bridge.privacy.length - 1 && p.title == @tr("Laporan dibaca")) ? [{ name: @tr("Nyala"), v: 0 }, { name: @tr("Mati"), v: 3 }]
+                                            : p.audience == 2 ? [{ name: @tr("Semua orang"), v: 0 }, { name: @tr("Kontak"), v: 1 }, { name: @tr("Kontak kecuali…"), v: 2 }, { name: @tr("Tidak ada"), v: 3 }]
+                                            : [{ name: @tr("Semua orang"), v: 0 }, { name: @tr("Kontak"), v: 1 }, { name: @tr("Tidak ada"), v: 3 }]: TextButton {
                                             height: 32px;
                                             label: a.name;
                                             fill: p.audience == a.v ? Theme.accent : Theme.field;
@@ -368,24 +389,61 @@ export component SettingsPage inherits Rectangle {
                                     }
                                 }
                             }
+                            Group {
+                                title: @tr("Kunci aplikasi");
+                                Note { text: Bridge.has-lock ? @tr("Walrust meminta kata sandi saat dibuka. Kunci kapan saja dengan Ctrl+L.") : @tr("Minta kata sandi setiap Walrust dibuka. Ini menutup layar dari orang lain, bukan mengenkripsi file di PC."); }
+                                if Bridge.has-lock: Field { secret: true; hint: @tr("Kata sandi sekarang"); text <=> root.old-word; }
+                                Field { secret: true; hint: Bridge.has-lock ? @tr("Kata sandi baru") : @tr("Kata sandi, minimal 4 karakter"); text <=> root.new-word; }
+                                Field { secret: true; hint: @tr("Ulangi kata sandi"); text <=> root.same-word; }
+                                if root.same-word != "" && root.same-word != root.new-word: Text { text: @tr("Kedua kata sandi belum sama."); color: Theme.danger; font-size: 13px; }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 6px;
+                                    TextButton {
+                                        label: Bridge.has-lock ? @tr("Ganti kata sandi") : @tr("Nyalakan kunci");
+                                        clicked => { if root.new-word.character-count >= 4 && root.new-word == root.same-word { Bridge.set-lock(root.old-word, root.new-word); root.forget-words(); } }
+                                    }
+                                    if Bridge.has-lock: TextButton { label: @tr("Matikan kunci"); ink: Theme.danger; clicked => { Bridge.set-lock(root.old-word, ""); root.forget-words(); } }
+                                }
+                                if Bridge.has-lock: HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 8px;
+                                    for t in [{ name: @tr("Tidak otomatis"), s: 0 }, { name: @tr("1 menit"), s: 1 }, { name: @tr("15 menit"), s: 15 }, { name: @tr("1 jam"), s: 60 }]: Choice { label: t.name; on: root.now.lock-after == t.s; clicked => { root.now.lock-after = t.s; root.change(root.now); } }
+                                }
+                            }
                             if Bridge.blocked.length > 0: VerticalLayout {
                                 padding: 10px;
                                 spacing: 6px;
-                                Heading { text: "Diblokir"; }
+                                Heading { text: @tr("Diblokir"); }
                                 for b in Bridge.blocked: HorizontalLayout {
                                     spacing: 10px;
                                     Text { horizontal-stretch: 1; text: b.name; color: Theme.ink; font-size: 14.5px; overflow: elide; vertical-alignment: center; }
-                                    TextButton { height: 32px; label: "Buka blokir"; clicked => { Bridge.unblock(b.id); } }
+                                    TextButton { height: 32px; label: @tr("Buka blokir"); clicked => { Bridge.unblock(b.id); } }
                                 }
                             }
                         }
                         if root.page == 4: VerticalLayout {
-                            Switch { title: "Tampilkan notifikasi"; detail: "Chat yang dibisukan tetap diam."; on: root.now.notify; toggled(on) => { root.now.notify = on; root.change(root.now); } }
-                            if root.now.notify: Switch { title: "Tampilkan isi pesan"; detail: "Kalau mati, notifikasi hanya menyebut siapa yang mengirim."; on: root.now.preview; toggled(on) => { root.now.preview = on; root.change(root.now); } }
+                            spacing: 6px;
+                            init => { Bridge.check-silence(); }
+                            Timer { interval: 2s; running: true; triggered => { Bridge.check-silence(); } }
+                            if Bridge.silence > 0: Rectangle {
+                                border-radius: 12px;
+                                background: Theme.danger.with-alpha(0.1);
+                                VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 10px;
+                                    Text { text: Bridge.silence == 1 ? @tr("Jangan Ganggu di Windows sedang menyala") : @tr("Notifikasi Walrust dimatikan di Windows"); color: Theme.ink; font-size: 14.5px; font-weight: 600; wrap: word-wrap; }
+                                    Text { text: Bridge.silence == 1 ? @tr("Notifikasi tetap masuk, tapi hanya ke pusat notifikasi dan tanpa suara. Matikan Jangan Ganggu supaya muncul di layar.") : @tr("Nyalakan lagi untuk Walrust supaya notifikasi bisa muncul."); color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                                    HorizontalLayout { alignment: start; TextButton { label: @tr("Buka pengaturan Windows"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.open-notification-settings(); } } }
+                                }
+                            }
+                            Switch { title: @tr("Tampilkan notifikasi"); detail: @tr("Chat yang dibisukan tetap diam."); on: root.now.notify; toggled(on) => { root.now.notify = on; root.change(root.now); } }
+                            if root.now.notify: Switch { title: @tr("Tampilkan isi pesan"); detail: @tr("Kalau mati, notifikasi hanya menyebut siapa yang mengirim."); on: root.now.preview; toggled(on) => { root.now.preview = on; root.change(root.now); } }
+                            if root.now.notify: HorizontalLayout { alignment: start; padding-left: 10px; padding-top: 6px; TextButton { label: @tr("Coba notifikasi"); clicked => { Bridge.try-notification(); } } }
                         }
                         if root.page == 5: VerticalLayout {
                             Group {
-                                title: "Bahasa hasil";
+                                title: @tr("Bahasa hasil");
                                 Rectangle {
                                     height: ceil(Bridge.languages.length / floor(max(1, self.width / 116px))) * 42px;
                                     for name[i] in Bridge.languages: Choice {
@@ -400,48 +458,48 @@ export component SettingsPage inherits Rectangle {
                                 }
                             }
                             Group {
-                                title: "API key Google Gemini";
-                                Note { text: Bridge.ai-ready ? "Key sudah tersimpan, terenkripsi untuk akun Windows ini." : "Pakai key milikmu sendiri. Key disimpan terenkripsi di PC ini dan hanya dikirim ke Google."; }
+                                title: @tr("API key Google Gemini");
+                                Note { text: Bridge.ai-ready ? @tr("Key sudah tersimpan, terenkripsi untuk akun Windows ini.") : @tr("Pakai key milikmu sendiri. Key disimpan terenkripsi di PC ini dan hanya dikirim ke Google."); }
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    key := Field { horizontal-stretch: 1; secret: true; hint: Bridge.ai-ready ? "Ganti dengan key lain" : "Tempel API key"; accepted => { Bridge.save-ai-key(self.text); self.text = ""; } }
-                                    TextButton { label: "Simpan"; accessible-label: "Simpan API key"; clicked => { Bridge.save-ai-key(key.text); key.text = ""; } }
+                                    key := Field { horizontal-stretch: 1; secret: true; hint: Bridge.ai-ready ? @tr("Ganti dengan key lain") : @tr("Tempel API key"); accepted => { Bridge.save-ai-key(self.text); self.text = ""; } }
+                                    TextButton { label: @tr("Simpan"); accessible-label: @tr("Simpan API key"); clicked => { Bridge.save-ai-key(key.text); key.text = ""; } }
                                 }
                                 HorizontalLayout {
                                     alignment: start;
                                     spacing: 6px;
-                                    TextButton { label: "Buat key di Google AI Studio"; clicked => { Bridge.open-link("https://aistudio.google.com/apikey"); } }
-                                    if Bridge.ai-ready: TextButton { label: "Hapus key"; ink: Theme.danger; clicked => { Bridge.forget-ai-key(); } }
+                                    TextButton { label: @tr("Buat key di Google AI Studio"); clicked => { Bridge.open-link("https://aistudio.google.com/apikey"); } }
+                                    if Bridge.ai-ready: TextButton { label: @tr("Hapus key"); ink: Theme.danger; clicked => { Bridge.forget-ai-key(); } }
                                 }
                             }
                             Group {
-                                title: "Yang dikirim ke Google";
-                                Note { text: "Hanya saat kamu menekan Terjemahkan atau Rangkum: teks pesan itu, atau pesan terbaru di chat yang dirangkum. Nama pengirim diganti P1, P2, dan seterusnya. Nama atau nomor yang tertulis di dalam pesan tetap ikut."; }
-                                Note { text: "Pada paket gratis, Google bisa memakai teks itu untuk mengembangkan produknya. Jangan pakai untuk chat rahasia."; }
+                                title: @tr("Yang dikirim ke Google");
+                                Note { text: @tr("Hanya saat kamu menekan Terjemahkan atau Rangkum: teks pesan itu, atau pesan terbaru di chat yang dirangkum. Nama pengirim diganti P1, P2, dan seterusnya. Nama atau nomor yang tertulis di dalam pesan tetap ikut."); }
+                                Note { text: @tr("Pada paket gratis, Google bisa memakai teks itu untuk mengembangkan produknya. Jangan pakai untuk chat rahasia."); }
                             }
                         }
                         if root.page == 6: VerticalLayout {
-                            Switch { title: "Tetap jalan saat jendela ditutup"; detail: "Pesan tetap masuk. Buka lagi dari ikon di dekat jam."; on: root.now.keep-running; toggled(on) => { root.now.keep-running = on; root.change(root.now); } }
-                            Switch { title: "Buka bersama Windows"; detail: "Langsung jalan di dekat jam, tanpa jendela."; on: Bridge.autostart; toggled(on) => { Bridge.change-autostart(on); } }
+                            Switch { title: @tr("Tetap jalan saat jendela ditutup"); detail: @tr("Pesan tetap masuk. Buka lagi dari ikon di dekat jam."); on: root.now.keep-running; toggled(on) => { root.now.keep-running = on; root.change(root.now); } }
+                            Switch { title: @tr("Buka bersama Windows"); detail: @tr("Langsung jalan di dekat jam, tanpa jendela."); on: Bridge.autostart; toggled(on) => { Bridge.change-autostart(on); } }
                         }
                         if root.page == 7: VerticalLayout {
                             spacing: 10px;
-                            Shortcut { keys: "Esc"; does: "Keluar dari chat"; }
-                            Shortcut { keys: "Ctrl+F"; does: "Cari chat atau pesan"; }
-                            Shortcut { keys: "Ctrl+Shift+F"; does: "Cari di chat yang terbuka"; }
-                            Shortcut { keys: "Ctrl+N"; does: "Chat baru"; }
-                            Shortcut { keys: "Ctrl+Tab"; does: "Chat berikutnya, tambah Shift untuk sebelumnya"; }
-                            Shortcut { keys: "Panah atas"; does: "Edit pesan terakhirmu, saat kolom tulis kosong"; }
-                            Shortcut { keys: "Ctrl+,"; does: "Buka pengaturan"; }
+                            Shortcut { keys: "Esc"; does: @tr("Keluar dari chat"); }
+                            Shortcut { keys: "Ctrl+F"; does: @tr("Cari chat atau pesan"); }
+                            Shortcut { keys: "Ctrl+Shift+F"; does: @tr("Cari di chat yang terbuka"); }
+                            Shortcut { keys: "Ctrl+N"; does: @tr("Chat baru"); }
+                            Shortcut { keys: "Ctrl+Tab"; does: @tr("Chat berikutnya, tambah Shift untuk sebelumnya"); }
+                            Shortcut { keys: @tr("Panah atas"); does: @tr("Edit pesan terakhirmu, saat kolom tulis kosong"); }
+                            Shortcut { keys: "Ctrl+,"; does: @tr("Buka pengaturan"); }
                         }
                         if root.page == 8: VerticalLayout {
                             padding: 10px;
                             spacing: 10px;
                             HorizontalLayout { alignment: start; Logo { width: 72px; height: 72px; } }
                             Text { text: "Walrust " + Bridge.version; color: Theme.ink; font-size: 17px; font-weight: 600; }
-                            Note { text: "Aplikasi tidak resmi, tidak berafiliasi dengan WhatsApp."; }
-                            Note { text: "Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari Walrust menghapus semuanya."; }
-                            HorizontalLayout { alignment: start; TextButton { label: "Kode sumber"; clicked => { Bridge.open-link("https://github.com/bahyra26/walrust"); } } }
+                            Note { text: @tr("Aplikasi tidak resmi, tidak berafiliasi dengan WhatsApp."); }
+                            Note { text: @tr("Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari Walrust menghapus semuanya."); }
+                            HorizontalLayout { alignment: start; TextButton { label: @tr("Kode sumber"); clicked => { Bridge.open-link("https://github.com/bahyra26/walrust"); } } }
                         }
                     }
                 }

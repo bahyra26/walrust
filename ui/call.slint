@@ -1,0 +1,78 @@
+import { Theme, Icon, Avatar } from "theme.slint";
+import { Bridge, CallView } from "bridge.slint";
+import { Glyphs } from "menu.slint";
+
+component Round inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <color> fill;
+    in property <color> ink: white;
+    callback clicked();
+    width: 42px;
+    height: 42px;
+    border-radius: 21px;
+    background: hit.has-hover ? root.fill.mix(black, 88%) : root.fill;
+    border-width: keys.has-focus ? 2px : 0px;
+    border-color: Theme.ink;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    Icon { width: 20px; height: 20px; commands: root.icon; stroke: root.ink; }
+}
+
+// A call that rings or goes on. Chatting is still possible below it.
+export component CallCard inherits Rectangle {
+    property <CallView> call: Bridge.call;
+    property <int> seconds;
+    height: 72px;
+    border-radius: 18px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #00000050;
+    accessible-role: groupbox;
+    accessible-label: root.call.name + ", " + root.state-name;
+    property <string> state-name: root.call.stage == 0 ? root.call.what
+        : root.call.stage == 1 ? @tr("Menelepon…")
+        : root.call.stage == 2 ? @tr("Berdering…")
+        : root.call.stage == 3 ? @tr("Menyambungkan…")
+        : floor(root.seconds / 60) + "." + (mod(root.seconds, 60) < 10 ? "0" : "") + mod(root.seconds, 60);
+    TouchArea { }
+    Timer { interval: 1s; running: root.call.stage == 4; triggered => { root.seconds += 1; } }
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+        Avatar { width: 44px; height: 44px; chat: root.call.chat; initials: root.call.initials; tint: root.call.tint; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.call.name; color: Theme.ink; font-size: 15px; font-weight: 600; overflow: elide; }
+            Text { text: root.call.stage == 0 && !root.call.can-answer ? root.state-name + @tr(". Angkat di HP.") : root.state-name; color: Theme.muted; font-size: 13px; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                if root.call.stage == 4: Round {
+                    label: root.call.muted ? @tr("Nyalakan mikrofon") : @tr("Matikan mikrofon");
+                    fill: root.call.muted ? Theme.ink : Theme.field;
+                    ink: root.call.muted ? Theme.panel : Theme.ink;
+                    icon: root.call.muted ? "M 12 4 A 3 3 0 0 1 15 7 V 11.5 M 9 9 V 11.5 A 3 3 0 0 0 13 14.3 M 6 11.5 A 6 6 0 0 0 15.8 16.2 M 18 11.5 A 6 6 0 0 1 17.6 13.6 M 12 17.5 V 20.5 M 4 4 L 20 20" : "M 12 4 A 3 3 0 0 1 15 7 V 11.5 A 3 3 0 0 1 9 11.5 V 7 A 3 3 0 0 1 12 4 M 6 11.5 A 6 6 0 0 0 18 11.5 M 12 17.5 V 20.5";
+                    clicked => { Bridge.mute-call(!root.call.muted); }
+                }
+                if root.call.stage == 0 && root.call.can-answer: Round { label: @tr("Angkat"); fill: #14804a; icon: Glyphs.phone; clicked => { Bridge.answer-call(); } }
+                Round { label: root.call.stage == 0 ? @tr("Tolak") : @tr("Akhiri panggilan"); fill: #c4314b; icon: "M 3.5 14 C 8 9.5 16 9.5 20.5 14 L 18.5 17 L 15 15.3 V 12.8 C 13 12.2 11 12.2 9 12.8 V 15.3 L 5.5 17 Z"; clicked => { Bridge.end-call(); } }
+            }
+        }
+    }
+}

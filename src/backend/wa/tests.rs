@@ -785,6 +785,93 @@ fn only_new_messages_from_others_in_unmuted_chats_notify() {
 }
 
 #[test]
+fn a_missed_call_is_told_once_and_an_answered_one_not() {
+    with_engine(|e, updates| {
+        e.ring("c1", &jid(RANI), None, false, None).unwrap();
+        e.ring("c1", &jid(RANI), None, false, None).unwrap();
+        e.ring("own", &jid(ME), None, false, None).unwrap();
+        let rings = |u: &UiUpdate| matches!(u, UiUpdate::Ringing { .. });
+        assert_eq!(updates.try_iter().filter(rings).count(), 1);
+        e.call_over("c1", true, T).unwrap();
+        e.call_over("c1", true, T).unwrap();
+        let notice = |u: &UiUpdate| matches!(u, UiUpdate::Notice { .. });
+        assert_eq!(updates.try_iter().filter(notice).count(), 1);
+        assert_eq!(e.all(RANI)[0].kind, Kind::Call);
+        assert_eq!(e.store.chats().unwrap()[0].unread, 0);
+        // Taken on the phone.
+        e.ring("c2", &jid(RANI), None, true, None).unwrap();
+        e.call_over("c2", false, T).unwrap();
+        assert_eq!(updates.try_iter().filter(notice).count(), 0);
+        assert_eq!(e.all(RANI).len(), 1);
+        // The connection is gone: what still rings must stop.
+        e.ring("c3", &jid(RANI), None, false, None).unwrap();
+        e.stop_ringing();
+        let over = |u: &UiUpdate| matches!(u, UiUpdate::RingingOver(_));
+        assert_eq!(updates.try_iter().filter(over).count(), 1);
+    });
+}
+
+#[test]
+fn a_reaction_to_our_message_is_told_unless_the_chat_is_muted() {
+    with_engine(|e, updates| {
+        e.receive(inbound(RANI, ME, "", "m1", wa::Message::text("jadi ya")));
+        let told = |id: &str, e: &mut Engine| {
+            let emoji = reaction(key(false, None, "m1"), "👍");
+            e.receive(inbound(RANI, RANI, "", id, emoji));
+            let mut bodies = updates.try_iter().filter_map(|u| match u {
+                UiUpdate::Notice { body, discreet, .. } => Some((body, discreet)),
+                _ => None,
+            });
+            bodies.next()
+        };
+        let (body, discreet) = told("r1", e).expect("told");
+        assert!(body.contains("👍") && body.contains("jadi ya"), "{body}");
+        assert!(!discreet.contains("jadi ya"), "{discreet}");
+        e.store.set_muted(RANI, i64::MAX).unwrap();
+        assert_eq!(told("r2", e), None);
+    });
+}
+
+#[test]
+fn a_saved_contact_gets_its_name_and_a_wrong_number_a_reason() {
+    with_engine(|e, updates| {
+        e.receive(inbound(RANI, RANI, "", "m1", wa::Message::text("hai")));
+        e.input(From::ContactKept(RANI.into(), "Rani Kos".into()))
+            .unwrap();
+        assert_eq!(e.store.chats().unwrap()[0].name, "Rani Kos");
+        assert!(e.store.is_saved(RANI).unwrap());
+        assert!(
+            updates
+                .try_iter()
+                .any(|u| matches!(u, UiUpdate::ContactSaved))
+        );
+        for (who, name) in [
+            ("abc", "Dina"),
+            ("+62 812 3456 7890", "  "),
+            (RANI_LID, "Dina"),
+        ] {
+            e.save_contact(who, name.into(), true).unwrap();
+            let told = updates.try_iter().any(|u| matches!(u, UiUpdate::Error(_)));
+            assert!(told, "{who}");
+        }
+        e.input(From::ContactKept(RANI.into(), String::new()))
+            .unwrap();
+        assert!(!e.store.is_saved(RANI).unwrap());
+    });
+}
+
+#[test]
+fn a_number_with_dots_is_never_taken_for_a_name() {
+    with_engine(|e, _| {
+        let mut c = wa::Conversation::default();
+        c.id = RANI.into();
+        c.name = Some("+62∙∙∙∙∙∙∙22".into());
+        e.ingest(|i| i.history(&c)).unwrap();
+        assert_eq!(e.store.chat_name(RANI).unwrap(), "+628222");
+    });
+}
+
+#[test]
 fn mute_times_come_in_two_units() {
     assert_eq!(ingest::muted_until(-1), i64::MAX);
     assert_eq!(ingest::muted_until(1_767_225_600_000), 1_767_225_600);

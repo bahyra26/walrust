@@ -5,7 +5,7 @@ import { Bridge } from "bridge.slint";
 export component Forward inherits Rectangle {
     background: #000000.with-alpha(0.5);
     accessible-role: groupbox;
-    accessible-label: "Teruskan pesan";
+    accessible-label: @tr("Teruskan pesan");
     init => { search.focus(); }
     TouchArea { clicked => { Bridge.forward-cancel(); } }
     FocusScope {
@@ -26,7 +26,7 @@ export component Forward inherits Rectangle {
                 spacing: 10px;
                 HorizontalLayout {
                     padding-left: 20px;
-                    Text { text: "Teruskan ke"; color: Theme.ink; font-size: 18px; font-weight: 700; }
+                    Text { text: @tr("Teruskan ke"); color: Theme.ink; font-size: 18px; font-weight: 700; }
                 }
                 HorizontalLayout {
                     padding-left: 16px;
@@ -37,7 +37,7 @@ export component Forward inherits Rectangle {
                         background: Theme.field;
                         border-width: search.has-focus ? 2px : 0px;
                         border-color: Theme.accent;
-                        Text { x: 12px; text: "Cari chat"; color: Theme.muted; font-size: 14px; visible: search.text == ""; accessible-role: none; }
+                        Text { x: 12px; text: @tr("Cari chat"); color: Theme.muted; font-size: 14px; visible: search.text == ""; accessible-role: none; }
                         search := TextInput {
                             x: 12px;
                             width: parent.width - 24px;
@@ -48,7 +48,7 @@ export component Forward inherits Rectangle {
                             selection-background-color: Theme.accent;
                             selection-foreground-color: Theme.on-accent;
                             font-size: 14px;
-                            accessible-label: "Cari chat";
+                            accessible-label: @tr("Cari chat");
                             edited => { Bridge.forward-query(self.text); }
                             accepted => { if Bridge.forward-picked > 0 { Bridge.forward-send(); } }
                         }
@@ -56,7 +56,7 @@ export component Forward inherits Rectangle {
                 }
                 ListView {
                     vertical-stretch: 1;
-                    accessible-label: "Pilih chat";
+                    accessible-label: @tr("Pilih chat");
                     for c in Bridge.forward-chats: Rectangle {
                         height: 54px;
                         accessible-role: checkbox;
@@ -97,9 +97,9 @@ export component Forward inherits Rectangle {
                     alignment: end;
                     spacing: 8px;
                     padding-right: 16px;
-                    TextButton { label: "Batal"; clicked => { Bridge.forward-cancel(); } }
+                    TextButton { label: @tr("Batal"); clicked => { Bridge.forward-cancel(); } }
                     if Bridge.forward-picked > 0: TextButton {
-                        label: "Teruskan ke " + Bridge.forward-picked + " chat";
+                        label: @tr("Teruskan ke ") + Bridge.forward-picked + @tr(" chat");
                         fill: Theme.accent;
                         ink: Theme.on-accent;
                         clicked => { Bridge.forward-send(); }

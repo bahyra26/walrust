@@ -14,6 +14,8 @@ pub(super) struct Pictures {
     pub(super) shown: HashMap<i32, Shown>,
     pub(super) waiting: HashSet<i32>,
     pub(super) failed: HashSet<i32>,
+    /// Small and round, and whether made from a preview.
+    pub(super) round: HashMap<i32, (Image, bool)>,
     pub(super) clock: u64,
 }
 
@@ -55,6 +57,24 @@ impl Pictures {
         }
     }
 
+    /// Empty until the picture is there.
+    pub(super) fn thumb(&mut self, id: i32) -> Image {
+        if let Some((image, false)) = self.round.get(&id) {
+            return image.clone();
+        }
+        let image = self.get(id).image;
+        let Some(preview) = self.shown.get(&id).map(|s| s.preview) else {
+            return Image::default();
+        };
+        let small = round_thumb(&image);
+        // Only those of one day are asked for, but the app can run for weeks.
+        if self.round.len() > 200 {
+            self.round.clear();
+        }
+        self.round.insert(id, (small.clone(), preview));
+        small
+    }
+
     pub(super) fn add(&mut self, p: Picture) {
         let id = p.row as i32;
         if !p.preview {
@@ -86,6 +106,7 @@ impl Pictures {
         self.shown.clear();
         self.waiting.clear();
         self.failed.clear();
+        self.round.clear();
     }
 }
 
@@ -133,6 +154,51 @@ impl Avatars {
         self.shown.clear();
         self.waiting.clear();
     }
+}
+
+/// The middle of a picture as a small circle.
+fn round_thumb(image: &Image) -> Image {
+    const SIDE: u32 = 80;
+    let Some(from) = image.to_rgba8() else {
+        return Image::default();
+    };
+    let (w, h) = (from.width(), from.height());
+    let side = w.min(h);
+    if side == 0 {
+        return Image::default();
+    }
+    let pixels = from.as_slice();
+    let mut rgb = Vec::with_capacity((SIDE * SIDE * 3) as usize);
+    for i in 0..SIDE * SIDE {
+        // The average of what falls on this pixel.
+        let at = |i: u32| {
+            (
+                i * side / SIDE,
+                ((i + 1) * side / SIDE).max(i * side / SIDE + 1),
+            )
+        };
+        let ((x0, x1), (y0, y1)) = (at(i % SIDE), at(i / SIDE));
+        let (left, top) = ((w - side) / 2, (h - side) / 2);
+        let mut sum = [0u32; 3];
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = pixels[((top + y) * w + left + x) as usize];
+                for (sum, part) in sum.iter_mut().zip([p.r, p.g, p.b]) {
+                    *sum += u32::from(part);
+                }
+            }
+        }
+        rgb.extend(sum.map(|s| (s / ((x1 - x0) * (y1 - y0))) as u8));
+    }
+    round_image(&Picture {
+        row: 0,
+        width: SIDE,
+        height: SIDE,
+        rgb,
+        alpha: false,
+        preview: false,
+        full: false,
+    })
 }
 
 /// Cut to a circle here: the renderer cannot do that.

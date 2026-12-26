@@ -1,6 +1,7 @@
 //! Everything we send, one at a time so messages keep their order.
 use super::{Client, From, files, status};
-use crate::model::{Kind, Media, MessageKey, Quote};
+use crate::lang::t;
+use crate::model::{Kind, Media, MessageKey, Paper, Quote};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use whatsapp_rust::PinDuration;
@@ -53,6 +54,8 @@ pub enum Job {
         id: String,
         body: String,
         media: Option<Media>,
+        /// For words without a file.
+        paper: Paper,
         people: status::People,
     },
     Online(bool),
@@ -139,17 +142,19 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
         } => {
             let id = MessageId::new(&target.id).map_err(|_| None)?;
             let to = MessageRef::new(&chat, id, author.as_ref(), author.is_none())
-                .map_err(|_| Some("Pesan ini tidak bisa diubah."))?;
+                .map_err(|_| Some(t("Pesan ini tidak bisa diubah.")))?;
             let (sent, problem) = match &change {
                 Change::React(emoji) => (
                     client.send_reaction(&to, emoji).await.is_ok(),
-                    "Reaksi gagal dikirim. Coba lagi.",
+                    t("Reaksi gagal dikirim. Coba lagi."),
                 ),
                 Change::Edit { body, mentions } => {
                     let new = text_message(body.clone(), mentions.clone(), None, None);
                     (
                         client.edit_message(EditRequest::new(to, new)).await.is_ok(),
-                        "Pesan gagal diedit. WhatsApp hanya mengizinkannya dalam 15 menit setelah terkirim.",
+                        t(
+                            "Pesan gagal diedit. WhatsApp hanya mengizinkannya dalam 15 menit setelah terkirim.",
+                        ),
                     )
                 }
                 Change::Pin(on) => {
@@ -157,12 +162,13 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
                         true => client.pin_message(&to, PinDuration::Days30).await,
                         false => client.unpin_message(&to).await,
                     };
-                    let problem = "Sematan gagal diubah. Di grup, mungkin hanya admin yang boleh.";
+                    let problem =
+                        t("Sematan gagal diubah. Di grup, mungkin hanya admin yang boleh.");
                     (sent.is_ok(), problem)
                 }
                 Change::Revoke => (
                     client.revoke_message(&to).await.is_ok(),
-                    "Pesan gagal dihapus untuk semua orang.",
+                    t("Pesan gagal dihapus untuk semua orang."),
                 ),
             };
             if sent {
@@ -206,8 +212,12 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
             id,
             body,
             media,
+            paper,
             people,
-        } => ok(status::send(client, &id, body, media, &people).await, None),
+        } => {
+            let sent = status::send(client, &id, body, media, paper, &people).await;
+            ok(sent, None)
+        }
         Job::Online(online) => {
             let presence = client.presence();
             let sent = if online {

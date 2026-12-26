@@ -27,6 +27,10 @@ Walrust works out the shades for light and dark itself. `cargo test look` tells 
 
 You can also share a theme without code: copy it in Settings > Tampilan and paste it in an issue.
 
+## Add a language
+
+Copy `lang/en/LC_MESSAGES/walrust.po` to a folder named after the language code and translate every `msgstr`. Add it to `FILES` in [`src/lang.rs`](src/lang.rs) and to the choices in [`ui/settings.slint`](ui/settings.slint). `cargo test lang` lists what is missing.
+
 ## Where things are
 
 | Folder | What |

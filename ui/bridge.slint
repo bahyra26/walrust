@@ -4,12 +4,34 @@ export struct ChatRow {
     // Of our own last message, as in `MessageRow`; -2 if it is not ours.
     status: int, marked: bool, pinned: bool, archived: bool, muted: bool,
 }
+// One line of a menu; `line` draws a separator instead.
+export struct MenuRow { label: string, action: string, icon: string, danger: bool, line: bool, hidden: bool }
+// Someone with status updates. `ring-new` and `ring-old` draw the parts of the ring.
+export struct StoryRow {
+    id: string, name: string, initials: string, tint: int, time: string,
+    ring-new: string, ring-old: string,
+    // The latest one: a picture (-1 for none), or else words on a colour.
+    media-id: int, text: string, color: color, dark-text: bool,
+}
+// The update being looked at. kind: 0 words, 1 photo, 3 video, 4 sound, 5 anything else
+// state: -1 failed, 0 pending, 1 sent
+export struct StoryView {
+    id: string, name: string, initials: string, tint: int, mine: bool, time: string,
+    kind: int, media-id: int, text: string, color: color, dark-text: bool, font: int,
+    index: int, count: int, state: int,
+}
 export struct PersonRow { id: string, name: string, number: string, initials: string, tint: int }
-export struct MemberRow { name: string, initials: string, tint: int, admin: bool, me: bool, id: string }
+// A line of three photos and videos, or the name of a month.
+// stage: 0 rings here, 1 calling, 2 rings there, 3 connecting, 4 talking
+export struct CallView { chat: string, name: string, initials: string, tint: int, what: string, stage: int, can-answer: bool, muted: bool }
+export struct ShelfItem { id: int, index: int, length: string }
+export struct ShelfRow { month: string, items: [ShelfItem] }
+export struct SharedItem { name: string, detail: string, index: int }
+export struct MemberRow { number: string, name: string, initials: string, tint: int, admin: bool, me: bool, id: string }
 // `audience`: 0 everyone, 1 contacts, 2 contacts with exceptions, 3 nobody
 export struct PrivacyRow { title: string, audience: int }
 export struct VoteRow { name: string, votes: int, picked: bool }
-export struct ForwardRow { id: string, name: string, initials: string, tint: int, picked: bool }
+export struct ForwardRow { id: string, number: string, name: string, initials: string, tint: int, picked: bool }
 export struct ResultRow { chat: string, name: string, preview: string, time: string }
 export struct MessageRow {
     // Not empty: a day separator, and nothing else is set but `unread`, which makes it a mark.
@@ -36,6 +58,8 @@ export struct Settings {
     theme: int, notify: bool, preview: bool, enter-sends: bool, keep-running: bool, text-size: int,
     // 0 to 4 as `Theme.wall`, 5 a photo
     wallpaper: int, doodles: bool, accent: color, language: int,
+    // What the app is written in, and minutes until it locks itself (0 for never).
+    shown-in: int, lock-after: int,
 }
 // Colours made from the chosen one, for light and dark.
 export struct Look {
@@ -55,7 +79,6 @@ export global Bridge {
     in property <string> current-initials;
     in property <int> current-tint;
     in property <string> current-kind;
-    out property <bool> is-status: current-id == "status@broadcast";
     // Channels can only be read.
     in property <bool> read-only;
     in property <Connection> connection;
@@ -82,6 +105,14 @@ export global Bridge {
     callback theme-code() -> string;
     callback use-theme(text: string) -> bool;
     callback pick-wallpaper();
+    // The password in front of the window.
+    in property <bool> lock-known;
+    in property <bool> has-lock;
+    in property <bool> locked;
+    in property <string> lock-problem;
+    callback lock();
+    callback unlock(word: string);
+    callback set-lock(old: string, new: string);
     in-out property <bool> settings-open;
     // -1 for the list of pages
     in-out property <int> settings-page: -1;
@@ -126,8 +157,46 @@ export global Bridge {
     callback find-step(delta: int);
 
     in property <int> unread-chats;
-    in property <[PersonRow]> statuses;
-    callback open-status(index: int);
+    pure callback menu-step(rows: [MenuRow], from: int, delta: int) -> int;
+
+    // Status updates, of those with something new and of the others.
+    in property <[StoryRow]> stories-new;
+    in property <[StoryRow]> stories-seen;
+    in property <StoryRow> story-mine;
+    in property <bool> has-story;
+    // Of a person, or with "" our own.
+    callback open-story(id: string);
+    callback close-story();
+    callback story-step(delta: int);
+    callback story-reply(text: string);
+    callback story-delete();
+    callback story-retry();
+    callback story-play();
+    in property <bool> story-open;
+    in property <StoryView> story: { media-id: -1 };
+    in property <[PersonRow]> story-views;
+    // Writing one, and what it can look like.
+    in-out property <bool> story-writing;
+    in property <[color]> story-colors;
+    in property <[int]> story-fonts;
+    in property <string> story-audience;
+    callback post-story(text: string, color: int, font: int) -> bool;
+    callback story-closed();
+    pure callback join(text: string, cursor: int, added: string) -> string;
+    // Photos and videos before they are posted.
+    callback pick-story-files();
+    in property <int> story-files;
+    in property <int> story-file;
+    in property <string> story-file-name;
+    in property <bool> story-is-video;
+    in property <image> story-preview;
+    in property <string> story-caption;
+    callback story-file-step(delta: int, caption: string);
+    callback drop-story-files();
+    callback post-story-files(caption: string);
+    // Like `picture`, but small and round.
+    pure callback thumb(id: int, version: int) -> image;
+    out property <image> no-image;
     in property <string> version;
     in property <string> me-id;
     in property <string> me-name;
@@ -140,6 +209,11 @@ export global Bridge {
     callback close-settings();
     callback change-settings(new: Settings);
     callback change-autostart(on: bool);
+    // Why notifications stay off the screen: 0 they do not, 1 do not disturb, 2 turned off in Windows
+    in property <int> silence;
+    callback check-silence();
+    callback try-notification();
+    callback open-notification-settings();
 
     // Like `picture`, for the photo of a person or group. Empty without one.
     in property <int> avatar-version;
@@ -156,7 +230,39 @@ export global Bridge {
     callback delete-for-me();
 
     in property <bool> info-open;
+    in property <string> info-id;
+    in property <string> info-name;
+    in property <string> info-number;
+    in property <string> info-initials;
+    in property <int> info-tint;
+    in property <bool> info-is-group;
+    // The name comes from the address book.
+    in property <bool> info-saved;
+    // Someone in the group that is open, whose page comes back after this one.
+    in property <bool> info-from-group;
+    callback info-back();
+    callback open-person(id: string, name: string);
+    callback view-photo-of(id: string, name: string);
     in property <string> info-about;
+    in property <styled-text> info-about-styled;
+    // Of an existing chat, or with "" a new one.
+    in property <bool> contact-open;
+    in property <string> contact-id;
+    in property <string> contact-name;
+    callback open-contact-form(id: string, name: string);
+    callback close-contact-form();
+    callback save-contact(who: string, name: string, on-phone: bool);
+    callback forget-contact(id: string);
+    callback open-meta();
+    callback start-call(id: string);
+    callback answer-call();
+    // Also declines one that rings.
+    callback end-call();
+    callback mute-call(on: bool);
+    in property <bool> calling;
+    in property <CallView> call;
+    // The open chat is with one person.
+    in property <bool> can-call;
     in property <bool> info-blocked;
     in property <[MemberRow]> info-members;
     in property <bool> info-admin;
@@ -169,10 +275,22 @@ export global Bridge {
     callback leave-group();
 
     in property <bool> shared-open;
-    in property <[ResultRow]> shared;
+    // 0 photos and videos, 1 documents, 2 links
+    in-out property <int> shared-tab;
+    in property <int> shared-total;
+    in property <int> shared-media-count;
+    in property <[int]> shared-first;
+    in property <[ShelfRow]> shared-media;
+    in property <[SharedItem]> shared-documents;
+    in property <[SharedItem]> shared-links;
     callback open-shared();
-    callback close-shared();
-    callback open-shared-item(index: int);
+    callback close-shared(back: bool);
+    // Opens the file, or shows its message in the chat.
+    callback open-shared-media(index: int, in-chat: bool);
+    // The right mouse button was let go here.
+    in property <length> right-x;
+    in property <length> right-y;
+    in property <int> right-clicks;
 
     // Choosing people, for a new group or to add to the open one.
     in property <bool> pick-open;

@@ -1,6 +1,6 @@
 [package]
 name = "walrust"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-only"
@@ -17,7 +17,11 @@ open = "5"
 qrcode = { version = "0.14", default-features = false }
 rfd = { version = "0.18", default-features = false }
 rusqlite = { version = "0.43", features = ["bundled"] }
+# Which language Windows speaks. Slint uses it already.
+sys-locale = "0.3"
 tokio = { version = "1", features = ["macros", "net", "io-util", "rt-multi-thread", "sync", "time"] }
+# Checks the password of the window. The one rustls uses.
+ring = "0.17"
 # For the AI helper only. The WhatsApp library uses all three already.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1"
@@ -25,7 +29,8 @@ ureq = { version = "3", default-features = false, features = ["rustls-no-provide
 # Encodes voice messages. Rust only, so building needs no C toolchain for it.
 unsafe-libopus = "0.2"
 # Pinned: the WhatsApp protocol library changes its API between releases.
-whatsapp-rust = "=0.9.0"
+# The pure Rust call codec; the other one needs a C toolchain.
+whatsapp-rust = { version = "=0.9.0", features = ["voip-mlow", "voip-relay-native"] }
 
 # Software renderer only: about 8 MB instead of 135 MB with the GPU one (see bench/).
 slint = { version = "=1.19.1", default-features = false, features = [
@@ -47,6 +52,10 @@ winresource = "0.1"
 [profile.dev]
 debug = "line-tables-only"
 [profile.dev.package."*"]
+debug = false
+# Checking a password is slow on purpose, but not that slow.
+[profile.dev.package.ring]
+opt-level = 3
 debug = false
 
 # Small everywhere, fast where frames are drawn, photos decoded and text searched.

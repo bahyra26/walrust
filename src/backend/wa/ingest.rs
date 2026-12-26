@@ -1,11 +1,12 @@
 //! Turns what WhatsApp sends into changes in the store. No network and no clock here,
 //! so all of it can be tested with made-up messages.
 use super::files;
-use crate::model::{Kind, Media, MessageKey, NewMessage, STATUS, Status};
+use crate::model::{Kind, Media, MessageKey, NewMessage, Paper, STATUS, Status};
 use crate::store::Store;
 use rusqlite::Result;
 use std::collections::BTreeSet;
 use whatsapp_rust::prelude::{InboundMessage, MessageExt};
+use whatsapp_rust::waproto::protobuf::Enumeration;
 use whatsapp_rust::waproto::protobuf::Message as _;
 use whatsapp_rust::waproto::whatsapp as wa;
 use whatsapp_rust::{Jid, Server};
@@ -35,6 +36,10 @@ pub struct Effects {
     pub unnamed_groups: BTreeSet<String>,
     /// New messages from others that arrived just now.
     pub arrived: Vec<MessageKey>,
+    /// The same, but sent while we were away.
+    pub missed: Vec<MessageKey>,
+    /// Our message, and who just reacted to it with what.
+    pub reacted: Vec<(MessageKey, String, String)>,
     pub votes: Vec<Vote>,
     /// `(chat, person)` who just sent something, so is no longer typing.
     pub spoke: Vec<(String, String)>,
@@ -42,7 +47,8 @@ pub struct Effects {
 
 /// Direct chats, groups and status updates; no channels.
 pub fn supported(chat: &Jid) -> bool {
-    matches!(chat.server, Server::Pn | Server::Lid | Server::Group) || is_status(chat)
+    let people = [Server::Pn, Server::Lid, Server::Group, Server::Bot];
+    people.contains(&chat.server) || is_status(chat)
 }
 
 /// What a post of a channel is; `None` if there is nothing to show.
@@ -336,7 +342,7 @@ impl Ingest<'_> {
             .map(|s| timestamp + i64::from(s));
         let media =
             files::describe(m.message.get_base_message()).filter(|_| !m.message.is_view_once());
-        let arrived = self.effects.arrived.len();
+        let (arrived, reacted) = (self.effects.arrived.len(), self.effects.reacted.len());
         let status = is_status(&source.chat);
         let expires_at = match status {
             true => Some(timestamp + STATUS_SHOWN),
@@ -355,11 +361,34 @@ impl Ingest<'_> {
             self.store.set_unread(STATUS, 0)?;
             self.effects.arrived.truncate(arrived);
         }
+        if status {
+            self.paper(&key, &m.message)?;
+        }
         if m.info.is_offline {
-            // Sent while we were away: counted as unread, but not worth a sound each.
-            self.effects.arrived.truncate(arrived);
+            // Sent while we were away: told together, not with a sound each.
+            let missed = self.effects.arrived.split_off(arrived);
+            self.effects.missed.extend(missed);
+            self.effects.reacted.truncate(reacted);
         }
         Ok(())
+    }
+
+    /// What a status in words is written on.
+    fn paper(&self, key: &MessageKey, m: &wa::Message) -> Result<()> {
+        let base = m.get_base_message();
+        let Some(t) = base.extended_text_message.as_option() else {
+            return Ok(());
+        };
+        match t.background_argb {
+            Some(color) => self.store.set_paper(
+                key,
+                Paper {
+                    color: color & 0xff_ffff,
+                    font: t.font.map_or(0, |f| Enumeration::to_i32(&f)),
+                },
+            ),
+            None => Ok(()),
+        }
     }
 
     /// Keeps what is needed to show a poll and to read its votes.
@@ -507,7 +536,13 @@ impl Ingest<'_> {
             Content::React(target, emoji) => {
                 let author = self.reaction_target(&from, target)?;
                 let id = target.id.as_deref().unwrap_or_default();
-                self.store.react(&key(author, id), &from.sender, emoji)?
+                let target = key(author, id);
+                let new = self.store.react(&target, &from.sender, emoji)?;
+                if new && target.from_me() && !from.sender.is_empty() && !emoji.is_empty() {
+                    let reacted = (target, from.sender.clone(), emoji.to_string());
+                    self.effects.reacted.push(reacted);
+                }
+                new
             }
             Content::Vote(target, vote) => {
                 let author = self.reaction_target(&from, target)?;
@@ -572,6 +607,8 @@ impl Ingest<'_> {
         let chat = self.chat_id(&id(&jid))?;
         let known = self.store.has_chat(&chat)?;
         let name = c.name.as_deref().or(c.display_name.as_deref());
+        // A stranger's number with dots in the middle; the whole one is known.
+        let name = name.filter(|n| !n.contains("∙∙"));
         self.chat_exists(&chat, name.unwrap_or_default(), is_group)?;
         self.store
             .set_expiration(&chat, c.ephemeral_expiration.unwrap_or(0))?;
@@ -659,7 +696,11 @@ impl Ingest<'_> {
                     sender,
                     address,
                 };
-                return self.apply(from, message_id, timestamp, other, None, None);
+                let reacted = self.effects.reacted.len();
+                self.apply(from, message_id, timestamp, other, None, None)?;
+                // Old news.
+                self.effects.reacted.truncate(reacted);
+                return Ok(());
             }
         };
         let (kind, body, context) = message;
@@ -694,6 +735,9 @@ impl Ingest<'_> {
             self.poll(&key, message, m.message_secret.as_deref())?;
             self.preview(&key, message)?;
             self.history_votes(&key, chat, m)?;
+            if status {
+                self.paper(&key, message)?;
+            }
         }
         for r in &m.reactions {
             let who = match (r.key.from_me, r.key.participant.as_deref().and_then(parse)) {

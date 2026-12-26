@@ -1,6 +1,9 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, TextButton, IconButton, Logo } from "theme.slint";
-import { Bridge, Connection, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow } from "bridge.slint";
+import { Bridge, Connection, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
+import { StatusList, StatusHome, StatusWriter, StatusFiles, StatusViewer } from "status.slint";
+import { CallCard } from "call.slint";
+import { LockScreen } from "lock.slint";
 import { ChatList } from "chat_list.slint";
 import { Conversation } from "conversation.slint";
 import { Login } from "login.slint";
@@ -8,20 +11,21 @@ import { Forward } from "forward.slint";
 import { Viewer } from "viewer.slint";
 import { SettingsPage } from "settings.slint";
 import { Rail } from "rail.slint";
-import { InfoPage, StartPage, SharedPage, PickPage, PollPage, VotePage, DigestPage } from "pages.slint";
+import { InfoPage, SharedPage, ContactPage } from "info.slint";
+import { StartPage, PickPage, PollPage, VotePage, DigestPage } from "pages.slint";
 
-export { Bridge, Connection, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, Palette }
+export { Theme, Bridge, Connection, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, Palette }
 
 export component Tray inherits SystemTrayIcon {
     in property <int> unread;
     callback open();
     callback quit();
     icon: @image-url("../assets/logo.png");
-    tooltip: root.unread > 0 ? "Walrust: " + root.unread + " chat belum dibaca" : "Walrust";
+    tooltip: root.unread > 0 ? @tr("Walrust: ") + root.unread + @tr(" chat belum dibaca") : "Walrust";
     clicked => { root.open(); }
     Menu {
-        MenuItem { title: "Buka Walrust"; activated => { root.open(); } }
-        MenuItem { title: "Tutup Walrust"; activated => { root.quit(); } }
+        MenuItem { title: @tr("Buka Walrust"); activated => { root.open(); } }
+        MenuItem { title: @tr("Tutup Walrust"); activated => { root.quit(); } }
     }
 }
 
@@ -59,7 +63,7 @@ component Confirm inherits Rectangle {
                     alignment: end;
                     spacing: 8px;
                     padding-top: 10px;
-                    cancel := TextButton { label: "Batal"; clicked => { root.cancelled(); } }
+                    cancel := TextButton { label: @tr("Batal"); clicked => { root.cancelled(); } }
                     if root.more != "": TextButton { label: root.more; fill: Theme.danger; ink: Theme.dark ? #2b0804 : white; clicked => { root.chose-more(); } }
                     if root.action != "": TextButton { label: root.action; fill: Theme.danger; ink: Theme.dark ? #2b0804 : white; clicked => { root.confirmed(); } }
                 }
@@ -95,8 +99,8 @@ export component AppWindow inherits Window {
     public function set-composer(text: string) { conversation.set-composer(text); }
     public function set-composer-at(text: string, cursor: int) { conversation.set-composer-at(text, cursor); }
     // Keys must not go to the writing field of a chat that is closed.
-    public function focus-window() { keys.focus(); }
-    public function focus-composer() { conversation.focus-composer(); }
+    public function focus-window() { if !Bridge.locked && Bridge.lock-known { keys.focus(); } }
+    public function focus-composer() { if !Bridge.locked && Bridge.lock-known { conversation.focus-composer(); } }
 
     Timer { interval: 200ms; running: Bridge.recording || (Bridge.playing-id >= 0 && !Bridge.paused); triggered => { Bridge.tick(); } }
     clipboard := TextInput { x: -100px; width: 1px; height: 1px; opacity: 0; single-line: false; accessible-role: none; }
@@ -104,6 +108,7 @@ export component AppWindow inherits Window {
     public function copy(t: string) { clipboard.text = t; clipboard.select-all(); clipboard.copy(); }
 
     keys := FocusScope {
+        visible: !Bridge.locked && Bridge.lock-known;
         // Whatever is open on top, or being written, takes Escape first.
         key-pressed(e) => {
             if e.text == Key.Escape && Bridge.selecting { Bridge.stop-select(); return accept; }
@@ -113,9 +118,10 @@ export component AppWindow inherits Window {
         }
         capture-key-pressed(e) => {
             if e.modifiers.control && e.text == "," && Bridge.connection != Connection.logged-out { Bridge.open-settings(); return accept; }
+            if e.modifiers.control && (e.text == "l" || e.text == "L") && Bridge.has-lock { Bridge.lock(); return accept; }
             if e.modifiers.control && e.text == "n" && Bridge.connection != Connection.logged-out { Bridge.open-start(); return accept; }
             if e.modifiers.control && e.modifiers.shift && (e.text == "f" || e.text == "F") && root.chat-open { Bridge.open-find(); return accept; }
-            if e.modifiers.control && e.text == "f" { chats.focus-search(); return accept; }
+            if e.modifiers.control && e.text == "f" { if Bridge.filter == 6 { Bridge.set-filter(0); } chats.focus-search(); return accept; }
             if e.modifiers.control && (e.text == Key.Tab || e.text == Key.Backtab) {
                 Bridge.step-chat(e.modifiers.shift ? -1 : 1);
                 return accept;
@@ -131,22 +137,28 @@ export component AppWindow inherits Window {
             ask-log-out => { root.confirm-log-out = true; }
             ask-delete(id) => { root.confirm-delete = id; }
         }
+        if Bridge.filter == 6 && chats.visible: StatusList { x: chats.x; width: chats.width; }
         conversation := Conversation {
             visible: root.chat-open && Bridge.connection != Connection.logged-out;
             x: root.narrow ? 0px : chats.x + chats.width + 1px;
             width: root.width - self.x;
             show-back: root.narrow;
+            covered: Bridge.info-open || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.voting || Bridge.making-poll || Bridge.contact-open || Bridge.emoji-open;
             ask-revoke(r) => { root.revoke-all = Bridge.rows[r].mine; Bridge.ask-revoke(r); root.confirm-revoke = true; }
             copy-text(t) => { root.copy(t); }
             ask-delete-selected => { root.confirm-selected = true; }
         }
-        if !root.chat-open && !root.narrow && Bridge.connection != Connection.logged-out: VerticalLayout {
+        if Bridge.filter == 6 && !root.chat-open && !root.narrow && Bridge.connection != Connection.logged-out: StatusHome {
+            x: chats.x + chats.width;
+            width: root.width - self.x;
+        }
+        if Bridge.filter != 6 && !root.chat-open && !root.narrow && Bridge.connection != Connection.logged-out: VerticalLayout {
             x: chats.x + chats.width;
             width: root.width - self.x;
             alignment: center;
             spacing: 16px;
             HorizontalLayout { alignment: center; Logo { width: 96px; height: 96px; } }
-            Text { horizontal-alignment: center; text: "Pilih chat untuk mulai"; color: Theme.muted; font-size: 15px; }
+            Text { horizontal-alignment: center; text: @tr("Pilih chat untuk mulai"); color: Theme.muted; font-size: 15px; }
         }
         if Bridge.settings-open: SettingsPage {
             narrow: root.narrow;
@@ -156,20 +168,26 @@ export component AppWindow inherits Window {
             copy-text(t) => { root.copy(t); }
         }
         if Bridge.forwarding: Forward { }
-        if Bridge.viewing: Viewer { }
-        if Bridge.info-open: InfoPage { ask-leave => { root.confirm-leave = true; } }
+        if Bridge.info-open: InfoPage { ask-leave => { root.confirm-leave = true; } copy-text(t) => { root.copy(t); } }
         if Bridge.shared-open: SharedPage { }
         if Bridge.pick-open: PickPage { }
+        if Bridge.contact-open: ContactPage { }
         if Bridge.making-poll: PollPage { }
         if Bridge.voting: VotePage { }
         if Bridge.start-open: StartPage { }
+        // Above the pages: it can be opened from them.
+        if Bridge.viewing: Viewer { }
+        if Bridge.story-writing: StatusWriter { }
+        if Bridge.story-files > 0: StatusFiles { }
+        if Bridge.story-open: StatusViewer { }
         if Bridge.dropping: Rectangle {
             background: Theme.canvas.with-alpha(0.9);
-            Text { text: "Lepas untuk dikirim ke " + Bridge.current-name; color: Theme.ink; font-size: 18px; font-weight: 600; }
+            Text { text: @tr("Lepas untuk dikirim ke ") + Bridge.current-name; color: Theme.ink; font-size: 18px; font-weight: 600; }
         }
         if Bridge.digest-open: DigestPage { copy-text(t) => { root.copy(t); } }
+        if Bridge.calling: CallCard { y: 12px; width: min(420px, root.width - 32px); }
         if Bridge.error != "": Rectangle {
-            y: 12px;
+            y: Bridge.calling ? 96px : 12px;
             width: min(480px, root.width - 32px);
             height: message.preferred-height + 24px;
             border-radius: 12px;
@@ -177,44 +195,45 @@ export component AppWindow inherits Window {
             accessible-role: text;
             accessible-label: Bridge.error;
             message := Text { x: 16px; width: parent.width - 64px; text: Bridge.error; color: Theme.panel; wrap: word-wrap; }
-            IconButton { x: parent.width - 42px; label: "Tutup"; tint: Theme.panel; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.dismiss-error(); } }
+            IconButton { x: parent.width - 42px; label: @tr("Tutup"); tint: Theme.panel; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.dismiss-error(); } }
         }
         if root.confirm-revoke: Confirm {
-            title: "Hapus pesan ini?";
-            body: root.revoke-all ? "Hapus untuk saya: hilang dari semua perangkatmu. Hapus untuk semua: hilang juga dari HP penerima." : "Pesan hilang dari semua perangkatmu, tapi masih ada di HP orang lain.";
-            more: "Hapus untuk saya";
-            action: root.revoke-all ? "Untuk semua" : "";
+            title: @tr("Hapus pesan ini?");
+            body: root.revoke-all ? @tr("Hapus untuk saya: hilang dari semua perangkatmu. Hapus untuk semua: hilang juga dari HP penerima.") : @tr("Pesan hilang dari semua perangkatmu, tapi masih ada di HP orang lain.");
+            more: @tr("Hapus untuk saya");
+            action: root.revoke-all ? @tr("Untuk semua") : "";
             chose-more => { root.confirm-revoke = false; Bridge.delete-for-me(); }
             cancelled => { root.confirm-revoke = false; }
             confirmed => { root.confirm-revoke = false; Bridge.revoke(); }
         }
         if root.confirm-selected: Confirm {
-            title: Bridge.selected-count == 1 ? "Hapus pesan ini?" : "Hapus " + Bridge.selected-count + " pesan?";
-            body: "Pesan hilang dari semua perangkatmu, tapi masih ada di HP orang lain.";
-            action: "Hapus untuk saya";
+            title: Bridge.selected-count == 1 ? @tr("Hapus pesan ini?") : @tr("Hapus ") + Bridge.selected-count + @tr(" pesan?");
+            body: @tr("Pesan hilang dari semua perangkatmu, tapi masih ada di HP orang lain.");
+            action: @tr("Hapus untuk saya");
             cancelled => { root.confirm-selected = false; }
             confirmed => { root.confirm-selected = false; Bridge.delete-selected(); }
         }
         if root.confirm-delete != "": Confirm {
-            title: "Hapus chat ini?";
-            body: "Semua pesannya dihapus dari PC ini dan dari HP kamu. Ini tidak bisa dibatalkan.";
-            action: "Hapus chat";
+            title: @tr("Hapus chat ini?");
+            body: @tr("Semua pesannya dihapus dari PC ini dan dari HP kamu. Ini tidak bisa dibatalkan.");
+            action: @tr("Hapus chat");
             cancelled => { root.confirm-delete = ""; }
             confirmed => { Bridge.chat-action(root.confirm-delete, "delete"); root.confirm-delete = ""; }
         }
         if root.confirm-leave: Confirm {
-            title: Bridge.read-only ? "Berhenti mengikuti saluran ini?" : "Keluar dari grup ini?";
-            body: Bridge.read-only ? "Isinya dihapus dari PC ini." : "Kamu tidak menerima pesannya lagi. Untuk masuk lagi, kamu perlu diundang.";
-            action: Bridge.read-only ? "Berhenti" : "Keluar";
+            title: Bridge.read-only ? @tr("Berhenti mengikuti saluran ini?") : @tr("Keluar dari grup ini?");
+            body: Bridge.read-only ? @tr("Isinya dihapus dari PC ini.") : @tr("Kamu tidak menerima pesannya lagi. Untuk masuk lagi, kamu perlu diundang.");
+            action: Bridge.read-only ? @tr("Berhenti") : @tr("Keluar");
             cancelled => { root.confirm-leave = false; }
             confirmed => { root.confirm-leave = false; Bridge.leave-group(); }
         }
-        if root.confirm-log-out: Confirm {
-            title: "Keluar dari Walrust?";
-            body: "Perangkat ini dilepas dari WhatsApp, dan semua chat yang tersimpan di PC ini dihapus. Chat di HP tetap ada.";
-            action: "Keluar dan hapus";
-            cancelled => { root.confirm-log-out = false; }
-            confirmed => { root.confirm-log-out = false; Bridge.close-settings(); Bridge.log-out(); }
-        }
+    }
+    if Bridge.locked || !Bridge.lock-known: LockScreen { ask-log-out => { root.confirm-log-out = true; } }
+    if root.confirm-log-out: Confirm {
+        title: @tr("Keluar dari Walrust?");
+        body: @tr("Perangkat ini dilepas dari WhatsApp, dan semua chat yang tersimpan di PC ini dihapus. Chat di HP tetap ada.");
+        action: @tr("Keluar dan hapus");
+        cancelled => { root.confirm-log-out = false; }
+        confirmed => { root.confirm-log-out = false; Bridge.close-settings(); Bridge.log-out(); }
     }
 }

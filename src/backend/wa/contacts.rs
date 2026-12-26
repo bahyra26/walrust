@@ -55,6 +55,80 @@ impl Engine<'_> {
         Ok(())
     }
 
+    /// `who` is an id, or a phone number as people write it.
+    pub(super) fn save_contact(&mut self, who: &str, name: String, on_phone: bool) -> Result<()> {
+        let name = name.trim().to_string();
+        let id = match who.contains('@') {
+            true => self.store.canonical(who)?,
+            false => match full_number(who, &self.own_number()) {
+                Some(number) => format!("{number}@s.whatsapp.net"),
+                None => {
+                    self.error("Tulis nomor dengan kode negara, misalnya +62 812 3456 7890.");
+                    return Ok(());
+                }
+            },
+        };
+        if name.is_empty() {
+            self.error("Tulis dulu namanya.");
+            return Ok(());
+        }
+        let jid = match id.parse::<Jid>() {
+            Ok(jid) if jid.server == Server::Pn => jid,
+            _ => {
+                self.error("Nomor orang ini tidak dibagikan ke kamu, jadi belum bisa disimpan.");
+                return Ok(());
+            }
+        };
+        if !self.connected_or_error() {
+            return Ok(());
+        }
+        self.ask(move |client| async move {
+            let first = name.split_whitespace().next().map(str::to_string);
+            let actions = client.chat_actions();
+            let saved = actions.save_contact(&jid, Some(name.clone()), first, on_phone);
+            Some(match saved.await {
+                Ok(()) => From::ContactKept(id, name),
+                Err(_) => From::Problem("Kontak belum tersimpan. Coba lagi.".into()),
+            })
+        });
+        Ok(())
+    }
+
+    pub(super) fn forget_contact(&mut self, id: &str) -> Result<()> {
+        let id = self.store.canonical(id)?;
+        let (true, Ok(jid)) = (self.connected_or_error(), id.parse::<Jid>()) else {
+            return Ok(());
+        };
+        self.ask(move |client| async move {
+            let removed = client.chat_actions().remove_contact(&jid).await;
+            Some(match removed {
+                Ok(()) => From::ContactKept(id, String::new()),
+                Err(_) => From::Problem("Kontak belum terhapus. Coba lagi.".into()),
+            })
+        });
+        Ok(())
+    }
+
+    /// WhatsApp says which of its bots an account gets, if any.
+    pub(super) fn start_meta(&self) {
+        if !self.connected_or_error() {
+            return;
+        }
+        self.ask(|client| async move {
+            let Ok(list) = client.bots().list().await else {
+                return Some(From::Problem(
+                    "Meta AI belum bisa dibuka. Coba lagi.".into(),
+                ));
+            };
+            let bots = list.sections.into_iter().flat_map(|s| s.bots);
+            let first = list.default_bot.map(|b| b.jid);
+            Some(match first.or_else(|| bots.map(|b| b.jid).next()) {
+                Some(bot) => From::Meta(bot),
+                None => From::Problem("WhatsApp belum membuka Meta AI untuk akun ini.".into()),
+            })
+        });
+    }
+
     /// Stores a message of ours that is already sent.
     pub(super) fn made(
         &mut self,

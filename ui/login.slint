@@ -13,18 +13,18 @@ component QrCard inherits Rectangle {
         source: Bridge.qr;
         image-rendering: pixelated;
         accessible-role: image;
-        accessible-label: "Kode QR untuk menautkan perangkat";
+        accessible-label: @tr("Kode QR untuk menautkan perangkat");
     }
     if Bridge.qr-expired: VerticalLayout {
         alignment: center;
         spacing: 14px;
-        Text { text: "Kode sudah kedaluwarsa"; color: #5c6470; font-size: 14px; horizontal-alignment: center; }
+        Text { text: @tr("Kode sudah kedaluwarsa"); color: #5c6470; font-size: 14px; horizontal-alignment: center; }
         HorizontalLayout {
             alignment: center;
-            TextButton { label: "Buat kode baru"; fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.new-qr(); } }
+            TextButton { label: @tr("Buat kode baru"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.new-qr(); } }
         }
     }
-    if !Bridge.has-qr && !Bridge.qr-expired: Text { text: "Menyiapkan kode…"; color: #5c6470; font-size: 14px; }
+    if !Bridge.has-qr && !Bridge.qr-expired: Text { text: @tr("Menyiapkan kode…"); color: #5c6470; font-size: 14px; }
 }
 
 component Steps inherits VerticalLayout {
@@ -32,15 +32,15 @@ component Steps inherits VerticalLayout {
     spacing: 12px;
     width: 320px;
     HorizontalLayout { alignment: start; Logo { width: 72px; height: 72px; } }
-    Text { text: "Tautkan ke HP kamu"; color: Theme.ink; font-size: 26px; font-weight: 700; wrap: word-wrap; }
-    for s[i] in ["Buka WhatsApp di HP", "Masuk ke Perangkat tertaut", "Pilih Tautkan perangkat, lalu scan kode ini"]: Text {
+    Text { text: @tr("Tautkan ke HP kamu"); color: Theme.ink; font-size: 26px; font-weight: 700; wrap: word-wrap; }
+    for s[i] in [@tr("Buka WhatsApp di HP"), @tr("Masuk ke Perangkat tertaut"), @tr("Pilih Tautkan perangkat, lalu scan kode ini")]: Text {
         text: (i + 1) + ".  " + s;
         color: Theme.ink;
         font-size: 15px;
         wrap: word-wrap;
     }
     Text {
-        text: "Chat hanya disimpan di PC ini. Walrust adalah aplikasi tidak resmi dan tidak berafiliasi dengan WhatsApp.";
+        text: @tr("Chat hanya disimpan di PC ini. Walrust adalah aplikasi tidak resmi dan tidak berafiliasi dengan WhatsApp.");
         color: Theme.muted;
         font-size: 13px;
         wrap: word-wrap;
@@ -51,7 +51,7 @@ export component Login inherits Rectangle {
     in property <bool> narrow;
     background: Theme.canvas;
     accessible-role: groupbox;
-    accessible-label: "Tautkan perangkat";
+    accessible-label: @tr("Tautkan perangkat");
     if !root.narrow: HorizontalLayout {
         alignment: center;
         spacing: 48px;

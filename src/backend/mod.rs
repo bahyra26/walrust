@@ -1,6 +1,8 @@
 pub mod demo;
+mod lock;
 pub mod wa;
 
+use crate::lang::t;
 use crate::model::{Command, STATUS, UiUpdate};
 use crate::store::{MOST, PAGE, Store};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -53,10 +55,28 @@ pub(crate) fn handle_local(
         Command::LoadStatuses => {
             updates(UiUpdate::Statuses(store.messages(STATUS, None, MOST)?));
         }
+        Command::LoadViewers { row } => updates(UiUpdate::Viewers {
+            row: *row,
+            people: store.viewers(*row)?,
+        }),
         Command::LoadStickers => updates(UiUpdate::Stickers(store.stickers()?)),
         Command::LoadStarred => updates(UiUpdate::Starred(store.starred()?)),
         Command::LoadShared { chat } => updates(UiUpdate::Shared(store.shared(chat)?)),
         Command::FindPeople { query } => updates(UiUpdate::People(store.find_people(query)?)),
+        Command::LoadLock => updates(UiUpdate::Lock(store.lock()?.is_some())),
+        Command::Unlock(word) => {
+            let right = store.lock()?.is_none_or(|p| lock::fits(&word.0, &p));
+            updates(UiUpdate::Unlocked(right));
+        }
+        Command::SetLock { old, new } => {
+            if store.lock()?.is_some_and(|p| !lock::fits(&old.0, &p)) {
+                updates(UiUpdate::Error(t("Kata sandi lama tidak cocok.").into()));
+                return Ok(true);
+            }
+            let proof = (!new.0.is_empty()).then(|| lock::proof(&new.0));
+            store.set_lock(proof.as_deref())?;
+            updates(UiUpdate::Lock(proof.is_some()));
+        }
         Command::SaveDraft { chat, text } => store.set_draft(chat, text)?,
         _ => return Ok(false),
     }

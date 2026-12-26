@@ -2,6 +2,7 @@ import { Palette } from "std-widgets.slint";
 import { Bridge } from "bridge.slint";
 
 export global Theme {
+    in-out property <int> refocus;
     // Follows Palette, which follows Windows until the user picks a theme.
     out property <bool> dark: Palette.background.to-hsv().value < 0.5;
     out property <color> ink: dark ? #fafafa : #14171a;
@@ -184,6 +185,11 @@ export component Sheet inherits Rectangle {
     in property <string> title;
     // False if something inside takes the keys instead.
     in property <bool> takes-focus: true;
+    in property <bool> can-go-back;
+    // Counted up when what lay over this page closed and the keys come back.
+    property <int> refocus: Theme.refocus;
+    changed refocus => { close.focus(); }
+    callback back();
     callback closed();
     background: #000000.with-alpha(0.5);
     accessible-role: groupbox;
@@ -191,7 +197,7 @@ export component Sheet inherits Rectangle {
     TouchArea { clicked => { root.closed(); } }
     FocusScope {
         capture-key-pressed(e) => {
-            if e.text == Key.Escape { root.closed(); return accept; }
+            if e.text == Key.Escape { if root.can-go-back { root.back(); } else { root.closed(); } return accept; }
             return reject;
         }
         Rectangle {
@@ -204,9 +210,11 @@ export component Sheet inherits Rectangle {
             VerticalLayout {
                 HorizontalLayout {
                     padding: 14px;
-                    padding-left: 24px;
+                    padding-left: root.can-go-back ? 12px : 24px;
+                    spacing: 6px;
+                    if root.can-go-back: IconButton { label: @tr("Kembali"); icon: "M 14.5 5.5 L 8 12 L 14.5 18.5"; clicked => { root.back(); } }
                     Text { horizontal-stretch: 1; text: root.title; color: Theme.ink; font-size: 19px; font-weight: 700; vertical-alignment: center; overflow: elide; }
-                    IconButton { label: "Tutup"; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { root.closed(); } init => { if root.takes-focus { self.focus(); } } }
+                    close := IconButton { label: @tr("Tutup"); icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { root.closed(); } init => { if root.takes-focus { self.focus(); } } }
                 }
                 @children
             }

@@ -1,5 +1,7 @@
 //! Photos and files on disk. Everything received is untrusted: names, types and content.
+use crate::lang::t;
 use crate::model::{Kind, Media, Picture};
+use crate::say;
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits, codecs::jpeg::JpegEncoder};
 use std::io::{self, BufRead, Cursor, Seek};
 use std::path::{Path, PathBuf};
@@ -147,24 +149,24 @@ pub fn load_avatar(jpeg: &[u8]) -> Option<Picture> {
 
 /// The middle of a photo as WhatsApp takes it for a profile.
 pub fn profile_photo(file: &Path) -> Result<Vec<u8>, String> {
-    let read = std::fs::read(file).map_err(|e| format!("Foto tidak bisa dibaca: {e}"))?;
-    let image = decode(Cursor::new(read)).map_err(|_| "File ini bukan foto.".to_string())?;
+    let read = std::fs::read(file).map_err(|e| say!("Foto tidak bisa dibaca: {e}", e))?;
+    let image = decode(Cursor::new(read)).map_err(|_| t("File ini bukan foto.").to_string())?;
     let side = image.width().min(image.height());
     let (x, y) = ((image.width() - side) / 2, (image.height() - side) / 2);
     let image = image.to_rgb8();
     let square = image::imageops::crop_imm(&image, x, y, side, side).to_image();
     let small = image::imageops::thumbnail(&square, side.min(640), side.min(640));
-    jpeg(&small, 85).map_err(|e| format!("Foto tidak bisa disiapkan: {e}"))
+    jpeg(&small, 85).map_err(|e| say!("Foto tidak bisa disiapkan: {e}", e))
 }
 
 /// Saves the photo `from` as a JPEG with sides of at most `side`.
 pub fn save_smaller(from: &Path, to: &Path, side: u32) -> Result<(), String> {
-    let image = std::fs::read(from).map_err(|e| format!("Foto tidak bisa dibaca: {e}"))?;
-    let image = decode(Cursor::new(image)).map_err(|_| "File ini bukan foto.".to_string())?;
+    let image = std::fs::read(from).map_err(|e| say!("Foto tidak bisa dibaca: {e}", e))?;
+    let image = decode(Cursor::new(image)).map_err(|_| t("File ini bukan foto.").to_string())?;
     let small = jpeg(&shrink(image, side).into_rgb8(), 85);
     let saved = small.map_err(|e| e.to_string());
     let saved = saved.and_then(|small| std::fs::write(to, small).map_err(|e| e.to_string()));
-    saved.map_err(|e| format!("Foto tidak bisa disimpan: {e}"))
+    saved.map_err(|e| say!("Foto tidak bisa disimpan: {e}", e))
 }
 
 pub fn load_bytes(bytes: &[u8], side: u32) -> Option<Picture> {
@@ -192,15 +194,15 @@ pub fn prepare_photo(folder: &Path, source: &Path) -> Result<Media, String> {
     let shown = || file_name(source);
     let file = std::fs::File::open(source).map_err(|e| format!("{}: {e}", shown()))?;
     let image = decode(io::BufReader::new(file))
-        .map_err(|_| format!("{} bukan foto yang bisa dibaca.", shown()))?;
+        .map_err(|_| say!("{name} bukan foto yang bisa dibaca.", name = shown()))?;
     let rgb = flatten(shrink(image, SENT_SIDE));
-    let failed = |_| format!("{} tidak bisa diproses.", shown());
+    let failed = |_| say!("{name} tidak bisa diproses.", name = shown());
     let bytes = jpeg(&rgb, 82).map_err(failed)?;
     let (width, height) = rgb.dimensions();
     let small = shrink(DynamicImage::ImageRgb8(rgb), THUMBNAIL_SIDE).into_rgb8();
     let thumbnail = jpeg(&small, 60).map_err(failed)?;
     let (name, path) = new_file(folder, "", "image/jpeg").map_err(|e| e.to_string())?;
-    std::fs::write(path, &bytes).map_err(|e| format!("Foto tidak bisa disimpan: {e}"))?;
+    std::fs::write(path, &bytes).map_err(|e| say!("Foto tidak bisa disimpan: {e}", e))?;
     Ok(Media {
         name: String::new(),
         mime: "image/jpeg".into(),
@@ -223,8 +225,9 @@ pub fn prepare_video(folder: &Path, source: &Path) -> Result<Media, String> {
     let failed = |e: io::Error| format!("{shown}: {e}");
     let size = std::fs::metadata(source).map_err(failed)?.len();
     if size == 0 || size > MAX_VIDEO {
-        return Err(format!(
-            "{shown} lebih besar dari 100 MB. Kirim sebagai dokumen."
+        return Err(say!(
+            "{shown} lebih besar dari 100 MB. Kirim sebagai dokumen.",
+            shown
         ));
     }
     let probed = crate::video::probe(source).unwrap_or_default();
@@ -271,7 +274,7 @@ pub fn prepare_document(folder: &Path, source: &Path) -> Result<Media, String> {
     let failed = |e: io::Error| format!("{name}: {e}");
     let size = std::fs::metadata(source).map_err(failed)?.len();
     if size == 0 || size > MAX_FILE {
-        return Err(format!("{name} kosong atau lebih besar dari 2 GB."));
+        return Err(say!("{name} kosong atau lebih besar dari 2 GB.", name));
     }
     let mime = mime(&name);
     let (file, path) = new_file(folder, &name, mime).map_err(failed)?;
