@@ -203,6 +203,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(feature = "pretend-old", ignore = "needs Windows 10")]
     fn pages_are_drawn_in_the_size_that_is_asked_for() {
         let (reader, told, path) = open("good", &sample(3));
         let wait = || told.recv_timeout(Duration::from_secs(20)).unwrap();

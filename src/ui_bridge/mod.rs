@@ -172,8 +172,8 @@ struct State {
     story: Option<stories::Story>,
     posting: stories::Posting,
     guard: guard::Guard,
-    /// The call whose card is shown because it rings.
-    rings: Option<String>,
+    /// Calls that ring, with their cards. The last one is shown.
+    rings: Vec<(String, ui::CallView)>,
     /// A call we take part in goes on.
     talking: bool,
     page: people::Page,
@@ -298,6 +298,13 @@ impl App {
         move || state.upgrade().expect("the app runs").borrow_mut().rest()
     }
 
+    /// As if the backend told this.
+    #[doc(hidden)]
+    pub fn tell_for_test(&self) -> impl Fn(UiUpdate) + use<> {
+        let queue = self.state.upgrade().map(|s| s.borrow().queue.clone());
+        move |update| queue.as_ref().expect("the app runs").send(update)
+    }
+
     /// As if Escape was pressed while nothing in the window had the keys.
     #[doc(hidden)]
     pub fn escape_for_test(&self) -> impl Fn() + use<> {
@@ -404,7 +411,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         story: None,
         posting: Default::default(),
         guard: guard::Guard::new(),
-        rings: None,
+        rings: vec![],
         talking: false,
         page: Default::default(),
         peek: Default::default(),
@@ -518,9 +525,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
                 state.close_camera();
             }
             // Whoever closes the window does not expect to be filmed. The call goes on.
-            if state.seen {
-                state.send(Command::Film(false));
-            }
+            state.send(Command::Film(false));
             // Nor goes a video on that nobody sees.
             state.close_film();
             if state.story.is_some() {

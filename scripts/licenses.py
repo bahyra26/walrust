@@ -1,7 +1,8 @@
-"""Writes the licence texts of every library inside walrust.exe to the given file."""
+"""Writes the licence texts of every library inside walrust.exe to the given file.
+Usage: licenses.py <file> [target]"""
 import json, pathlib, subprocess, sys
 
-TARGET = "x86_64-pc-windows-msvc"
+TARGET = sys.argv[2] if len(sys.argv) > 2 else "x86_64-pc-windows-msvc"
 meta = json.loads(subprocess.run(
     ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", TARGET],
     capture_output=True, check=True, encoding="utf-8").stdout)

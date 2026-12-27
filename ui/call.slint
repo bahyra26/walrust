@@ -133,12 +133,15 @@ export component CallPage inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("Panggilan video") + ", " + root.call.name;
     init => { keys.focus(); }
+    // Once a question above it is answered, keys must not go to the chat behind it.
+    property <int> refocus: Theme.refocus * 2 + (Bridge.asking == 0 ? 0 : 1);
+    changed refocus => { if Bridge.asking == 0 { keys.focus(); } }
     TouchArea { }
     keys := FocusScope {
         key-pressed(e) => {
             if e.text == Key.Escape { Bridge.call-small = true; return accept; }
-            if e.text == "m" { Bridge.mute-call(!root.call.muted); return accept; }
-            if e.text == "v" { Bridge.film(!root.call.camera); return accept; }
+            if e.text == "m" || e.text == "M" { Bridge.mute-call(!root.call.muted); return accept; }
+            if e.text == "v" || e.text == "V" { Bridge.film(!root.call.camera); return accept; }
             return reject;
         }
     }

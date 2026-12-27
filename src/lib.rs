@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod autostart;
+pub mod awake;
 pub mod backend;
 pub mod camera;
 pub mod emoji;
@@ -13,8 +14,11 @@ pub mod media;
 pub mod memory;
 pub mod model;
 pub mod net;
+#[cfg(target_vendor = "win7")]
+pub mod older;
 pub mod pdf;
 pub mod place;
+pub mod plain;
 pub mod single;
 pub mod sticker;
 pub mod store;

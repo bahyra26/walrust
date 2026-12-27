@@ -444,7 +444,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_start_call, |s, id, video| s
         .with_permission(Ask::Call(id.into(), video)));
     on!(on_answer_call, |s, camera| {
-        if let Some(call) = s.rings.clone() {
+        if let Some((call, _)) = s.rings.last().cloned() {
             s.with_permission(Ask::Answer(call, camera));
         }
     });

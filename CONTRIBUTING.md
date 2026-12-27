@@ -44,6 +44,7 @@ Copy `lang/en/LC_MESSAGES/walrust.po` to a folder named after the language code 
 | `src/vault.rs` | Encrypts the databases on disk |
 | `src/net.rs`, `src/unfurl.rs`, `src/map.rs` | Connections other than WhatsApp's; link previews; the map |
 | `src/ai.rs`, `src/update.rs` | Translation and summaries; looking for a new version and installing it |
+| `src/older.rs`, `src/plain.rs`, `scripts/build.ps1` | The program for Windows 7 to 8.1 and 32-bit PCs, and what it does without newer Windows |
 | `src/sticker.rs`, `src/camera.rs`, `src/place.rs` | Stickers, photos from the camera, places |
 
 A new feature usually needs a `Command` and a `UiUpdate` in `src/model.rs`, both backends, and a test.

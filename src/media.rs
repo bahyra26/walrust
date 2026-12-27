@@ -428,9 +428,15 @@ pub fn extension(name: &str) -> String {
 
 /// The user's folder for downloads, wherever they moved it to.
 pub fn downloads() -> Option<PathBuf> {
-    use windows::Storage::UserDataPaths;
-    let paths = UserDataPaths::GetDefault().and_then(|p| p.Downloads());
-    let folder = PathBuf::from(paths.ok()?.to_string());
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    // SAFETY: on success Windows wrote a string that is ours to free, once it is copied.
+    let folder = unsafe {
+        let found = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
+        let folder = found.to_string();
+        CoTaskMemFree(Some(found.as_ptr().cast_const().cast()));
+        PathBuf::from(folder.ok()?)
+    };
     folder.is_dir().then_some(folder)
 }
 

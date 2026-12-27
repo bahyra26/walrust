@@ -1,4 +1,5 @@
 fn main() {
+    look_up_late();
     // Texts are found by themselves, not by where they stand: Rust uses the same files.
     let config = slint_build::CompilerConfiguration::new()
         .with_style("fluent".into())
@@ -17,4 +18,20 @@ fn main() {
         .set("InternalName", "walrust")
         .set("OriginalFilename", "walrust.exe");
     resource.compile().expect("icon should be added to the exe");
+}
+
+/// What Windows 7 does not have is only looked for when it is used: see `src/older.rs`.
+fn look_up_late() {
+    if std::env::var("CARGO_CFG_TARGET_VENDOR").as_deref() != Ok("win7") {
+        return;
+    }
+    for library in [
+        "combase.dll",
+        "api-ms-win-core-winrt-l1-1-0.dll",
+        "api-ms-win-core-winrt-error-l1-1-0.dll",
+        "d3d11.dll",
+    ] {
+        println!("cargo:rustc-link-arg=/DELAYLOAD:{library}");
+    }
+    println!("cargo:rustc-link-arg=delayimp.lib");
 }

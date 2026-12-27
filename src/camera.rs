@@ -22,6 +22,8 @@ const SHOWN: u32 = 480;
 const PAUSE: Duration = Duration::from_millis(70);
 /// The same in a call, which sends 15 pictures per second.
 const CALL_PAUSE: Duration = Duration::from_millis(30);
+/// Held while the camera is on: only one of us can have it, and it needs a moment to turn off.
+static TURN: Mutex<()> = Mutex::new(());
 /// Cameras need a moment to start.
 const PATIENCE: Duration = Duration::from_secs(8);
 
@@ -52,7 +54,12 @@ impl Camera {
         let started = std::thread::Builder::new()
             .name("camera".into())
             .spawn(move || {
+                let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+                if own.stop.load(Ordering::Relaxed) {
+                    return;
+                }
                 let ended = watch(&own, pause, &show);
+                drop(turn);
                 if ended.is_err() && !own.stop.load(Ordering::Relaxed) {
                     show(None);
                 }
@@ -187,6 +194,7 @@ mod tests {
     use windows::Graphics::Imaging::BitmapAlphaMode;
 
     #[test]
+    #[cfg_attr(feature = "pretend-old", ignore = "needs Windows 10")]
     fn colours_keep_their_order() {
         let empty = SoftwareBitmap::CreateWithAlpha(
             BitmapPixelFormat::Bgra8,

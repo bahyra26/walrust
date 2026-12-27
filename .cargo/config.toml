@@ -1,3 +1,6 @@
 # Windows 10 does not come with the C++ runtime: it goes into the program.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.i686-win7-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

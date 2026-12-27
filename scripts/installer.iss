@@ -1,4 +1,6 @@
 ; Makes dist\walrust-setup.exe: iscc /DVersion=1.2.3 scripts\installer.iss
+; It holds both programs: the usual one, and the 32-bit one for Windows 7 to 8.1 and for
+; 32-bit computers. The one that fits is installed; /OLDER=1 asks for the second.
 ; For one user, so that no administrator is needed and Walrust can update itself.
 #ifndef Version
   #error Give the version: /DVersion=1.2.3
@@ -15,10 +17,8 @@ DefaultDirName={localappdata}\Programs\Walrust
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Videos and the camera need what Windows has since this version.
-MinVersion=10.0.15063
+MinVersion=6.1sp1
 SourceDir=..
 OutputDir=dist
 OutputBaseFilename=walrust-setup
@@ -44,7 +44,8 @@ es.Data=¿Borrar también tus chats, archivos y sesión de este PC? Siguen en tu
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
-Source: "dist\walrust-{#Version}-windows-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+Source: "dist\walrust-{#Version}-windows-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Check: IsNew
+Source: "dist\walrust-{#Version}-windows7-x86\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Check: not IsNew
 
 [Icons]
 Name: "{userprograms}\Walrust"; Filename: "{app}\walrust.exe"
@@ -63,6 +64,16 @@ Type: files; Name: "{app}\walrust.new.exe"
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Walrust"; ValueType: none; Flags: uninsdeletevalue
 
 [Code]
+// Videos and the camera need what Windows has since version 10.0.15063.
+function IsNew: Boolean;
+var
+  Version: TWindowsVersion;
+begin
+  GetWindowsVersionEx(Version);
+  Result := IsX64Compatible and (Version.Major >= 10) and (Version.Build >= 15063)
+    and (ExpandConstant('{param:older|0}') <> '1');
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 begin
   if (Step = usPostUninstall) and DirExists(ExpandConstant('{localappdata}\Walrust')) then

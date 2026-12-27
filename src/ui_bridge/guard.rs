@@ -75,9 +75,8 @@ impl State {
                 self.close_camera();
             }
             // The call goes on, but nobody is filmed without seeing it.
-            if self.seen {
-                self.send(Command::Film(false));
-            }
+            // Also if it is only about to turn on, which is not known here yet.
+            self.send(Command::Film(false));
             self.player = None;
             self.show_playing();
             self.peek.stays = false;

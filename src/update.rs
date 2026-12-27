@@ -14,7 +14,11 @@ const LATEST: &str = "https://api.github.com/repos/bahyra26/walrust/releases/lat
 pub const PAGE: &str = "https://github.com/bahyra26/walrust/releases/latest";
 /// Anything else in an answer is not followed.
 const OURS: &str = "https://github.com/bahyra26/walrust/releases/download/";
-const PACKAGE: &str = "walrust-windows-x64.zip";
+/// Each program goes on with its own kind.
+const PACKAGE: &str = match cfg!(target_vendor = "win7") {
+    true => "walrust-windows7-x86.zip",
+    false => "walrust-windows-x64.zip",
+};
 const PROGRAM: &str = "walrust.exe";
 /// Several times the size of a release.
 const MOST: u64 = 200 << 20;

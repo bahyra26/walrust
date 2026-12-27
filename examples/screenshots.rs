@@ -6,7 +6,7 @@ use slint::{
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use walrust::{backend::demo::DemoBackend, ui_bridge, ui_bridge::ui::*};
+use walrust::{backend::demo::DemoBackend, model::UiUpdate, ui_bridge, ui_bridge::ui::*};
 
 fn save(w: &AppWindow, path: PathBuf) {
     let b = w.window().take_snapshot().expect("snapshot");
@@ -71,6 +71,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let make_sticker = app.sticker_for_test();
     let rest = app.rest_for_test();
     let lost_escape = app.escape_for_test();
+    let tell = app.tell_for_test();
+    let rings = move |call: &str| {
+        tell(UiUpdate::Ringing {
+            can_answer: true,
+            video: false,
+            call: call.into(),
+            chat: format!("demo-{call}"),
+            name: call.into(),
+            what: "Menelepon".into(),
+        });
+    };
+    let tell = app.tell_for_test();
     let window = &app.window;
     window.window().set_size(LogicalSize::new(1080., 720.));
     window
@@ -787,6 +799,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 save(&w, dir.join("52-video-may-i.ppm"));
                 b.invoke_allow(false);
                 assert!(b.get_asking() == 0 && !b.get_call().camera);
+            }
+            310 => {
+                // Keys are for the call again, not for the chat behind it.
+                assert!(!b.get_call().muted);
+                type_text(&w, "m");
+            }
+            311 => {
+                assert!(b.get_call().muted);
+                // Two others call meanwhile.
+                rings("3");
+                rings("4");
+            }
+            312 => {
+                assert_eq!(b.get_call().chat, "demo-1");
+                b.invoke_end_call();
+            }
+            313 => {
+                assert_eq!(b.get_call().chat, "demo-4", "the last one is shown");
+                tell(UiUpdate::RingingOver("4".into()));
+            }
+            314 => {
+                assert_eq!(b.get_call().chat, "demo-3", "this one rings still");
                 b.invoke_end_call();
                 step = 304;
             }

@@ -28,16 +28,16 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 
 ### Compared with ZapFast
 
-[ZapFast](https://github.com/crmne/zapfast) is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose it if you need video calls or several numbers. Walrust aims to be as light as possible on Windows, with the layout of WhatsApp.
+[ZapFast](https://github.com/crmne/zapfast) is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose it if you need group calls or several numbers. Walrust aims to be as light as possible on Windows, with the layout of WhatsApp.
 
 | | Walrust | ZapFast 0.22.2 |
 |---|---|---|
 | Idle RAM | 38.0 MB on Windows 11 (private memory) | about 200 MB on Linux (PSS) |
 | Runs on | Windows | Windows, macOS, Linux |
-| Windows download (zip) | 21.8 MB | 34.8 MB |
+| Windows download (zip) | 21.9 MB | 34.8 MB |
 | Graphics card | not needed | OpenGL 2.1 |
 | Post status, create communities | yes, communities are experimental | not yet |
-| Video calls | not yet, voice calls are experimental | yes, groups are experimental |
+| Voice and video calls | with one person, experimental | yes, groups are experimental |
 | Answer messages with buttons from businesses | not yet | yes |
 | Chat database | encrypted, key kept by Windows | encrypted, key kept by the system |
 | Several numbers at once | not yet | yes |
@@ -60,7 +60,7 @@ The two RAM figures come from different PCs, systems and ways of counting, so th
 - Places: search, move the map or use where this PC is, with a small map in the chat
 - Select several messages to copy, star, delete, forward or sum up
 - Polls: create, vote with one click, see who voted for what. Events: create
-- Calls: history with missed calls, favourites, and voice calls with one person
+- Calls: history with missed calls, favourites, and voice and video calls with one person. Walrust asks before it uses the microphone or the camera, and a video call can be answered without the camera
 - Pin, archive, mute, star, block, disappearing messages, pinned messages
 - Communities: see their groups, move between them, join them, create one
 - Starred messages of one chat or of all, with a jump to where they were written
@@ -83,9 +83,9 @@ The two RAM figures come from different PCs, systems and ways of counting, so th
 
 Most of these were tested with made-up chats only. Messages, history and sign-in have also been used with a real account.
 
-**Experimental, never tried with a real account yet:** stickers with sound (older WhatsApp versions may not show them), taking a photo with the camera, creating communities and events, sending places, previews on links you send, voice calls with one person (use headphones, there is no echo cancellation), Meta AI, and saving contacts to your phone. Video and group calls ring, but have to be answered on the phone.
+**Experimental, never tried with a real account yet:** stickers with sound (older WhatsApp versions may not show them), taking a photo with the camera, creating communities and events, sending places, previews on links you send, voice and video calls with one person (use headphones, there is no echo cancellation), Meta AI, and saving contacts to your phone. Group calls ring, but have to be answered on the phone.
 
-**Not supported:** video calls, live locations, pictures in channels, locking single chats, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
+**Not supported:** group calls, live locations, pictures in channels, locking single chats, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
 
 ## Privacy
 
@@ -93,6 +93,7 @@ Most of these were tested with made-up chats only. Messages, history and sign-in
 - Your session, messages and files are kept in `%LOCALAPPDATA%\Walrust`. The databases with your **session and messages are encrypted** (XTS-AES-256) with a key that Windows seals for your account. A copied file or another Windows account cannot read them. Programs that run as you can still ask Windows for the key.
 - **Downloaded photos, videos and documents are not encrypted**, so that other programs can open them.
 - The app lock hides the window behind a password. It does not add encryption.
+- **Calls are end-to-end encrypted**, sound and picture alike, by the same library that encrypts the messages. Walrust never records them, and the camera goes off as soon as you turn it off, hang up or close the window.
 - Files of status updates are deleted when you leave the update, close Walrust, or the update ends.
 - Logging out deletes the session, messages, downloaded files and API key.
 - **Translate, summarise and transcribe send content to Google**, only when you press them: that message, that voice message, or the messages you chose to sum up. Senders become P1, P2 and so on, but names and numbers written inside messages stay. On the free tier Google may use the text to improve its products. Without an API key nothing is ever sent.
@@ -108,15 +109,30 @@ Most of these were tested with made-up chats only. Messages, history and sign-in
 
 ## Install
 
-Download [walrust-windows-x64.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip), unzip it and open `walrust.exe`. Or take the installer, [walrust-setup.exe](https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe): it adds Walrust to the Start menu, needs no administrator, and can be removed under Settings, Apps.
+| Download | For |
+|---|---|
+| **[walrust-setup.exe](https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe)** | **Every supported Windows.** The installer finds out which program fits this PC. It adds Walrust to the Start menu, needs no administrator, and can be removed like any other program |
+| [walrust-windows-x64.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip) | 64-bit Windows 10 (1703 or newer) and 11, without installing: unzip it and open `walrust.exe` |
+| [walrust-windows7-x86.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip) | The same for Windows 7 SP1, 8, 8.1 and 32-bit Windows 10 |
 
-Made and tested on 64-bit Windows 11. It should also run on Windows 10 from version 1703 on, as it uses nothing newer without a fallback, but nobody has tried it there yet: please [tell us](https://github.com/bahyra26/walrust/issues) how it goes.
+| Windows | State |
+|---|---|
+| 11 | Made and tested on it |
+| 10 | The automatic tests run on Windows Server 2022, its close relative. Nobody has told us yet how it goes on Windows 10 itself |
+| 7 SP1, 8, 8.1, and 32-bit | **A trial, never started on a real PC with Windows 7 yet.** Its tests run on a newer Windows with everything switched off that Windows 7 lacks |
+| Vista, XP | Not possible: Rust and the window library need functions that these do not have |
+
+What older versions of Windows lack, Walrust cannot do there: your own camera, films and PDF files inside the window (they open in another program), finding where this PC is, and notifications with text (the taskbar blinks and a sound plays instead). Voice messages play, but sound higher when sped up. Microsoft no longer closes security holes in Windows 7 and 8, so a newer one is safer for your chats.
+
+Please [tell us](https://github.com/bahyra26/walrust/issues) how it goes on yours.
 
 **Coming from 0.4 or older?** The first start encrypts your chats, which older versions then cannot read. There is no way back without signing in again.
 
 ### When the download is blocked
 
 Walrust has no paid code signing certificate, so browsers and Windows do not know it yet. That is a warning about an unknown program, not a virus found in it. Do not turn off your antivirus. Instead:
+
+[![Watch how to install Walrust safely, in one minute](docs/video/readme.jpg)](https://bahyra26.github.io/walrust/#blokir)
 
 - **Edge or Chrome holds the download back:** open the list of downloads and choose **Keep**.
 - **"Windows protected your PC":** choose **More info**, then **Run anyway**.
@@ -135,7 +151,7 @@ If your antivirus names a specific threat, do not run the file, and please [tell
 Needs [Rust](https://rustup.rs) 1.95 or newer and the Visual Studio C++ build tools.
 
 ```powershell
-cargo build --release --locked --bin walrust
+cargo build --release --locked --bin walrust   # for older Windows: scripts\build.ps1 -Older
 .\target\release\walrust.exe --demo   # made-up chats, no account or network
 .\target\release\walrust.exe
 ```

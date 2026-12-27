@@ -2,6 +2,7 @@
 //! player. For calls also both at once. All of it only while it is needed.
 use crate::film::{Latest, Screen};
 use crate::model::Voice;
+use crate::plain::Plain;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -19,7 +20,7 @@ use windows::Win32::Media::Audio::{
 };
 use windows::core::{PSTR, Ref, Result};
 
-const RATE: u32 = 16_000;
+pub(crate) const RATE: u32 = 16_000;
 /// 20 ms, the usual length of an Opus packet.
 const FRAME: usize = RATE as usize / 50;
 /// Bars in the drawing of a voice message.
@@ -85,18 +86,22 @@ fn record(
     samples
 }
 
-const SOUND: WAVEFORMATEX = WAVEFORMATEX {
-    wFormatTag: WAVE_FORMAT_PCM as u16,
-    nChannels: 1,
-    nSamplesPerSec: RATE,
-    nAvgBytesPerSec: RATE * 2,
-    nBlockAlign: 2,
-    wBitsPerSample: 16,
-    cbSize: 0,
-};
-const HEADER: u32 = size_of::<WAVEHDR>() as u32;
+/// Mono, with so many samples per second.
+pub(crate) const fn sound(rate: u32) -> WAVEFORMATEX {
+    WAVEFORMATEX {
+        wFormatTag: WAVE_FORMAT_PCM as u16,
+        nChannels: 1,
+        nSamplesPerSec: rate,
+        nAvgBytesPerSec: rate * 2,
+        nBlockAlign: 2,
+        wBitsPerSample: 16,
+        cbSize: 0,
+    }
+}
+const SOUND: WAVEFORMATEX = sound(RATE);
+pub(crate) const HEADER: u32 = size_of::<WAVEHDR>() as u32;
 
-fn headers(sound: &mut [Vec<i16>]) -> Vec<WAVEHDR> {
+pub(crate) fn headers(sound: &mut [Vec<i16>]) -> Vec<WAVEHDR> {
     let header = |buffer: &mut Vec<i16>| WAVEHDR {
         lpData: PSTR(buffer.as_mut_ptr().cast()),
         dwBufferLength: size_of_val(buffer.as_slice()) as u32,
@@ -109,7 +114,7 @@ fn headers(sound: &mut [Vec<i16>]) -> Vec<WAVEHDR> {
 ///
 /// # Safety
 /// `header` must point to a live header.
-unsafe fn is_done(header: *const WAVEHDR) -> bool {
+pub(crate) unsafe fn is_done(header: *const WAVEHDR) -> bool {
     // SAFETY: the caller keeps it alive; Windows writes the flags from another thread.
     unsafe { (&raw const (*header).dwFlags).read_volatile() & WHDR_DONE != 0 }
 }
@@ -431,20 +436,121 @@ fn page(out: &mut Vec<u8>, number: u32, position: u64, packets: &[Vec<u8>], last
     out[start + 22..start + 26].copy_from_slice(&crc.to_le_bytes());
 }
 
-/// Plays one sound. Windows' player is loaded with the first one.
-pub struct Player {
+/// Plays one sound or film.
+pub enum Player {
+    Windows(Modern),
+    /// Where Windows has no player. For voice messages only.
+    Plain(Plain),
+}
+
+impl Player {
+    pub fn play(path: &Path, speed: f64) -> Result<Self> {
+        match Modern::play(path, speed) {
+            Ok(player) => Ok(Self::Windows(player)),
+            Err(e) => Plain::play(path, speed).map(Self::Plain).ok_or(e),
+        }
+    }
+
+    /// Also with pictures: `tell` is called when there is one after the last was taken.
+    pub fn film(path: &Path, latest: Latest, tell: impl Fn() + Send + 'static) -> Result<Self> {
+        Modern::film(path, latest, tell).map(Self::Windows)
+    }
+
+    pub fn set_speed(&self, speed: f64) -> Result<()> {
+        match self {
+            Self::Windows(p) => p.set_speed(speed),
+            Self::Plain(p) => {
+                p.set_speed(speed);
+                Ok(())
+            }
+        }
+    }
+
+    /// Only films have a control for it.
+    pub fn set_volume(&self, volume: f64) -> Result<()> {
+        match self {
+            Self::Windows(p) => p.player.SetVolume(volume),
+            Self::Plain(_) => Ok(()),
+        }
+    }
+
+    pub fn toggle(&self) -> Result<()> {
+        self.hold(!self.paused())
+    }
+
+    pub fn hold(&self, held: bool) -> Result<()> {
+        match self {
+            Self::Windows(p) if held => p.player.Pause(),
+            Self::Windows(p) => p.player.Play(),
+            Self::Plain(p) => {
+                p.hold(held);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn paused(&self) -> bool {
+        match self {
+            Self::Windows(p) => p.paused(),
+            Self::Plain(p) => p.paused(),
+        }
+    }
+
+    pub fn failed(&self) -> bool {
+        match self {
+            Self::Windows(p) => p.failed.load(Ordering::Relaxed),
+            Self::Plain(p) => p.failed(),
+        }
+    }
+
+    pub fn ended(&self) -> bool {
+        match self {
+            Self::Windows(p) => p.ended.load(Ordering::Relaxed),
+            Self::Plain(p) => p.ended(),
+        }
+    }
+
+    /// Tells how far it is, also to those that do not have the player.
+    pub fn clock(&self) -> Option<Clock> {
+        match self {
+            Self::Windows(p) => p.player.PlaybackSession().ok().map(Clock::Windows),
+            Self::Plain(p) => Some(Clock::Plain(p.hand())),
+        }
+    }
+
+    /// Seconds played, and in total; the latter is 0 until known.
+    pub fn progress(&self) -> (f64, f64) {
+        match self {
+            Self::Windows(p) => p.progress(),
+            Self::Plain(p) => p.progress(),
+        }
+    }
+
+    pub fn seek(&self, seconds: f64) -> Result<()> {
+        match self {
+            Self::Windows(p) => p.seek(seconds),
+            Self::Plain(p) => {
+                p.seek(seconds);
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Windows' own player. It is loaded with the first sound.
+pub struct Modern {
     player: MediaPlayer,
     failed: Arc<AtomicBool>,
     ended: Arc<AtomicBool>,
 }
 
-impl Player {
-    pub fn play(path: &Path, speed: f64) -> Result<Self> {
+impl Modern {
+    fn play(path: &Path, speed: f64) -> Result<Self> {
         Self::start(MediaPlayer::new()?, path, speed)
     }
 
     /// Also with pictures: `tell` is called when there is one after the last was taken.
-    pub fn film(path: &Path, latest: Latest, tell: impl Fn() + Send + 'static) -> Result<Self> {
+    fn film(path: &Path, latest: Latest, tell: impl Fn() + Send + 'static) -> Result<Self> {
         let player = MediaPlayer::new()?;
         player.SetIsVideoFrameServerEnabled(true)?;
         let screen = Screen::new(latest)?;
@@ -491,31 +597,11 @@ impl Player {
         Ok(new)
     }
 
-    pub fn set_speed(&self, speed: f64) -> Result<()> {
+    fn set_speed(&self, speed: f64) -> Result<()> {
         self.player.PlaybackSession()?.SetPlaybackRate(speed)
     }
 
-    pub fn set_volume(&self, volume: f64) -> Result<()> {
-        self.player.SetVolume(volume)
-    }
-
-    pub fn toggle(&self) -> Result<()> {
-        if self.paused() {
-            self.player.Play()
-        } else {
-            self.player.Pause()
-        }
-    }
-
-    pub fn hold(&self, held: bool) -> Result<()> {
-        if held {
-            self.player.Pause()
-        } else {
-            self.player.Play()
-        }
-    }
-
-    pub fn paused(&self) -> bool {
+    fn paused(&self) -> bool {
         let state = self
             .player
             .PlaybackSession()
@@ -523,21 +609,8 @@ impl Player {
         state == Ok(MediaPlaybackState::Paused)
     }
 
-    pub fn failed(&self) -> bool {
-        self.failed.load(Ordering::Relaxed)
-    }
-
-    pub fn ended(&self) -> bool {
-        self.ended.load(Ordering::Relaxed)
-    }
-
-    /// Tells how far it is, also to those that do not have the player.
-    pub fn clock(&self) -> Option<Clock> {
-        self.player.PlaybackSession().ok().map(Clock)
-    }
-
     /// Seconds played, and in total; the latter is 0 until known.
-    pub fn progress(&self) -> (f64, f64) {
+    fn progress(&self) -> (f64, f64) {
         let Ok(session) = self.player.PlaybackSession() else {
             return (0., 0.);
         };
@@ -548,7 +621,7 @@ impl Player {
         )
     }
 
-    pub fn seek(&self, seconds: f64) -> Result<()> {
+    fn seek(&self, seconds: f64) -> Result<()> {
         let to = TimeSpan {
             Duration: (seconds * 1e7) as i64,
         };
@@ -556,17 +629,25 @@ impl Player {
     }
 }
 
-pub struct Clock(windows::Media::Playback::MediaPlaybackSession);
+pub enum Clock {
+    Windows(windows::Media::Playback::MediaPlaybackSession),
+    Plain(crate::plain::Hand),
+}
 
 impl Clock {
     /// Zero until something is heard.
     pub fn position(&self) -> Duration {
-        let played = self.0.Position().map_or(0, |t| t.Duration);
-        Duration::from_nanos(u64::try_from(played).unwrap_or(0) * 100)
+        match self {
+            Self::Windows(session) => {
+                let played = session.Position().map_or(0, |t| t.Duration);
+                Duration::from_nanos(u64::try_from(played).unwrap_or(0) * 100)
+            }
+            Self::Plain(hand) => hand.position(),
+        }
     }
 }
 
-impl Drop for Player {
+impl Drop for Modern {
     fn drop(&mut self) {
         let _ = self.player.Close();
     }

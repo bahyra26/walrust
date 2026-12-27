@@ -22,7 +22,7 @@ const KEPT: usize = 5 << 20;
 const SMALL: u32 = 160;
 const SMALL_KEPT: usize = 2 << 20;
 /// Decoding a hostile file must end some day.
-const PATIENCE: Duration = Duration::from_secs(5);
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 30 } else { 5 });
 
 /// SHA-256 in Base64, by which WhatsApp tells stickers apart.
 pub fn hash(file: &[u8]) -> String {

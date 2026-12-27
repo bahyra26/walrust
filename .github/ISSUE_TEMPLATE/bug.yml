@@ -26,6 +26,6 @@ body:
   - type: input
     id: version
     attributes:
-      label: Walrust version or commit, and Windows version
+      label: Walrust version or commit, and Windows version (for example 0.7.1 on Windows 10 22H2, 64-bit)
     validations:
       required: true

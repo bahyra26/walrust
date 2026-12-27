@@ -504,7 +504,9 @@ impl State {
             true => ("Walrust", t("Pesan baru")),
             false => (title, body),
         };
-        let Some(toasts) = &self.toasts else { return };
+        let Some(toasts) = &self.toasts else {
+            return self.plain_notice(false);
+        };
         let (queue, target) = (self.queue.clone(), chat.to_string());
         let clicked = move || {
             queue.send(UiUpdate::Show(
@@ -514,6 +516,16 @@ impl State {
         // Notifications can be turned off in Windows; the unread count still shows.
         if toasts.show(chat, title, body, clicked).is_ok() {
             self.notified.insert(chat.into(), false);
+        }
+    }
+
+    /// Before Windows 10 there are no notifications like ours: a sound and the taskbar have
+    /// to do.
+    fn plain_notice(&self, urgent: bool) {
+        // Not in tests, which have no tray either.
+        if self.tray.is_some() {
+            self.call_attention(urgent);
+            crate::plain::chime();
         }
     }
 
@@ -541,6 +553,7 @@ impl State {
     /// The one we take part in, or else one that still rings.
     pub(super) fn call_changed(&mut self, call: Option<model::Call>) {
         self.talking = call.is_some();
+        crate::awake::during_call(call.as_ref().map(|c| c.video));
         if call.is_some() {
             // Not both into the same microphone.
             self.recorder = None;
@@ -561,7 +574,7 @@ impl State {
                 b.set_call_theirs(slint::Image::default());
             }
         });
-        self.show_call(call.map(|c| ui::CallView {
+        let shown = call.map(|c| ui::CallView {
             initials: view::face(&c.name).into(),
             tint: view::tint(&c.chat),
             chat: c.chat.into(),
@@ -574,7 +587,9 @@ impl State {
             camera: c.camera,
             sees: c.sees,
             asks: c.asks,
-        }));
+        });
+        // Somebody else may have called meanwhile.
+        self.show_call(shown.or_else(|| self.rings.last().map(|(_, card)| card.clone())));
     }
 
     /// New pictures of the call. Late ones of a camera that is off are not shown.
@@ -591,12 +606,12 @@ impl State {
     }
 
     pub(super) fn end_call(&mut self) {
-        match self.rings.take() {
-            Some(call) if !self.talking => {
-                self.show_call(None);
-                self.send(Command::DeclineCall(call));
-            }
-            _ => self.send(Command::HangUp),
+        if self.talking {
+            return self.send(Command::HangUp);
+        }
+        if let Some((call, _)) = self.rings.pop() {
+            self.show_call(self.rings.last().map(|(_, card)| card.clone()));
+            self.send(Command::DeclineCall(call));
         }
     }
 
@@ -609,25 +624,30 @@ impl State {
         can_answer: bool,
         video: bool,
     ) {
+        let card = ui::CallView {
+            chat: chat.as_str().into(),
+            name: name.into(),
+            initials: view::face(name).into(),
+            tint: view::tint(&chat),
+            what: what.into(),
+            can_answer,
+            video,
+            ..Default::default()
+        };
+        // The same call may be told twice.
+        self.rings.retain(|(id, _)| *id != call);
+        self.rings.push((call.clone(), card.clone()));
         if !self.talking {
-            self.rings = Some(call.clone());
-            self.show_call(Some(ui::CallView {
-                chat: chat.as_str().into(),
-                name: name.into(),
-                initials: view::face(name).into(),
-                tint: view::tint(&chat),
-                what: what.into(),
-                can_answer,
-                video,
-                ..Default::default()
-            }));
+            self.show_call(Some(card));
         }
         let muted = |c: &Chat| c.id == chat && c.muted_until > chrono::Utc::now().timestamp();
         if !self.settings.notify || self.chats.iter().any(muted) {
             return;
         }
         self.call_attention(true);
-        let Some(toasts) = &self.toasts else { return };
+        let Some(toasts) = &self.toasts else {
+            return self.plain_notice(true);
+        };
         let queue = self.queue.clone();
         let clicked = move || queue.send(UiUpdate::Show(Some(chat.clone())));
         let name = if self.guard.locked { "Walrust" } else { name };
@@ -641,8 +661,9 @@ impl State {
     }
 
     pub(super) fn stop_ringing(&mut self, call: &str) {
-        if self.rings.take_if(|r| r == call).is_some() && !self.talking {
-            self.show_call(None);
+        self.rings.retain(|(id, _)| id != call);
+        if !self.talking {
+            self.show_call(self.rings.last().map(|(_, card)| card.clone()));
         }
         if let (true, Some(toasts)) = (self.ringing.remove(call), &self.toasts) {
             toasts.remove(call);
@@ -964,7 +985,8 @@ impl State {
             let theme = w.global::<ui::Theme>();
             // Only what lay over a page closed.
             let b = w.global::<Bridge>();
-            if b.get_info_open() || b.get_settings_open() {
+            let filmed = b.get_calling() && b.get_call().video && !b.get_call_small();
+            if b.get_info_open() || b.get_settings_open() || filmed && b.get_call().stage > 0 {
                 theme.set_refocus(theme.get_refocus().wrapping_add(1));
             } else if self.current.is_empty() {
                 w.invoke_focus_window();
