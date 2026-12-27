@@ -1,7 +1,7 @@
 //! Newer versions, places, communities, votes and the fonts.
 use super::*;
 use crate::lang::t;
-use crate::model::{Branch, Place, Update};
+use crate::model::{Branch, Update};
 use crate::say;
 use slint::{Timer, TimerMode};
 use std::time::Duration;
@@ -112,62 +112,47 @@ impl State {
         }
     }
 
-    pub(super) fn open_place(&mut self) {
-        self.place = None;
-        self.bridge(|b| {
-            b.set_place_words("".into());
-            b.set_place_state(0);
-            b.set_placing(true);
-        });
-    }
-
-    pub(super) fn close_place(&mut self) {
-        self.bridge(|b| b.set_placing(false));
-        self.focus_back();
-    }
-
-    pub(super) fn show_place(&mut self, found: Option<(Place, Option<u32>)>) {
-        self.place = found.map(|f| f.0);
-        self.bridge(|b| {
-            let words = found.map_or(String::new(), |(place, within)| {
-                let (north, east) = crate::place::north_east(place);
-                let at = format!("{north:.5}, {east:.5}");
-                match within {
-                    Some(metres) => say!("{at} (ketelitian {metres} m)", at, metres),
-                    None => at,
-                }
-            });
-            b.set_place_words(words.into());
-            b.set_place_state(if found.is_some() { 2 } else { 0 });
-        });
-    }
-
-    pub(super) fn send_place(&mut self, name: &str) {
-        if let Some(place) = self.place.take() {
-            self.send(Command::SendPlace {
-                chat: self.current.clone(),
-                place,
-                name: name.trim().into(),
-            });
-            self.scroll_to_end = true;
-        }
-        self.close_place();
-    }
-
+    /// In the place of the chat list.
     pub(super) fn open_community(&mut self, id: &str) {
+        if self.load_community(id) {
+            self.bridge(|b| {
+                b.set_info_open(false);
+                b.set_community_sheet(false);
+                b.set_community_open(true);
+            });
+        }
+    }
+
+    /// Over the open chat.
+    pub(super) fn open_community_sheet(&mut self, id: &str) {
+        if self.load_community(id) {
+            self.bridge(|b| {
+                b.set_info_open(false);
+                b.set_emoji_open(false);
+                b.set_community_sheet(true);
+            });
+        }
+    }
+
+    fn load_community(&mut self, id: &str) -> bool {
         let Some(chat) = self.chats.iter().find(|c| c.id == id) else {
-            return;
+            return false;
         };
         self.bridge(|b| {
+            if b.get_community_id() == id {
+                return;
+            }
             b.set_community_id(id.into());
             b.set_community_name(chat.name.as_str().into());
+            b.set_community_initials(view::COMMUNITY.into());
+            b.set_community_tint(view::tint(id));
             b.set_community_about("".into());
             b.set_community_groups(Default::default());
             b.set_community_loading(true);
-            b.set_info_open(false);
-            b.set_community_open(true);
         });
+        self.show_chats();
         self.send(Command::LoadCommunity { id: id.into() });
+        true
     }
 
     pub(super) fn show_community(&self, id: &str, name: &str, about: &str, groups: &[Branch]) {
@@ -175,7 +160,9 @@ impl State {
             if b.get_community_id() != id {
                 return;
             }
-            let rows = groups.iter().map(|g| ui::BranchRow {
+            // Those we are in are listed with their messages.
+            let others = groups.iter().filter(|g| !g.joined);
+            let rows = others.map(|g| ui::BranchRow {
                 id: g.id.as_str().into(),
                 name: match g.news {
                     true => t("Pengumuman").into(),
@@ -185,9 +172,8 @@ impl State {
                     0 => "".into(),
                     count => say!("{count} anggota", count).into(),
                 },
-                initials: view::initials(&g.name).into(),
+                initials: if g.news { view::NEWS } else { view::GROUP }.into(),
                 tint: view::tint(&g.id),
-                joined: g.joined,
             });
             replace(b.get_community_groups(), rows.collect(), |m| {
                 b.set_community_groups(m);
@@ -242,6 +228,12 @@ impl State {
         let Some(w) = self.window.upgrade() else {
             return;
         };
+        // The one people mostly mean may be on this PC already.
+        if let Some(found) = crate::emoji::apple_font()
+            && self.emoji_font.is_none()
+        {
+            return self.send(Command::EmojiFont(found));
+        }
         let dialog = rfd::AsyncFileDialog::new()
             .set_parent(&w.window().window_handle())
             .add_filter("Font", &["ttf", "ttc", "otf"]);

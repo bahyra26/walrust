@@ -51,6 +51,7 @@ impl Pictures {
                 None => 0,
             },
             moves: false,
+            rough: shown.as_ref().is_some_and(|s| s.preview),
             image: shown.map_or_else(Image::default, |s| {
                 s.used = self.clock;
                 s.image.clone()
@@ -96,6 +97,11 @@ impl Pictures {
             };
             self.shown.remove(&oldest);
         }
+    }
+
+    /// The file of a small preview is here now.
+    pub(super) fn sharpen(&mut self, id: i32) -> bool {
+        self.shown.get(&id).is_some_and(|s| s.preview) && self.waiting.remove(&id)
     }
 
     pub(super) fn fail(&mut self, id: i32) {

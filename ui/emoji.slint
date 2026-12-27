@@ -18,6 +18,26 @@ component Tab inherits Rectangle {
     Text { text: root.label; color: root.on ? Theme.ink : Theme.muted; font-size: 13.5px; font-weight: 600; }
 }
 
+// One part of the stickers, with an emoji or a drawing for it.
+component Part inherits Rectangle {
+    in property <string> label;
+    in property <string> sign;
+    in property <string> icon;
+    in property <int> part;
+    property <bool> on: Bridge.sticker-part == root.part;
+    height: 34px;
+    horizontal-stretch: 1;
+    border-radius: 17px;
+    background: root.on ? Theme.selected : hit.has-hover ? Theme.hover : transparent;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.on;
+    accessible-action-default => { Bridge.show-sticker-part(root.part); }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { Bridge.show-sticker-part(root.part); } }
+    if root.icon == "": Text { text: root.sign; font-size: 17px; opacity: root.on || hit.has-hover ? 1 : 0.6; accessible-role: none; }
+    if root.icon != "": Icon { width: 19px; height: 19px; commands: root.icon; stroke: root.on ? Theme.ink : Theme.muted; }
+}
+
 // Shows a sticker, and moves it if it moves.
 export component StickerView inherits Rectangle {
     in property <int> id;
@@ -35,6 +55,18 @@ export component StickerView inherits Rectangle {
         background: Theme.panel.with-alpha(0.9);
         Icon { width: parent.width * 0.65; height: self.width; stroke: Theme.ink; commands: Glyphs.sound; }
     }
+}
+
+// The first tile, to make one.
+component CreateTile inherits Rectangle {
+    border-radius: 12px;
+    background: hit.has-hover ? Theme.selected : Theme.field;
+    accessible-role: button;
+    accessible-label: @tr("Buat stiker");
+    accessible-action-default => { Bridge.open-maker(); }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-maker(); } }
+    Icon { y: 20px; width: 28px; height: 28px; commands: Glyphs.plus; stroke: Theme.accent; }
+    Text { y: 56px; text: @tr("Buat"); color: Theme.ink; font-size: 12.5px; accessible-role: none; }
 }
 
 component Sticker inherits Rectangle {
@@ -73,6 +105,8 @@ export component EmojiPanel inherits Rectangle {
     in property <bool> only-emoji;
     property <bool> stickers: Bridge.sticker-tab && !root.only-emoji;
     property <string> query;
+    // Words were written to find a sticker.
+    property <bool> sought;
     function show(tab: int) { Bridge.emoji-tab = tab; Bridge.emoji-query(root.query, tab); }
     function pick(e: string) { Bridge.use-emoji(e); root.picked(e); }
     border-radius: 16px;
@@ -136,29 +170,46 @@ export component EmojiPanel inherits Rectangle {
             }
             if root.stickers: HorizontalLayout {
                 height: 34px;
-                spacing: 8px;
-                Text { horizontal-stretch: 1; text: @tr("Stiker"); color: Theme.ink; font-size: 16px; font-weight: 700; vertical-alignment: center; }
-                TextButton { height: 32px; label: @tr("+ Buat stiker"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.open-maker(); } }
+                accessible-role: tab-list;
+                Part { label: @tr("Semua"); part: 0; icon: Glyphs.sticker; }
+                Part { label: @tr("Terakhir"); part: 2; sign: "🕘"; }
+                Part { label: @tr("Favorit"); part: 1; sign: "⭐"; }
+                Part { label: @tr("Cinta"); part: 5; sign: "❤️"; }
+                Part { label: @tr("Hai"); part: 6; sign: "👋"; }
+                Part { label: @tr("Senang"); part: 7; sign: "😂"; }
+                Part { label: @tr("Sedih"); part: 8; sign: "😢"; }
+                Part { label: @tr("Marah"); part: 9; sign: "😡"; }
+                Part { label: @tr("Rayakan"); part: 10; sign: "🎉"; }
+                Part { label: @tr("Bergerak"); part: 3; icon: Glyphs.film; }
+                Part { label: @tr("Bersuara"); part: 4; icon: Glyphs.sound; }
             }
-            if root.stickers && Bridge.stickers.length == 0 && Bridge.used-stickers.length == 0: Text { vertical-stretch: 1; text: @tr("Belum ada stiker.\nKlik kanan stiker di chat, lalu pilih Simpan stiker.\nAtau buat sendiri dari foto, GIF, atau video."); color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
-            if root.stickers && (Bridge.stickers.length > 0 || Bridge.used-stickers.length > 0): shelf := ListView {
+            if root.stickers: Field {
+                hint: @tr("Cari stiker, misalnya senang");
+                edited(t) => { root.sought = t != ""; Bridge.find-sticker(t); }
+                init => { Bridge.find-sticker(""); }
+            }
+            if root.stickers && Bridge.sticker-count > 0 && Bridge.sticker-lines.length == 0: Text {
                 vertical-stretch: 1;
-                // Line by line, so that only those in view are loaded. Each part has a title.
-                property <int> kept: ceil(Bridge.stickers.length / 4);
-                property <int> used: ceil(Bridge.used-stickers.length / 4);
-                property <int> top: self.kept > 0 ? self.kept + 1 : 0;
+                text: root.sought || Bridge.sticker-part > 4 ? @tr("Tidak ada stiker yang cocok.\nStiker dikelompokkan dari emoji yang ditulis pembuatnya.")
+                    : Bridge.sticker-part == 1 ? @tr("Belum ada favorit.\nKlik kanan stiker, lalu pilih Simpan stiker.")
+                    : Bridge.sticker-part == 3 ? @tr("Belum ada stiker yang bergerak.")
+                    : Bridge.sticker-part == 4 ? @tr("Belum ada stiker yang bersuara.") : @tr("Belum ada stiker yang kamu kirim.");
+                color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
+            }
+            if root.stickers && Bridge.sticker-count == 0: HorizontalLayout { alignment: center; TextButton { label: @tr("+ Buat stiker"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.open-maker(); } } }
+            if root.stickers && Bridge.sticker-count == 0: Text { vertical-stretch: 1; text: @tr("Belum ada stiker.\nKlik kanan stiker di chat, lalu pilih Simpan stiker.\nAtau buat sendiri dari foto, GIF, atau video."); color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+            if root.stickers && Bridge.sticker-lines.length > 0: shelf := ListView {
+                vertical-stretch: 1;
                 property <length> cell: (self.visible-width - 4px) / 4;
-                for i in shelf.top + (shelf.used > 0 ? shelf.used + 1 : 0): Rectangle {
-                    property <bool> own: i < shelf.top;
-                    property <int> line: self.own ? i - 1 : i - shelf.top - 1;
-                    property <[StickerRow]> all: self.own ? Bridge.stickers : Bridge.used-stickers;
-                    height: self.line < 0 ? 26px : 92px;
-                    if self.line < 0: Text { x: 6px; text: parent.own ? @tr("Stikerku") : @tr("Terakhir dikirim"); color: Theme.muted; font-size: 12.5px; font-weight: 600; }
-                    for c in self.line < 0 ? 0 : min(4, self.all.length - self.line * 4): Sticker {
-                        sticker: parent.all[parent.line * 4 + c];
+                for line in Bridge.sticker-lines: Rectangle {
+                    height: line.title != "" ? 28px : 92px;
+                    if line.title != "": Text { x: 6px; text: line.title; color: Theme.muted; font-size: 12.5px; font-weight: 600; }
+                    for s[c] in line.items: Rectangle {
                         x: c * shelf.cell;
                         width: shelf.cell - 2px;
                         height: 90px;
+                        if s.id == -2: CreateTile { }
+                        if s.id != -2: Sticker { sticker: s; }
                     }
                 }
             }

@@ -1,0 +1,192 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icon, IconButton, TextButton, Field, Sheet, Spinner } from "theme.slint";
+import { Glyphs } from "menu.slint";
+import { Bridge } from "bridge.slint";
+
+// Asked before the camera, the place of this PC or the microphone is used for the first time.
+export component AskPage inherits Rectangle {
+    background: #000000.with-alpha(0.5);
+    accessible-role: groupbox;
+    accessible-label: words.text;
+    init => { no.focus(); }
+    TouchArea { }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { Bridge.allow(false); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(400px, parent.width - 32px);
+            height: content.preferred-height;
+            border-radius: 18px;
+            background: Theme.panel;
+            content := VerticalLayout {
+                padding: 26px;
+                spacing: 12px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 60px;
+                        height: 60px;
+                        border-radius: 30px;
+                        background: Theme.accent.with-alpha(0.14);
+                        Icon { width: 28px; height: 28px; stroke: Theme.accent; commands: Bridge.asking == 1 ? Glyphs.camera : Bridge.asking == 2 ? Glyphs.place : "M 12 3.5 A 2.8 2.8 0 0 0 9.2 6.3 V 11 A 2.8 2.8 0 0 0 14.8 11 V 6.3 A 2.8 2.8 0 0 0 12 3.5 M 6 11 A 6 6 0 0 0 18 11 M 12 17 V 20.5"; }
+                    }
+                }
+                words := Text { text: Bridge.asking == 1 ? @tr("Boleh pakai kamera?") : Bridge.asking == 2 ? @tr("Boleh pakai lokasi PC ini?") : @tr("Boleh pakai mikrofon?"); color: Theme.ink; font-size: 19px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+                Text {
+                    text: Bridge.asking == 1 ? @tr("Kamera hanya menyala selama halaman kamera terbuka. Foto tetap di PC ini sampai kamu menekan kirim.")
+                        : Bridge.asking == 2 ? @tr("Lokasi dipakai untuk menaruh pin di peta. Gambar peta dan tempat terdekat diminta ke OpenStreetMap, jadi mereka melihat daerah yang kamu buka. Lokasi baru terkirim ke chat setelah kamu menekan kirim.")
+                        : @tr("Mikrofon hanya menyala saat kamu merekam pesan suara atau menelepon.");
+                    color: Theme.muted;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text { text: @tr("Bisa diubah kapan saja di Pengaturan, Privasi."); color: Theme.muted; font-size: 12.5px; horizontal-alignment: center; wrap: word-wrap; }
+                HorizontalLayout {
+                    padding-top: 6px;
+                    alignment: center;
+                    spacing: 10px;
+                    no := TextButton { label: @tr("Jangan dulu"); clicked => { Bridge.allow(false); } }
+                    TextButton { label: @tr("Izinkan"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.allow(true); } }
+                }
+            }
+        }
+    }
+}
+
+export component PlacePage inherits Sheet {
+    title: @tr("Kirim lokasi");
+    takes-focus: false;
+    closed => { Bridge.close-place(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: 14px;
+        padding-top: 0px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            sought := Field {
+                horizontal-stretch: 1;
+                hint: @tr("Cari tempat, atau tempel link peta");
+                accepted => { Bridge.search-place(self.text); }
+                init => { self.take-focus(); }
+            }
+            IconButton { width: 40px; height: 40px; label: @tr("Cari"); tint: Theme.ink; icon: Glyphs.search; clicked => { Bridge.search-place(sought.text); } }
+        }
+        map := Rectangle {
+            property <length> dragged-x;
+            property <length> dragged-y;
+            property <int> moved: Bridge.map-moved;
+            // The new map has its middle where this one was dragged to.
+            changed moved => { self.dragged-x = 0px; self.dragged-y = 0px; }
+            height: 250px;
+            border-radius: 14px;
+            clip: true;
+            background: Theme.field;
+            accessible-role: image;
+            accessible-label: @tr("Peta") + ", " + Bridge.place-words;
+            if Bridge.map-image.width > 0: Image { x: map.dragged-x; y: map.dragged-y; width: 100%; height: 100%; source: Bridge.map-image; image-fit: fill; image-rendering: smooth; accessible-role: none; }
+            if Bridge.map-image.width == 0 && !Bridge.map-loading && Bridge.place-state != 1: Text {
+                width: parent.width - 48px;
+                text: Bridge.place-state == 3 ? @tr("Windows tidak memberi lokasi. Nyalakan di Pengaturan Windows, Privasi, Lokasi, atau cari tempatnya di atas.") : @tr("Cari tempat, atau pakai lokasi PC ini.\nSampai itu dilakukan, tidak ada peta yang diminta dari internet.");
+                color: Bridge.place-state == 3 ? Theme.danger : Theme.muted;
+                font-size: 14px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if Bridge.map-image.width > 0: drag := TouchArea {
+                mouse-cursor: self.pressed ? grabbing : grab;
+                moved => { map.dragged-x = self.mouse-x - self.pressed-x; map.dragged-y = self.mouse-y - self.pressed-y; }
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.up && (abs(map.dragged-x / 1px) > 3 || abs(map.dragged-y / 1px) > 3) { Bridge.drag-map(map.dragged-x / 1px, map.dragged-y / 1px); }
+                }
+                double-clicked => { Bridge.zoom-map(1); }
+                scroll-event(e) => { Bridge.zoom-map(e.delta-y > 0px ? 1 : -1); return accept; }
+            }
+            // Its tip is in the middle.
+            if Bridge.map-image.width > 0: Path { y: parent.height / 2 - 40px; width: 30px; height: 40px; viewbox-width: 30; viewbox-height: 40; fill: #e5322d; stroke: white; stroke-width: 2px; accessible-role: none; commands: "M 15 39 C 6 27 2 21 2 14 A 13 12.5 0 0 1 28 14 C 28 21 24 27 15 39 Z"; }
+            if Bridge.map-image.width > 0: Rectangle { y: parent.height / 2 - 31px; width: 10px; height: 10px; border-radius: 5px; background: white; }
+            if Bridge.map-loading || Bridge.place-state == 1: Rectangle { width: 60px; height: 60px; border-radius: 30px; background: #00000070; Spinner { width: 42px; height: 42px; } }
+            if Bridge.map-image.width > 0: Rectangle {
+                x: parent.width - 46px;
+                y: 10px;
+                width: 36px;
+                height: 74px;
+                border-radius: 18px;
+                background: Theme.panel;
+                VerticalLayout {
+                    IconButton { label: @tr("Perbesar"); tint: Theme.ink; icon: Glyphs.plus; clicked => { Bridge.zoom-map(1); } }
+                    Rectangle { }
+                    IconButton { label: @tr("Perkecil"); tint: Theme.ink; icon: Glyphs.minus; clicked => { Bridge.zoom-map(-1); } }
+                }
+            }
+            if Bridge.map-image.width > 0: Rectangle {
+                x: parent.width - self.width;
+                y: parent.height - self.height;
+                width: credit.preferred-width + 12px;
+                height: 18px;
+                background: #ffffffd0;
+                credit := Text { text: "© OpenStreetMap"; color: #0b57b0; font-size: 11px; }
+                TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-link("https://www.openstreetmap.org/copyright"); } }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            TextButton { height: 34px; label: @tr("Lokasi PC ini"); clicked => { Bridge.find-place(); } }
+            if Bridge.place-state == 2: TextButton { height: 34px; label: @tr("Tempat terdekat"); clicked => { Bridge.near-place(); } }
+        }
+        spots := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            VerticalLayout {
+                width: spots.visible-width;
+                alignment: start;
+                if Bridge.spot-state == 1 || Bridge.spot-state > 2: Text { height: 44px; text: Bridge.spot-state == 1 ? @tr("Mencari tempat…") : Bridge.spot-state == 3 ? @tr("Tidak ada tempat yang ditemukan.") : @tr("Tempat tidak bisa dicari. Cek internetnya."); color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                for s[i] in Bridge.spots: Rectangle {
+                    height: 52px;
+                    border-radius: 12px;
+                    background: hit.has-hover ? Theme.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: s.name + ", " + s.address;
+                    accessible-action-default => { Bridge.pick-spot(i); }
+                    hit := TouchArea { mouse-cursor: pointer; clicked => { Bridge.pick-spot(i); } }
+                    Icon { x: 12px; commands: Glyphs.place; stroke: Theme.accent; }
+                    Text { x: 44px; y: s.address == "" ? 16px : 7px; width: parent.width - 56px; text: s.name; color: Theme.ink; font-size: 14.5px; overflow: elide; accessible-role: none; }
+                    if s.address != "": Text { x: 44px; y: 28px; width: parent.width - 56px; text: s.address; color: Theme.muted; font-size: 12.5px; overflow: elide; accessible-role: none; }
+                }
+            }
+        }
+        if Bridge.place-state == 2: Text { text: Bridge.place-words; color: Theme.muted; font-size: 12.5px; horizontal-alignment: center; }
+        if Bridge.place-state == 2: HorizontalLayout {
+            spacing: 8px;
+            name := Field { horizontal-stretch: 1; hint: @tr("Nama tempat, boleh kosong"); text: Bridge.place-name; accepted => { Bridge.send-place(self.text); } }
+            TextButton { height: 40px; label: @tr("Kirim lokasi"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.send-place(name.text); } }
+        }
+    }
+}
+
+export component EventPage inherits Sheet {
+    title: @tr("Acara baru");
+    takes-focus: false;
+    closed => { Bridge.close-event(); }
+    VerticalLayout {
+        vertical-stretch: 1;
+        alignment: start;
+        padding: 24px;
+        padding-top: 0px;
+        spacing: 12px;
+        name := Field { hint: @tr("Nama acara"); init => { self.take-focus(); } }
+        about := Field { hint: @tr("Deskripsi, boleh kosong"); multi-line: true; }
+        Text { text: @tr("Tanggal dan jam mulai"); color: Theme.muted; font-size: 13px; font-weight: 600; }
+        HorizontalLayout {
+            spacing: 8px;
+            date := Field { horizontal-stretch: 2; hint: "31/12/2026"; text: Bridge.event-date; }
+            time := Field { horizontal-stretch: 1; hint: "19.30"; text: Bridge.event-time; }
+        }
+        place := Field { hint: @tr("Tempat, boleh kosong"); }
+        HorizontalLayout { alignment: end; TextButton { label: @tr("Kirim acara"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.make-event(name.text, about.text, place.text, date.text, time.text); } } }
+    }
+}

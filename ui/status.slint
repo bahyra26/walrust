@@ -1,5 +1,5 @@
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Theme, Icon, IconButton, TextButton, Avatar } from "theme.slint";
+import { Theme, Icon, IconButton, TextButton, Avatar, Spinner } from "theme.slint";
 import { EmojiPanel } from "emoji.slint";
 import { Bridge, StoryRow, PictureView } from "bridge.slint";
 import { ActionMenu, Glyphs } from "menu.slint";
@@ -380,16 +380,21 @@ export component StatusViewer inherits Rectangle {
     property <bool> waits: root.held || root.show-views || reply-text != "" || Bridge.error != "" || (root.has-picture && root.small.state == 0);
     in-out property <string> reply-text;
     property <duration> lasts: Bridge.story.kind == 0 ? 6s : 8s;
+    // It takes as long as it is itself.
+    property <bool> plays: Bridge.story.kind == 3 || Bridge.story.kind == 4;
+    property <bool> stands: root.held || root.show-views || reply-text != "" || Bridge.error != "";
+    changed stands => { Bridge.story-hold(root.stands); }
     background: Bridge.story.kind == 0 ? Bridge.story.color : #101214;
     accessible-role: groupbox;
     accessible-label: @tr("Status ") + Bridge.story.name;
     function step(delta: int) { root.done = 0; root.show-views = false; Bridge.story-step(delta); }
     property <int> shown: Bridge.story.media-id;
     changed shown => { root.done = 0; }
-    init => { keys.focus(); }
+    init => { keys.focus(); Bridge.story-hold(false); }
+    Timer { interval: 50ms; running: root.plays && Bridge.story-film == 1; triggered => { Bridge.story-tick(); } }
     Timer {
         interval: 50ms;
-        running: !root.waits;
+        running: !root.waits && !(root.plays && Bridge.story-film != 2);
         triggered => {
             root.done += 50ms / root.lasts;
             if root.done >= 1 { root.step(1); }
@@ -428,10 +433,10 @@ export component StatusViewer inherits Rectangle {
             vertical-alignment: center;
         }
         if root.has-picture: Rectangle {
-            property <image> best: Bridge.story.kind == 1 && Bridge.viewer-image.width > 0 ? Bridge.viewer-image : root.small.image;
+            property <image> best: Bridge.viewer-image.width > 0 ? Bridge.viewer-image : root.small.image;
             y: 90px;
             height: parent.height - 180px;
-            if root.small.state != 2: Image {
+            if root.small.state != 2 || Bridge.viewer-image.width > 0: Image {
                 // Up to the size of the window: a small one is worth looking at too.
                 width: parent.width - 32px;
                 height: parent.height;
@@ -440,15 +445,45 @@ export component StatusViewer inherits Rectangle {
                 image-rendering: smooth;
                 accessible-label: Bridge.story.text == "" ? @tr("Foto") : Bridge.story.text;
             }
-            if root.small.state == 0: Text { text: @tr("Memuat…"); color: white; font-size: 14px; }
-            if root.small.state == 2: VerticalLayout {
+            if root.small.state == 0 || (Bridge.story.kind == 1 && root.small.state == 1 && Bridge.viewer-image.width == 0): Rectangle {
+                width: 66px;
+                height: 66px;
+                border-radius: 33px;
+                background: #00000060;
+                Spinner { }
+            }
+            if root.small.state == 2 && Bridge.story.kind == 1: VerticalLayout {
                 alignment: center;
                 spacing: 12px;
                 Text { text: @tr("Gambar ini belum bisa dimuat."); color: white; font-size: 15px; horizontal-alignment: center; }
                 HorizontalLayout { alignment: center; TextButton { label: @tr("Coba lagi"); clicked => { Bridge.retry-picture(Bridge.story.media-id); } } }
             }
         }
-        if Bridge.story.kind == 3 || Bridge.story.kind == 4: Round { size: 72px; label: Bridge.story.kind == 3 ? @tr("Putar video") : @tr("Putar suara"); icon: "M 8 5 L 19 12 L 8 19 Z"; fill: #000000a0; clicked => { root.held = true; Bridge.story-play(); } }
+        if Bridge.story.kind == 4: Round { size: 96px; label: root.held ? @tr("Lanjutkan") : @tr("Jeda"); icon: root.held ? "M 8 5 L 19 12 L 8 19 Z" : Glyphs.sound; fill: #ffffff24; clicked => { root.held = !root.held; } }
+        if root.plays && Bridge.story-film == 0: Rectangle {
+            width: 66px;
+            height: 66px;
+            border-radius: 33px;
+            background: #00000060;
+            Spinner { }
+        }
+        if root.plays && Bridge.story-film == 2: Rectangle {
+            width: min(380px, parent.width - 32px);
+            height: 130px;
+            border-radius: 16px;
+            background: #000000c0;
+            VerticalLayout {
+                alignment: center;
+                spacing: 14px;
+                Text { text: @tr("Ini belum bisa diputar di sini."); color: white; font-size: 15px; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    TextButton { label: @tr("Coba lagi"); clicked => { Bridge.story-start(); } }
+                    TextButton { label: @tr("Buka di aplikasi lain"); clicked => { root.held = true; Bridge.story-outside(); } }
+                }
+            }
+        }
         if Bridge.story.kind == 5: Text { x: 32px; width: parent.width - 64px; text: Bridge.story.text; color: white; font-size: 18px; wrap: word-wrap; horizontal-alignment: center; }
         if root.has-picture && Bridge.story.text != "": Rectangle {
             y: parent.height - 92px - self.height;
@@ -467,7 +502,7 @@ export component StatusViewer inherits Rectangle {
             height: 3px;
             border-radius: 1.5px;
             background: #ffffff60;
-            Rectangle { x: 0px; width: parent.width * (i < Bridge.story.index ? 1 : i == Bridge.story.index ? min(1, root.done) : 0); border-radius: 1.5px; background: white; }
+            Rectangle { x: 0px; width: parent.width * (i < Bridge.story.index ? 1 : i == Bridge.story.index ? min(1, root.plays && Bridge.story-film != 2 ? Bridge.story-part : root.done) : 0); border-radius: 1.5px; background: white; }
         }
         Avatar { x: 20px; y: 28px; width: 40px; height: 40px; chat: Bridge.story.id; initials: Bridge.story.initials; tint: Bridge.story.tint; }
         Text { x: 72px; y: 27px; width: parent.width - 200px; text: Bridge.story.name; color: white; font-size: 15px; font-weight: 600; overflow: elide; }

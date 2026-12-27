@@ -1,5 +1,6 @@
 //! Voice messages: records with the default microphone and plays with Windows' own
 //! player. For calls also both at once. All of it only while it is needed.
+use crate::film::{Latest, Screen};
 use crate::model::Voice;
 use std::path::Path;
 use std::sync::Arc;
@@ -16,7 +17,7 @@ use windows::Win32::Media::Audio::{
     waveInStart, waveInUnprepareHeader, waveOutClose, waveOutOpen, waveOutPrepareHeader,
     waveOutReset, waveOutUnprepareHeader, waveOutWrite,
 };
-use windows::core::{PSTR, Result};
+use windows::core::{PSTR, Ref, Result};
 
 const RATE: u32 = 16_000;
 /// 20 ms, the usual length of an Opus packet.
@@ -284,6 +285,19 @@ pub fn convert(path: &Path, seconds: u32) -> Option<Voice> {
     (samples.len() >= RATE as usize / 10).then(|| encode(&samples))
 }
 
+/// How many seconds a sound file lasts, as far as Windows knows.
+pub fn length(path: &Path) -> Option<u32> {
+    use windows::Storage::StorageFile;
+    let read = || {
+        let path = windows::core::HSTRING::from(std::path::absolute(path)?.as_path());
+        let file = StorageFile::GetFileFromPathAsync(&path)?.join()?;
+        let music = file.Properties()?.GetMusicPropertiesAsync()?.join()?;
+        music.Duration()
+    };
+    let length: Result<TimeSpan> = read();
+    u32::try_from(length.ok()?.Duration / 10_000_000).ok()
+}
+
 fn to_wave(path: &Path, seconds: u32) -> Result<Vec<u8>> {
     use windows::Media::MediaProperties::{
         AudioEncodingProperties, AudioEncodingQuality, MediaEncodingProfile,
@@ -426,7 +440,27 @@ pub struct Player {
 
 impl Player {
     pub fn play(path: &Path, speed: f64) -> Result<Self> {
+        Self::start(MediaPlayer::new()?, path, speed)
+    }
+
+    /// Also with pictures: `tell` is called when there is one after the last was taken.
+    pub fn film(path: &Path, latest: Latest, tell: impl Fn() + Send + 'static) -> Result<Self> {
         let player = MediaPlayer::new()?;
+        player.SetIsVideoFrameServerEnabled(true)?;
+        let screen = Screen::new(latest)?;
+        player.VideoFrameAvailable(&TypedEventHandler::new(
+            move |player: Ref<MediaPlayer>, _| {
+                // One that is lost does not matter: the next comes soon.
+                if let Some(true) = player.as_ref().and_then(|p| screen.follow(p).ok()) {
+                    tell();
+                }
+                Ok(())
+            },
+        ))?;
+        Self::start(player, path, 1.)
+    }
+
+    fn start(player: MediaPlayer, path: &Path, speed: f64) -> Result<Self> {
         // Otherwise Windows shows the message in its media controls and on the lock screen.
         player.CommandManager()?.SetIsEnabled(false)?;
         let (failed, ended) = (
@@ -470,6 +504,14 @@ impl Player {
             self.player.Play()
         } else {
             self.player.Pause()
+        }
+    }
+
+    pub fn hold(&self, held: bool) -> Result<()> {
+        if held {
+            self.player.Pause()
+        } else {
+            self.player.Play()
         }
     }
 
@@ -547,6 +589,35 @@ mod tests {
         drop(line);
         // The microphone lets go by itself.
         while heard.recv_blocking().is_ok() {}
+    }
+
+    /// Plays a film that comes with Windows, without sound.
+    #[test]
+    #[ignore = "needs a video that not every Windows has"]
+    fn a_film_gives_its_pictures() {
+        let film = Path::new(
+            r"C:\Windows\SystemApps\Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy\media\oobe-intro.mp4",
+        );
+        let latest = Latest::default();
+        let (out, told) = std::sync::mpsc::channel();
+        let player = Player::film(film, latest.clone(), move || {
+            let _ = out.send(());
+        })
+        .unwrap();
+        player.set_volume(0.).unwrap();
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..40 {
+            told.recv_timeout(Duration::from_secs(20))
+                .expect("a picture");
+            let p = latest.take().unwrap();
+            assert_eq!(p.rgb.len(), (p.width * p.height * 3) as usize);
+            assert!(p.width > 100 && p.height > 100);
+            seen.insert(p.rgb);
+        }
+        assert!(seen.len() > 5, "only {} different pictures", seen.len());
+        assert!(!player.failed() && player.progress().0 > 0.);
+        let known = crate::video::probe(film).unwrap();
+        assert!((player.progress().1 - f64::from(known.seconds)).abs() < 2.);
     }
 
     /// Without sound, because the volume is 0.

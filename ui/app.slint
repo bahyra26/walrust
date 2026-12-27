@@ -1,24 +1,28 @@
 import { Palette } from "std-widgets.slint";
-import { Theme, TextButton, IconButton, Logo, Check } from "theme.slint";
-import { Bridge, Connection, Voter, PollRow, StickerRow, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
+import { Theme, TextButton, IconButton, Logo, Check, Icon } from "theme.slint";
+import { Glyphs } from "menu.slint";
+import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
 import { StatusList, StatusHome, StatusWriter, StatusFiles, StatusViewer } from "status.slint";
-import { CallCard } from "call.slint";
+import { CallCard, CallList } from "call.slint";
 import { LockScreen } from "lock.slint";
-import { ChatList } from "chat_list.slint";
+import { ChatList, CommunityPanel, CommunitySheet } from "chat_list.slint";
 import { Conversation } from "conversation.slint";
 import { Login } from "login.slint";
 import { Forward } from "forward.slint";
 import { Viewer } from "viewer.slint";
 import { SettingsPage } from "settings.slint";
 import { Rail } from "rail.slint";
-import { InfoPage, SharedPage, ContactPage } from "info.slint";
+import { InfoPage, SharedPage, ContactPage, MembersPage } from "info.slint";
 import { StartPage, PickPage, PollPage, DigestPage } from "pages.slint";
-import { MakerPage, CameraPage, PlacePage, VotesPage, CommunityPage, NewCommunityPage } from "extras.slint";
+import { MakerPage, CameraPage, VotesPage, NewCommunityPage } from "extras.slint";
+import { AskPage, PlacePage, EventPage } from "places.slint";
 
-export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, Palette }
+export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, Palette }
 
 export component Tray inherits SystemTrayIcon {
     in property <int> unread;
+    in property <bool> shown: true;
+    visible: root.shown;
     callback open();
     callback quit();
     icon: @image-url("../assets/logo.png");
@@ -28,6 +32,28 @@ export component Tray inherits SystemTrayIcon {
         MenuItem { title: @tr("Buka Walrust"); activated => { root.open(); } }
         MenuItem { title: @tr("Tutup Walrust"); activated => { root.quit(); } }
     }
+}
+
+// A way to begin, on the empty side of the window.
+component Start inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    callback chosen();
+    width: 92px;
+    height: 92px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.chosen(); }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(); } }
+    Rectangle {
+        y: 0px;
+        width: 60px;
+        height: 60px;
+        border-radius: 30px;
+        background: hit.has-hover ? Theme.selected : Theme.field;
+        Icon { width: 24px; height: 24px; stroke: Theme.ink; commands: root.icon; }
+    }
+    Text { y: 70px; width: 100%; horizontal-alignment: center; text: root.label; color: Theme.muted; font-size: 13px; overflow: elide; }
 }
 
 component Confirm inherits Rectangle {
@@ -139,6 +165,8 @@ export component AppWindow inherits Window {
             if e.text == Key.Escape && Bridge.selecting { Bridge.stop-select(); return accept; }
             if e.text == Key.Escape && Bridge.finding { Bridge.close-find(); return accept; }
             if e.text == Key.Escape && root.chat-open { Bridge.close-chat(); return accept; }
+            if e.text == Key.Escape && chats.searching { chats.clear-search(); return accept; }
+            if e.text == Key.Escape && Bridge.community-open { Bridge.close-community(); return accept; }
             return reject;
         }
         capture-key-pressed(e) => {
@@ -146,7 +174,25 @@ export component AppWindow inherits Window {
             if e.modifiers.control && (e.text == "l" || e.text == "L") && Bridge.has-lock { Bridge.lock(); return accept; }
             if e.modifiers.control && e.text == "n" && Bridge.connection != Connection.logged-out { Bridge.open-start(); return accept; }
             if e.modifiers.control && e.modifiers.shift && (e.text == "f" || e.text == "F") && root.chat-open { Bridge.open-find(); return accept; }
-            if e.modifiers.control && e.text == "f" { if Bridge.filter == 6 { Bridge.set-filter(0); } chats.focus-search(); return accept; }
+            if e.modifiers.control && e.text == "f" { if Bridge.filter == 6 || Bridge.filter == 8 { Bridge.set-filter(0); } Bridge.close-community(); chats.focus-search(); return accept; }
+            if e.modifiers.control && !e.modifiers.alt && (e.text == "+" || e.text == "=") { Bridge.step-zoom(10); return accept; }
+            if e.modifiers.control && !e.modifiers.alt && e.text == "-" { Bridge.step-zoom(-10); return accept; }
+            if e.modifiers.control && !e.modifiers.alt && e.text == "0" { Bridge.step-zoom(0); return accept; }
+            if e.modifiers.control && !e.modifiers.alt && (e.text == "]" || e.text == "[") { Bridge.step-chat(e.text == "]" ? 1 : -1); return accept; }
+            if e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift && (e.text == "e" || e.text == "s") && root.chat-open && !Bridge.settings-open {
+                Bridge.sticker-tab = e.text == "s";
+                Bridge.emoji-open = !Bridge.emoji-open;
+                return accept;
+            }
+            if e.modifiers.control && e.modifiers.shift && !e.modifiers.alt && Bridge.connection != Connection.logged-out && !Bridge.settings-open {
+                if e.text == "n" || e.text == "N" { Bridge.open-pick(true); return accept; }
+                if root.chat-open {
+                    if e.text == "u" || e.text == "U" { Bridge.quick("unread"); return accept; }
+                    if e.text == "a" || e.text == "A" { Bridge.quick("archive"); return accept; }
+                    if e.text == "m" || e.text == "M" { Bridge.quick("mute"); return accept; }
+                    if e.text == "p" || e.text == "P" { Bridge.quick("pin"); return accept; }
+                }
+            }
             if e.modifiers.control && (e.text == Key.Tab || e.text == Key.Backtab) {
                 Bridge.step-chat(e.modifiers.shift ? -1 : 1);
                 return accept;
@@ -162,12 +208,14 @@ export component AppWindow inherits Window {
             ask-delete(id) => { root.confirm-delete = id; }
         }
         if Bridge.filter == 6 && chats.visible: StatusList { x: chats.x; width: chats.width; }
+        if Bridge.filter == 8 && chats.visible: CallList { x: chats.x; width: chats.width; }
+        if Bridge.community-open && Bridge.filter != 6 && chats.visible: CommunityPanel { x: chats.x; width: chats.width; ask-delete(id) => { root.confirm-delete = id; } }
         conversation := Conversation {
             visible: root.chat-open && Bridge.connection != Connection.logged-out;
             x: root.narrow ? 0px : chats.x + chats.width + 1px;
             width: root.width - self.x;
             show-back: root.narrow;
-            covered: Bridge.info-open || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.community-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open;
+            covered: Bridge.info-open || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.making-event || Bridge.asking > 0 || Bridge.attachments.length > 0;
             ask-revoke(r) => { root.revoke-all = Bridge.rows[r].mine; Bridge.ask-revoke(r); root.confirm-revoke = true; }
             copy-text(t) => { root.copy(t); }
             ask-delete-selected => { root.confirm-selected = true; }
@@ -180,9 +228,20 @@ export component AppWindow inherits Window {
             x: chats.x + chats.width;
             width: root.width - self.x;
             alignment: center;
-            spacing: 16px;
-            HorizontalLayout { alignment: center; Logo { width: 96px; height: 96px; } }
-            Text { horizontal-alignment: center; text: @tr("Pilih chat untuk mulai"); color: Theme.muted; font-size: 15px; }
+            spacing: 30px;
+            VerticalLayout {
+                spacing: 14px;
+                HorizontalLayout { alignment: center; Logo { width: 96px; height: 96px; } }
+                Text { horizontal-alignment: center; text: @tr("Pilih chat untuk mulai"); color: Theme.muted; font-size: 15px; }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 18px;
+                Start { label: @tr("Chat baru"); icon: Glyphs.chat; chosen => { Bridge.open-start(); } }
+                Start { label: @tr("Grup baru"); icon: Glyphs.group; chosen => { Bridge.open-pick(true); } }
+                Start { label: @tr("Kontak baru"); icon: Glyphs.person; chosen => { Bridge.open-contact-form("", ""); } }
+                Start { label: @tr("Status"); icon: "M 12 8.2 A 3.8 3.8 0 1 0 12 15.8 A 3.8 3.8 0 1 0 12 8.2 M 14.5 3.9 A 8.5 8.5 0 0 1 20.2 14 M 17.5 18.5 A 8.5 8.5 0 0 1 6.5 18.5 M 3.8 14 A 8.5 8.5 0 0 1 9.5 3.9"; chosen => { Bridge.set-filter(6); } }
+            }
         }
         // Between the list and the chat. A double click takes it back to where it was at first.
         divider := TouchArea {
@@ -222,6 +281,7 @@ export component AppWindow inherits Window {
         }
         if Bridge.forwarding: Forward { }
         if Bridge.info-open: InfoPage { ask-leave => { root.confirm-leave = true; } copy-text(t) => { root.copy(t); } }
+        if Bridge.members-open: MembersPage { }
         if Bridge.shared-open: SharedPage { }
         if Bridge.pick-open: PickPage { }
         if Bridge.contact-open: ContactPage { }
@@ -229,12 +289,14 @@ export component AppWindow inherits Window {
         if Bridge.votes-open: VotesPage { }
         if Bridge.making-sticker: MakerPage { }
         if Bridge.placing: PlacePage { }
+        if Bridge.making-event: EventPage { }
+        if Bridge.community-sheet: CommunitySheet { from: conversation.x; }
         if Bridge.camera-open: CameraPage { }
-        if Bridge.community-open: CommunityPage { }
+
         if Bridge.making-community: NewCommunityPage { }
         if Bridge.start-open: StartPage { }
         // Above the pages: it can be opened from them.
-        if Bridge.viewing: Viewer { }
+        if Bridge.viewing: Viewer { ask-delete => { root.revoke-all = Bridge.viewer-mine; root.confirm-revoke = true; } }
         if Bridge.story-writing: StatusWriter { }
         if Bridge.story-files > 0: StatusFiles { }
         if Bridge.story-open: StatusViewer { }
@@ -242,6 +304,7 @@ export component AppWindow inherits Window {
             background: Theme.canvas.with-alpha(0.9);
             Text { text: @tr("Lepas untuk dikirim ke ") + Bridge.current-name; color: Theme.ink; font-size: 18px; font-weight: 600; }
         }
+        if Bridge.asking > 0: AskPage { }
         if Bridge.digest-open: DigestPage { copy-text(t) => { root.copy(t); } }
         if Bridge.calling: CallCard { y: 12px; width: min(420px, root.width - 32px); }
         if Bridge.error != "": Rectangle {

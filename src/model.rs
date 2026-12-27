@@ -45,6 +45,8 @@ pub enum Kind {
     Call = 8,
     /// A place on the map. Its text is the name and, below it, the address.
     Place = 9,
+    /// Can be opened once, and only on the phone. Nothing of it is stored.
+    Once = 97,
     /// Could not be decrypted yet; replaced if the sender's phone resends it.
     Waiting = 98,
     /// Not supported yet: shown as "open on your phone", never dropped.
@@ -64,6 +66,7 @@ impl Kind {
             7 => Self::Poll,
             8 => Self::Call,
             9 => Self::Place,
+            97 => Self::Once,
             98 => Self::Waiting,
             _ => Self::Unsupported,
         }
@@ -134,6 +137,21 @@ pub struct Media {
     pub sticker: Sticker,
 }
 
+/// What a page says about itself, as the sender of its link saw it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Preview {
+    pub title: String,
+    pub text: String,
+    pub url: String,
+    /// Of its picture; 0 if it has none.
+    pub width: u32,
+    pub height: u32,
+    /// JPEG.
+    pub picture: Vec<u8>,
+    /// Where a sharper picture can be downloaded; empty if there is none or it is here.
+    pub source: Vec<u8>,
+}
+
 /// What a sticker is besides its picture.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sticker {
@@ -143,6 +161,8 @@ pub struct Sticker {
     pub sounds: bool,
     /// Its sound inside the media folder; empty until downloaded.
     pub sound: String,
+    /// The emoji it stands for; empty while unknown, "-" if it names none.
+    pub feel: String,
 }
 
 /// One picture of a sticker.
@@ -194,6 +214,9 @@ pub struct Kept {
     pub row: i64,
     pub hash: String,
     pub sounds: bool,
+    pub moves: bool,
+    /// As in [`Sticker`].
+    pub feel: String,
 }
 
 /// What the message list needs to know about a [`Media`].
@@ -271,8 +294,8 @@ pub struct Message {
     pub starred: bool,
     pub poll: Option<Poll>,
     pub place: Option<Place>,
-    /// Title and description of a link in the text, as its sender saw them.
-    pub link: Option<(String, String)>,
+    /// The card of a link in the text, without its picture.
+    pub link: Option<Preview>,
     /// Only a status in words has one.
     pub paper: Option<Paper>,
     /// `(emoji, count)`.
@@ -374,6 +397,51 @@ pub struct Place {
     pub east: i32,
 }
 
+/// A place with a name, as the map knows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Spot {
+    pub place: Place,
+    pub name: String,
+    pub address: String,
+}
+
+/// How a call ended.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Outcome {
+    #[default]
+    Answered = 0,
+    /// Nobody took it.
+    Missed = 1,
+    Declined = 2,
+}
+
+/// A call that is over.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PastCall {
+    /// WhatsApp's id of it: the same one can be told about several times.
+    pub id: String,
+    /// The person or group.
+    pub chat: String,
+    /// Only when read.
+    pub name: String,
+    /// We made it.
+    pub mine: bool,
+    pub video: bool,
+    pub started: i64,
+    pub seconds: u32,
+    pub outcome: Outcome,
+}
+
+/// Something to meet for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Meeting {
+    pub name: String,
+    pub about: String,
+    pub place: String,
+    /// In Unix seconds.
+    pub starts: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pinned {
     pub cursor: Cursor,
@@ -467,6 +535,8 @@ impl PrivacyItem {
 pub struct Member {
     pub id: String,
     pub name: String,
+    /// Empty if we may not know it.
+    pub number: String,
     pub admin: bool,
     pub me: bool,
 }
@@ -544,6 +614,25 @@ pub struct Settings {
     pub own_emoji: bool,
     /// Index of a font for all texts; 0 is Windows' own.
     pub font: i32,
+    /// The icon next to the clock. Without it, closing the window ends Walrust.
+    pub tray: bool,
+    /// The button in the taskbar blinks when there is a message.
+    pub blink: bool,
+    /// Size of everything in the window, in percent.
+    pub zoom: u32,
+    /// Whether pages of links that are sent are asked for a title and picture.
+    pub cards: bool,
+    /// Of photos that are sent, as an index of `media::QUALITIES`.
+    pub quality: i32,
+    /// What is downloaded without being asked for.
+    pub auto_photos: bool,
+    pub auto_audio: bool,
+    pub auto_videos: bool,
+    pub auto_documents: bool,
+    /// What the user has allowed; asked before the first use.
+    pub camera: bool,
+    pub location: bool,
+    pub microphone: bool,
 }
 
 /// Something that must not show up in logs.
@@ -561,6 +650,17 @@ impl std::fmt::Debug for Secret {
 pub enum Wish {
     Translate,
     Shorten,
+    /// Write down a voice message.
+    Transcribe,
+}
+
+/// Which messages of a chat to sum up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Span {
+    Newest(u32),
+    /// Sent from the first time to the second, both included.
+    Between(i64, i64),
+    Rows(Vec<i64>),
 }
 
 impl Default for Settings {
@@ -581,7 +681,19 @@ impl Default for Settings {
             sidebar: 380,
             check_updates: true,
             own_emoji: false,
+            tray: true,
+            blink: false,
+            zoom: 100,
             font: 0,
+            cards: true,
+            quality: 1,
+            auto_photos: true,
+            auto_audio: false,
+            auto_videos: false,
+            auto_documents: false,
+            camera: false,
+            location: false,
+            microphone: false,
         }
     }
 }
@@ -686,7 +798,10 @@ pub enum Command {
         target: MessageKey,
         on: bool,
     },
-    LoadStarred,
+    /// Of one chat, or of all.
+    LoadStarred {
+        chat: Option<String>,
+    },
     DeleteForMe {
         target: MessageKey,
     },
@@ -794,6 +909,37 @@ pub enum Command {
     EmojiFont(PathBuf),
     /// Asks Windows where this PC is.
     FindPlace,
+    /// The map around a place, in pixels.
+    LoadMap {
+        middle: Place,
+        zoom: u8,
+        width: u32,
+        height: u32,
+    },
+    /// Places with this name.
+    SearchPlace(String),
+    /// Places around this one.
+    Nearby(Place),
+    LoadCalls,
+    /// The list of calls was looked at, so none of them is new any more.
+    CallsSeen,
+    /// Someone at the top of that list.
+    Favorite {
+        chat: String,
+        on: bool,
+    },
+    /// Does not wait for the next try by itself.
+    Reconnect,
+    CreateEvent {
+        chat: String,
+        meeting: Meeting,
+    },
+    /// A new group in a community we manage.
+    AddBranch {
+        community: String,
+        name: String,
+        people: Vec<String>,
+    },
     SendPlace {
         chat: String,
         place: Place,
@@ -824,11 +970,22 @@ pub enum Command {
         row: i64,
         wish: Wish,
     },
-    /// Sums up this many of the newest messages.
     Digest {
         chat: String,
-        count: u32,
+        span: Span,
     },
+    /// The first link in what is being written; empty if there is none.
+    LookUp {
+        url: String,
+    },
+    /// The link being written is sent without a card.
+    DropCard,
+    /// Downloads it before it is looked at.
+    FetchFile {
+        row: i64,
+    },
+    /// Nobody looks at updates any more.
+    ForgetStatusFiles,
     LoadPrivacy,
     LoadChannels,
     /// Files in a chat.
@@ -966,6 +1123,8 @@ pub enum UiUpdate {
     Stickers {
         saved: Vec<Kept>,
         used: Vec<Kept>,
+        /// Sent by others.
+        received: Vec<Kept>,
     },
     /// The sticker of a message, ready to be shown.
     Sticker {
@@ -976,6 +1135,8 @@ pub enum UiUpdate {
     },
     /// What the camera sees; `None` if there is none.
     Camera(Option<Picture>),
+    /// The video being watched has another picture.
+    Film,
     /// Picked for the sticker being made, as its picture or (`true`) as its sound.
     ForSticker(PathBuf, bool),
     /// Answers [`Command::TrySticker`]; `None` if it cannot be made.
@@ -994,6 +1155,8 @@ pub enum UiUpdate {
         about: String,
         groups: Vec<Branch>,
     },
+    /// The card for a link being written.
+    Card(Preview),
     /// Whether the AI helper can be used.
     Ai(bool),
     /// `None` if that failed; why is told as an error.
@@ -1033,7 +1196,26 @@ pub enum UiUpdate {
     People(Vec<Mention>),
     /// A chat that was asked for is ready to be opened.
     Started(String),
-    Starred(Vec<Message>),
+    Calls {
+        calls: Vec<PastCall>,
+        /// Their ids and names.
+        favorites: Vec<(String, String)>,
+        /// Missed since the list was last looked at.
+        missed: u32,
+    },
+    CallsChanged,
+    /// What a file about to be sent looks like.
+    Preview(PathBuf, Picture),
+    /// `None` if it could not be loaded.
+    Map(Option<Picture>),
+    /// `None` without internet.
+    Spots(Option<Vec<Spot>>),
+    Starred {
+        chat: Option<String>,
+        messages: Vec<Message>,
+        /// How many more are only on the phone.
+        elsewhere: u32,
+    },
     /// A file is being fetched for the user, or no longer is.
     Busy {
         row: i64,

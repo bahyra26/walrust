@@ -115,6 +115,7 @@ impl Stickers {
                 }
             }
             return PictureView {
+                rough: false,
                 state: 1,
                 image,
                 moves,
@@ -129,6 +130,7 @@ impl Stickers {
             });
         }
         PictureView {
+            rough: false,
             state: if failed { 2 } else { 0 },
             image: Image::default(),
             moves: false,
@@ -193,23 +195,130 @@ impl Stickers {
     }
 }
 
-impl State {
-    pub(super) fn show_stickers(&mut self, saved: Vec<Kept>, used: Vec<Kept>) {
-        let row = |k: &Kept, saved| ui::StickerRow {
-            id: k.row as i32,
-            saved,
-            sounds: k.sounds,
+/// Side by side in the panel.
+const ACROSS: usize = 4;
+
+/// Marks a title for the translators; it is translated when shown.
+const fn shelf(title: &'static str) -> &'static str {
+    title
+}
+
+/// Saved, sent and received stickers, each the latest first.
+#[derive(Default)]
+pub(super) struct Shelf {
+    saved: Vec<Kept>,
+    used: Vec<Kept>,
+    received: Vec<Kept>,
+}
+
+impl Shelf {
+    pub(super) fn has(&self, row: i64) -> bool {
+        let mut all = self.saved.iter().chain(&self.used).chain(&self.received);
+        all.any(|k| k.row == row)
+    }
+
+    /// What one part of the panel lists, under its titles: 0 everything, 1 the favourites,
+    /// 2 sent last, 3 those that move, 4 those with a sound, and from 5 on a feeling.
+    fn part(&self, part: i32) -> Vec<(&'static str, Vec<&Kept>)> {
+        let mut seen = HashSet::new();
+        let mut once = |list: &'_ [Kept]| -> Vec<usize> {
+            let new = |(i, k): (usize, &Kept)| seen.insert(k.hash.clone()).then_some(i);
+            list.iter().enumerate().filter_map(new).collect()
         };
+        let lists = [
+            (shelf("Favorit"), &self.saved),
+            (shelf("Terakhir dikirim"), &self.used),
+            (shelf("Dari chat"), &self.received),
+        ];
+        let wanted = |k: &&Kept| match part {
+            3 => k.moves,
+            4 => k.sounds,
+            0..=2 => true,
+            mood => crate::sticker::has_mood(&k.feel, mood as usize - 5),
+        };
+        let mut found = vec![];
+        for (i, (title, list)) in lists.into_iter().enumerate() {
+            let one = usize::try_from(part).unwrap_or(0);
+            if matches!(one, 1 | 2) && one != i + 1 {
+                continue;
+            }
+            let kept = once(list).into_iter().map(|i| &list[i]);
+            let kept: Vec<_> = kept.filter(wanted).collect();
+            if !kept.is_empty() {
+                found.push((title, kept));
+            }
+        }
+        found
+    }
+}
+
+/// The tile that opens the maker.
+const CREATE: i32 = -2;
+
+impl State {
+    pub(super) fn show_stickers(&mut self, saved: Vec<Kept>, used: Vec<Kept>, received: Vec<Kept>) {
         self.marks.kept = saved.iter().map(|k| k.hash.clone()).collect();
-        // One that is saved is already there.
-        let used = used.iter().filter(|k| !self.marks.kept.contains(&k.hash));
-        let used: Vec<_> = used.map(|k| row(k, false)).collect();
-        let saved: Vec<_> = saved.iter().map(|k| row(k, true)).collect();
-        self.bridge(|b| {
-            replace(b.get_stickers(), saved, |m| b.set_stickers(m));
-            replace(b.get_used_stickers(), used, |m| b.set_used_stickers(m));
-        });
+        let rows = saved.iter().map(|k| self.sticker_row(k)).collect();
+        self.bridge(|b| replace(b.get_stickers(), rows, |m| b.set_stickers(m)));
+        self.shelf = Shelf {
+            saved,
+            used,
+            received,
+        };
+        self.show_shelf();
         self.show_messages();
+    }
+
+    fn sticker_row(&self, k: &Kept) -> ui::StickerRow {
+        ui::StickerRow {
+            id: k.row as i32,
+            saved: self.marks.kept.contains(&k.hash),
+            sounds: k.sounds,
+        }
+    }
+
+    /// Line by line, so that only those in view are loaded.
+    pub(super) fn show_shelf(&self) {
+        // Words lead to emoji, and those to the stickers that stand for them.
+        let looked_for = (!self.sticker_query.is_empty()).then(|| {
+            let found = crate::emoji::rows(&self.sticker_query, 0, &[]);
+            found.concat().concat()
+        });
+        let row = |k: &Kept| self.sticker_row(k);
+        let line = |items: Vec<ui::StickerRow>| ui::StickerLine {
+            title: "".into(),
+            items: ModelRc::new(VecModel::from(items)),
+        };
+        self.bridge(|b| {
+            let mut lines = vec![];
+            let part = b.get_sticker_part();
+            if let Some(emoji) = looked_for {
+                let all = self.shelf.part(0).into_iter().flat_map(|p| p.1);
+                let fits = |k: &&Kept| {
+                    let mut signs = k.feel.chars().filter(|c| *c > '\u{2000}');
+                    signs.any(|c| !matches!(c, '\u{fe0f}' | '\u{200d}') && emoji.contains(c))
+                };
+                let found: Vec<_> = all.filter(fits).map(row).collect();
+                lines.extend(found.chunks(ACROSS).map(|c| line(c.to_vec())));
+                return replace(b.get_sticker_lines(), lines, |m| b.set_sticker_lines(m));
+            }
+            let mut create = matches!(part, 0 | 1);
+            for (title, list) in self.shelf.part(part) {
+                lines.push(ui::StickerLine {
+                    title: t(title).into(),
+                    items: Default::default(),
+                });
+                let tile = std::mem::take(&mut create).then(|| ui::StickerRow {
+                    id: CREATE,
+                    ..Default::default()
+                });
+                let items = tile.into_iter().chain(list.into_iter().map(row));
+                let items: Vec<_> = items.collect();
+                lines.extend(items.chunks(ACROSS).map(|c| line(c.to_vec())));
+            }
+            b.set_sticker_count(self.shelf.part(0).len() as i32);
+            replace(b.get_sticker_lines(), lines, |m| b.set_sticker_lines(m));
+        });
     }
 
     pub(super) fn send_sticker(&mut self, row: i32) {
@@ -430,6 +539,37 @@ mod tests {
         assert_eq!(s.shown[&(9, 80)].frames.len(), 1);
         let all: usize = s.shown.values().map(|r| r.bytes).sum();
         assert!(all <= MOST, "{all}");
+    }
+
+    #[test]
+    fn every_part_of_the_panel_shows_a_sticker_once() {
+        let kept = |row, hash: &str, moves, sounds| Kept {
+            row,
+            hash: hash.into(),
+            moves,
+            sounds,
+            feel: if hash == "c" { "😂" } else { "-" }.into(),
+        };
+        let shelf = Shelf {
+            saved: vec![kept(1, "a", false, false)],
+            used: vec![kept(2, "a", false, false), kept(3, "b", true, false)],
+            received: vec![kept(4, "b", true, false), kept(5, "c", true, true)],
+        };
+        let rows = |part| -> Vec<(&str, Vec<i64>)> {
+            let found = shelf.part(part).into_iter();
+            let rows = |l: Vec<&Kept>| l.iter().map(|k| k.row).collect();
+            found.map(|(title, list)| (title, rows(list))).collect()
+        };
+        let (own, sent, chat) = ("Favorit", "Terakhir dikirim", "Dari chat");
+        assert_eq!(rows(0), [(own, vec![1]), (sent, vec![3]), (chat, vec![5])]);
+        assert_eq!(rows(1), [(own, vec![1])]);
+        assert_eq!(rows(2), [(sent, vec![2, 3])]);
+        assert_eq!(rows(3), [(sent, vec![3]), (chat, vec![5])]);
+        assert_eq!(rows(4), [(chat, vec![5])]);
+        // What makes one laugh, and nothing to cry about.
+        assert_eq!(rows(7), [(chat, vec![5])]);
+        assert!(rows(8).is_empty());
+        assert!(shelf.has(5) && !shelf.has(6));
     }
 
     #[test]

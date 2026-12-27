@@ -46,12 +46,18 @@ impl Engine<'_> {
             })
         })?;
         self.changed.extend(groups.into_iter().map(|g| g.id));
+        self.listed = Some(Instant::now());
+        // The list does not tell who is in them.
+        for group in self.store.groups_to_count()? {
+            self.ask_about(group);
+        }
         Ok(())
     }
 
-    pub(super) fn load_community(&self, id: String) {
-        let (true, Ok(jid)) = (self.connected_or_error(), id.parse::<Jid>()) else {
-            return;
+    pub(super) fn load_community(&self, id: String) -> Result<()> {
+        let (true, Ok(jid)) = (self.online, id.parse::<Jid>()) else {
+            // The groups we are in are known anyway.
+            return self.branches(id, String::new(), vec![]);
         };
         self.ask(|client| async move {
             let community = client.community();
@@ -74,6 +80,7 @@ impl Engine<'_> {
             let about = about.ok().and_then(|m| m.description).unwrap_or_default();
             Some(From::Branches(id, about, branches.collect()))
         });
+        Ok(())
     }
 
     pub(super) fn branches(
@@ -122,7 +129,30 @@ impl Engine<'_> {
         self.changed.insert(id.clone());
         // WhatsApp makes its first groups along with it.
         self.load_groups();
-        self.load_community(id);
+        self.load_community(id)
+    }
+
+    /// Makes a group inside a community. Only its admins may, unless they allowed all.
+    pub(super) fn add_branch(
+        &mut self,
+        community: String,
+        name: String,
+        people: Vec<String>,
+    ) -> Result<()> {
+        let (true, Ok(roof)) = (self.connected_or_error(), community.parse::<Jid>()) else {
+            return Ok(());
+        };
+        let people: Vec<Jid> = people.iter().filter_map(|p| p.parse().ok()).collect();
+        self.ask(|client| async move {
+            let made = client.community();
+            let made = made.create_subgroup(name.as_str(), &people, roof).await;
+            Some(match made {
+                Ok(made) => From::Joined(ingest::id(&made.metadata.id), name),
+                Err(_) => From::Problem(
+                    "Grup belum bisa dibuat. Mungkin hanya admin komunitas yang boleh.".into(),
+                ),
+            })
+        });
         Ok(())
     }
 

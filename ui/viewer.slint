@@ -1,37 +1,117 @@
 import { IconButton } from "theme.slint";
+import { ActionMenu, Glyphs } from "menu.slint";
 import { Bridge } from "bridge.slint";
 
-// One photo as large as the window allows.
+component Tool inherits IconButton { tint: white; }
+
+// One photo as large as the window allows, and what can be done with it.
 export component Viewer inherits Rectangle {
+    callback ask-delete();
+    property <bool> message: Bridge.viewer-can-save;
+    property <bool> usable: root.message && Bridge.viewer-usable;
+    property <float> zoom: 1;
+    property <length> pan-x;
+    property <length> pan-y;
+    property <int> shown: Bridge.viewer-shown;
+    changed shown => { root.reset(); }
+    function reset() { root.zoom = 1; root.pan-x = 0px; root.pan-y = 0px; }
+    function scale(by: float) {
+        root.zoom = clamp(root.zoom * by, 1, 6);
+        if root.zoom == 1 { root.pan-x = 0px; root.pan-y = 0px; }
+    }
+    function do(action: string) { Bridge.viewer-do(action); }
     background: #101214;
     accessible-role: groupbox;
     accessible-label: @tr("Foto");
     init => { close.focus(); }
-    TouchArea { clicked => { Bridge.close-viewer(); } }
+    TouchArea { }
     FocusScope {
         capture-key-pressed(e) => {
             if e.text == Key.Escape { Bridge.close-viewer(); return accept; }
+            if e.text == "+" || e.text == "=" { root.scale(1.4); return accept; }
+            if e.text == "-" { root.scale(1 / 1.4); return accept; }
+            if e.text == Key.LeftArrow && root.message { root.do("older"); return accept; }
+            if e.text == Key.RightArrow && root.message { root.do("newer"); return accept; }
             return reject;
         }
         VerticalLayout {
             HorizontalLayout {
-                height: 52px;
-                padding: 8px;
-                spacing: 4px;
-                alignment: end;
-                if Bridge.viewer-can-save: IconButton { label: @tr("Simpan sebagai"); tint: white; icon: "M 12 4 V 15 M 7 10.5 L 12 15.5 L 17 10.5 M 5 19.5 H 19"; clicked => { Bridge.save-viewed(); } }
-                close := IconButton { label: @tr("Tutup"); tint: white; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.close-viewer(); } }
+                height: 56px;
+                padding: 10px;
+                padding-left: 20px;
+                spacing: 2px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    alignment: center;
+                    if root.message: Text { text: Bridge.viewer-from; color: white; font-size: 14.5px; font-weight: 600; overflow: elide; }
+                    if root.message: Text { text: Bridge.viewer-time; color: #ffffffb0; font-size: 12.5px; overflow: elide; }
+                }
+                if root.width > 520px: Tool { label: @tr("Perkecil"); icon: "M 11 4 A 7 7 0 1 0 11 18 A 7 7 0 1 0 11 4 M 16 16 L 20.5 20.5 M 8 11 H 14"; enabled: root.zoom > 1; clicked => { root.scale(1 / 1.4); } }
+                if root.width > 520px: Tool { label: @tr("Perbesar"); icon: "M 11 4 A 7 7 0 1 0 11 18 A 7 7 0 1 0 11 4 M 16 16 L 20.5 20.5 M 8 11 H 14 M 11 8 V 14"; enabled: root.zoom < 6; clicked => { root.scale(1.4); } }
+                if root.message && root.width > 620px: Tool { label: @tr("Tampilkan di chat"); icon: Glyphs.chat; clicked => { root.do("show"); } }
+                if root.usable && root.width > 620px: Tool { label: @tr("Balas"); icon: Glyphs.reply; clicked => { root.do("reply"); } }
+                if root.usable: Tool { label: Bridge.viewer-starred ? @tr("Hapus bintang") : @tr("Beri bintang"); icon: Glyphs.star; tint: Bridge.viewer-starred ? #ffc83d : white; clicked => { root.do("star"); } }
+                if root.usable && root.width > 620px: Tool { label: Bridge.viewer-pinned ? @tr("Lepas sematan") : @tr("Sematkan"); icon: Glyphs.pin; tint: Bridge.viewer-pinned ? #ffc83d : white; clicked => { root.do("pin"); } }
+                if root.usable: Rectangle {
+                    width: 36px;
+                    Tool { label: @tr("Beri reaksi"); icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 A 8.5 8.5 0 1 0 12 3.5 M 8.5 14 A 4.2 4.2 0 0 0 15.5 14 M 9 9.5 V 10 M 15 9.5 V 10"; clicked => { feelings.show-at(-216px, 38px); } }
+                    feelings := ActionMenu { x: 0px; y: 0px; reactions: true; reacted(e) => { root.do("react:" + e); } }
+                }
+                if root.message: Tool { label: @tr("Teruskan"); icon: Glyphs.forward; clicked => { root.do("forward"); } }
+                if root.message: Tool { label: @tr("Simpan sebagai"); icon: Glyphs.save; clicked => { Bridge.save-viewed(); } }
+                if root.message: Rectangle {
+                    width: 36px;
+                    Tool { label: @tr("Pilihan lain"); icon: "M 12 5.5 V 5.7 M 12 12 V 12.2 M 12 18.5 V 18.7"; clicked => { more.show-at(-216px, 38px); } }
+                    more := ActionMenu {
+                        x: 0px;
+                        y: 0px;
+                        rows: [
+                            { label: @tr("Tampilkan di chat"), action: "show", icon: Glyphs.chat },
+                            { label: @tr("Balas"), action: "reply", icon: Glyphs.reply, hidden: !root.usable },
+                            { label: Bridge.viewer-pinned ? @tr("Lepas sematan") : @tr("Sematkan"), action: "pin", icon: Glyphs.pin, hidden: !root.usable },
+                            { line: true, hidden: !root.usable },
+                            { label: @tr("Hapus…"), action: "ask-delete", icon: Glyphs.bin, danger: true, hidden: !root.usable },
+                        ];
+                        picked(action) => { if action == "ask-delete" { root.ask-delete(); } root.do(action); }
+                    }
+                }
+                close := Tool { label: @tr("Tutup"); icon: Glyphs.close; clicked => { Bridge.close-viewer(); } }
             }
-            Rectangle {
+            room := Rectangle {
                 vertical-stretch: 1;
-                Image {
-                    width: min(parent.width - 32px, self.source.width * 1px);
-                    height: min(parent.height - 16px, self.source.height * 1px);
+                clip: true;
+                property <float> fit: min(1, (self.width - 32px) / max(1px, picture.source.width * 1px), (self.height - 16px) / max(1px, picture.source.height * 1px));
+                picture := Image {
+                    x: (parent.width - self.width) / 2 + root.pan-x;
+                    y: (parent.height - self.height) / 2 + root.pan-y;
+                    width: self.source.width * 1px * room.fit * root.zoom;
+                    height: self.source.height * 1px * room.fit * root.zoom;
                     source: Bridge.viewer-image;
                     image-fit: contain;
                     image-rendering: smooth;
                     accessible-label: Bridge.viewer-caption == "" ? @tr("Foto") : Bridge.viewer-caption;
                 }
+                // Drags a photo that is larger than the window; beside it, a click closes.
+                touch := TouchArea {
+                    property <length> from-x;
+                    property <length> from-y;
+                    mouse-cursor: root.zoom > 1 ? grab : default;
+                    pointer-event(e) => { if e.kind == PointerEventKind.down { self.from-x = root.pan-x; self.from-y = root.pan-y; } }
+                    moved => {
+                        if root.zoom > 1 {
+                            root.pan-x = clamp(self.from-x + self.mouse-x - self.pressed-x, -picture.width / 2, picture.width / 2);
+                            root.pan-y = clamp(self.from-y + self.mouse-y - self.pressed-y, -picture.height / 2, picture.height / 2);
+                        }
+                    }
+                    clicked => {
+                        if root.zoom == 1 && (self.mouse-x < picture.x || self.mouse-x > picture.x + picture.width || self.mouse-y < picture.y || self.mouse-y > picture.y + picture.height) { Bridge.close-viewer(); }
+                    }
+                    double-clicked => { if root.zoom > 1 { root.reset(); } else { root.scale(2); } }
+                    scroll-event(e) => { root.scale(e.delta-y > 0px ? 1.15 : 1 / 1.15); return accept; }
+                }
+                if root.message: Rectangle { x: 14px; width: 42px; height: 42px; border-radius: 21px; background: #00000070; Tool { width: 42px; height: 42px; label: @tr("Foto sebelumnya"); icon: Glyphs.back; clicked => { root.do("older"); } } }
+                if root.message: Rectangle { x: parent.width - 56px; width: 42px; height: 42px; border-radius: 21px; background: #00000070; Tool { width: 42px; height: 42px; label: @tr("Foto berikutnya"); icon: Glyphs.next; clicked => { root.do("newer"); } } }
             }
             if Bridge.viewer-caption != "": Rectangle {
                 height: min(caption.preferred-height + 28px, 120px);

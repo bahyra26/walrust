@@ -7,6 +7,8 @@ component Place inherits Rectangle {
     in property <string> icon;
     in property <bool> on;
     in property <int> count;
+    // Something new without a number.
+    in property <bool> news;
     callback chosen();
     width: 44px;
     height: 44px;
@@ -34,8 +36,9 @@ component Place inherits Rectangle {
         height: 18px;
         border-radius: 9px;
         background: Theme.accent;
-        number := Text { text: root.count > 99 ? "99+" : root.count; color: Theme.on-accent; font-size: 11px; font-weight: 700; }
+        number := Text { text: root.count > 99 ? "99+" : root.count; color: Theme.on-accent; font-size: 11px; font-weight: 600; }
     }
+    if root.news: Rectangle { x: 29px; y: 7px; width: 9px; height: 9px; border-radius: 4.5px; background: Theme.accent; }
 }
 
 // The way between the parts of the app.
@@ -50,14 +53,15 @@ export component Rail inherits Rectangle {
     pure function is-on(filter: int) -> bool { return !Bridge.settings-open && Bridge.filter == filter; }
     VerticalLayout {
         padding: 10px;
-        spacing: 6px;
+        spacing: 2px;
         Place { label: "Chat"; on: !Bridge.settings-open && Bridge.filter < 3; count: Bridge.unread-chats; icon: "M 5 4.5 H 19 A 2 2 0 0 1 21 6.5 V 15 A 2 2 0 0 1 19 17 H 8 L 3 20.5 V 6.5 A 2 2 0 0 1 5 4.5 M 7.5 9 H 16.5 M 7.5 12.7 H 13"; chosen => { root.show(0); } }
-        Place { label: @tr("Status"); on: root.is-on(6); icon: "M 12 8.2 A 3.8 3.8 0 1 0 12 15.8 A 3.8 3.8 0 1 0 12 8.2 M 14.5 3.9 A 8.5 8.5 0 0 1 20.2 14 M 17.5 18.5 A 8.5 8.5 0 0 1 6.5 18.5 M 3.8 14 A 8.5 8.5 0 0 1 9.5 3.9"; chosen => { root.show(6); } }
+        Place { label: @tr("Panggilan"); on: root.is-on(8); count: Bridge.missed-calls; icon: Glyphs.phone; chosen => { root.show(8); } }
+        Place { label: @tr("Status"); on: root.is-on(6); news: Bridge.stories-new.length > 0; icon: "M 12 8.2 A 3.8 3.8 0 1 0 12 15.8 A 3.8 3.8 0 1 0 12 8.2 M 14.5 3.9 A 8.5 8.5 0 0 1 20.2 14 M 17.5 18.5 A 8.5 8.5 0 0 1 6.5 18.5 M 3.8 14 A 8.5 8.5 0 0 1 9.5 3.9"; chosen => { root.show(6); } }
         Place { label: @tr("Saluran"); on: root.is-on(5); icon: "M 4 10 V 14 H 7 L 15 18.5 V 5.5 L 7 10 Z M 18.5 9 A 4.5 4.5 0 0 1 18.5 15"; chosen => { root.show(5); } }
         Place { label: @tr("Komunitas"); on: root.is-on(7); icon: Glyphs.community; chosen => { root.show(7); } }
-        Rectangle { height: 1px; background: Theme.line; }
+        Rectangle { height: 9px; Rectangle { height: 1px; background: Theme.line; } }
+        Place { label: @tr("Arsip"); on: root.is-on(3); count: Bridge.unread-archived; icon: "M 4 5 H 20 V 9 H 4 Z M 5.5 9 V 19.5 H 18.5 V 9 M 10 13 H 14"; chosen => { root.show(3); } }
         Place { label: @tr("Pesan berbintang"); on: root.is-on(4); icon: "M 12 3.5 L 14.6 9 L 20.5 9.7 L 16.1 13.8 L 17.3 19.7 L 12 16.7 L 6.7 19.7 L 7.9 13.8 L 3.5 9.7 L 9.4 9 Z"; chosen => { root.show(4); } }
-        Place { label: @tr("Arsip"); on: root.is-on(3); icon: "M 4 5 H 20 V 9 H 4 Z M 5.5 9 V 19.5 H 18.5 V 9 M 10 13 H 14"; chosen => { root.show(3); } }
         Rectangle { vertical-stretch: 1; }
         Place { label: @tr("Pengaturan"); on: Bridge.settings-open && Bridge.settings-page != 0; icon: "M 4 7 H 13 M 18 7 H 20 M 15.5 4.5 A 2.5 2.5 0 1 0 15.5 9.5 A 2.5 2.5 0 1 0 15.5 4.5 M 4 17 H 6 M 11 17 H 20 M 8.5 14.5 A 2.5 2.5 0 1 0 8.5 19.5 A 2.5 2.5 0 1 0 8.5 14.5"; chosen => { Bridge.open-settings(); Bridge.settings-page = -1; } }
         Rectangle {

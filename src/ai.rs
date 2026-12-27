@@ -4,6 +4,7 @@ use crate::lang::t;
 use crate::model::{Message, Secret, Wish};
 use crate::net::agent;
 use crate::view;
+use base64::Engine as _;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -13,6 +14,10 @@ const URL: &str = "https://generativelanguage.googleapis.com/v1beta/models/gemin
 const TIMEOUT: Duration = Duration::from_secs(40);
 /// Longest text sent at once, in characters.
 const MOST: usize = 24_000;
+/// The same for a chat, which may be summed up over many days.
+const MOST_CHAT: usize = 200_000;
+/// Longest voice message sent, in bytes. Google takes 20 MB, written as text.
+const MOST_SOUND: u64 = 14 << 20;
 
 /// What texts can be translated to: the name shown, and the one for the model.
 pub const LANGUAGES: [(&str, &str); 10] = [
@@ -36,6 +41,8 @@ fn language(index: i32) -> &'static str {
 pub struct Question {
     instruction: String,
     text: String,
+    /// A voice message, in base64.
+    sound: Option<String>,
     /// Real names of the people called P1, P2 and so on in the text.
     names: Vec<String>,
 }
@@ -54,12 +61,34 @@ pub fn about(wish: Wish, text: &str, to: i32) -> Question {
             "Sum up the text in {to}, in at most three short sentences. Answer with the \
              summary only and add nothing that is not in the text."
         ),
+        // Asked with `hear`.
+        Wish::Transcribe => String::new(),
     };
     Question {
         instruction: format!("{task} {DATA}"),
         text: text.chars().take(MOST).collect(),
+        sound: None,
         names: vec![],
     }
+}
+
+/// About a voice message. `None` if it cannot be read or is too long.
+pub fn hear(file: &Path) -> Option<Question> {
+    let size = std::fs::metadata(file).ok()?.len();
+    if size == 0 || size > MOST_SOUND {
+        return None;
+    }
+    let sound = std::fs::read(file).ok()?;
+    Some(Question {
+        instruction: format!(
+            "Write down what is said in the recording, word for word, in the language that is \
+             spoken. Answer with the words only, with punctuation. If nobody speaks, answer \
+             with a dash. {DATA}"
+        ),
+        text: "Transcribe this recording.".into(),
+        sound: Some(base64::engine::general_purpose::STANDARD.encode(sound)),
+        names: vec![],
+    })
 }
 
 /// About a conversation, oldest message first. People are numbered, so that Google does
@@ -91,7 +120,7 @@ pub fn digest(messages: &[Message], to: i32) -> Option<Question> {
         return None;
     }
     // The newest matter most.
-    let mut room = MOST;
+    let mut room = MOST_CHAT;
     let fits = |line: &&String| {
         let size = line.chars().count() + 1;
         let fits = size <= room;
@@ -109,6 +138,7 @@ pub fn digest(messages: &[Message], to: i32) -> Option<Question> {
              introduction, no Markdown, and nothing that is not in the chat. {DATA}"
         ),
         text,
+        sound: None,
         names,
     })
 }
@@ -138,9 +168,13 @@ fn with_names(text: &str, names: &[String]) -> String {
 
 /// Asks Google and waits for the answer. An error is told in words for the user.
 pub fn ask(key: &Secret, question: &Question) -> Result<String, String> {
+    let mut parts = vec![json!({ "text": question.text })];
+    if let Some(sound) = &question.sound {
+        parts.push(json!({ "inlineData": { "mimeType": "audio/ogg", "data": sound } }));
+    }
     let body = json!({
         "systemInstruction": { "parts": [{ "text": question.instruction }] },
-        "contents": [{ "role": "user", "parts": [{ "text": question.text }] }],
+        "contents": [{ "role": "user", "parts": parts }],
         "generationConfig": { "temperature": 0.2, "maxOutputTokens": 8192 },
     });
     let offline = |_| t("Google tidak bisa dihubungi. Cek internetmu, lalu coba lagi.").to_string();
@@ -198,7 +232,7 @@ pub fn load_key(folder: &Path) -> Option<Secret> {
 }
 
 /// Windows' own encryption with the user's password.
-mod sealed {
+pub(crate) mod sealed {
     use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::Win32::Security::Cryptography::{
         CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
@@ -297,7 +331,7 @@ mod tests {
 
     #[test]
     fn a_long_chat_keeps_its_newest_part() {
-        let long = "a".repeat(MOST - 100);
+        let long = "a".repeat(MOST_CHAT - 100);
         let chat = [
             message("Rani", &long, vec![]),
             message("Dina", "baru", vec![]),
@@ -305,7 +339,7 @@ mod tests {
         assert_eq!(digest(&chat, 0).unwrap().text.lines().count(), 2);
         let chat = [chat[0].clone(), chat[0].clone(), chat[1].clone()];
         let text = digest(&chat, 0).unwrap().text;
-        assert!(text.ends_with("baru") && text.chars().count() <= MOST);
+        assert!(text.ends_with("baru") && text.chars().count() <= MOST_CHAT);
         assert_eq!(text.lines().count(), 2);
     }
 

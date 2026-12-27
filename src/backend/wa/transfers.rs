@@ -5,6 +5,8 @@ use crate::say;
 
 pub(super) const WALLPAPER: &str = "wallpaper.jpg";
 const WALLPAPER_SIDE: u32 = 1600;
+/// Larger files are only downloaded when they are opened.
+const UNASKED_MOST: u64 = 64 << 20;
 
 impl Engine<'_> {
     /// Keeps a copy, so that the original can be moved or deleted.
@@ -36,18 +38,24 @@ impl Engine<'_> {
     ) {
         let Some(n) = &self.network else { return };
         let (inbox, folder) = (n.inbox.clone(), self.folder.clone());
+        let quality = self.store.settings().map_or(1, |s| s.quality);
         tokio::task::spawn_blocking(move || {
             for file in files {
                 let prepared = match kind {
-                    Kind::Image => media::prepare_photo(&folder, &file),
+                    Kind::Image => media::prepare_photo(&folder, &file, quality),
                     Kind::Video => media::prepare_video(&folder, &file),
+                    Kind::Audio => media::prepare_audio(&folder, &file),
                     _ => media::prepare_document(&folder, &file),
                 };
                 let answer = prepared.map(|media| {
                     let caption = std::mem::take(&mut caption);
                     Outgoing {
                         chat: chat.clone(),
-                        kind,
+                        // A sound that phones cannot play went as a document.
+                        kind: match kind {
+                            Kind::Audio if !media.name.is_empty() => Kind::Document,
+                            _ => kind,
+                        },
                         body: ingest::with_name(&media.name, &caption),
                         mentions: std::mem::take(&mut mentions),
                         quoted_id: quoted_id.take(),
@@ -91,6 +99,11 @@ impl Engine<'_> {
             && let Some(preview) = media::load_thumbnail(row, &media.thumbnail)
         {
             (self.updates)(UiUpdate::Picture(preview));
+            // The rest of an update is fetched when it is looked at, and that of a photo
+            // when it is opened, if the user wants to save data.
+            if self.store.is_status(row)? || !self.store.settings()?.auto_photos {
+                return Ok(());
+            }
         }
         let message = self.store.message_at(row)?;
         let (true, false, Some(m)) = (self.online, media.source.is_empty(), message) else {
@@ -123,10 +136,38 @@ impl Engine<'_> {
         Ok(())
     }
 
+    /// Downloads what just came in, if the user wants that. Photos and stickers are
+    /// downloaded when they are seen.
+    pub(super) fn fetch_unasked(&mut self, key: &MessageKey) -> Result<()> {
+        if key.chat == STATUS || key.chat.ends_with("@newsletter") {
+            return Ok(());
+        }
+        let wanted = self.store.settings()?;
+        if !(wanted.auto_audio || wanted.auto_videos || wanted.auto_documents) {
+            return Ok(());
+        }
+        let key = self.current_key(key.clone())?;
+        let Some(m) = self.store.message(&key)? else {
+            return Ok(());
+        };
+        let wanted = match m.kind {
+            Kind::Audio => wanted.auto_audio,
+            Kind::Video => wanted.auto_videos,
+            Kind::Document => wanted.auto_documents,
+            _ => false,
+        };
+        let small = m.media.as_ref().is_some_and(|f| f.size <= UNASKED_MOST);
+        if wanted && small && !m.revoked {
+            self.with_file(m.cursor.row, Then::Keep)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn no_file(&self, row: i64, then: Then) {
         match then {
             Then::Show { .. } => return (self.updates)(UiUpdate::PictureFailed(row)),
             Then::Keep => return,
+            Then::Hear => (self.updates)(UiUpdate::Answer { row, text: None }),
             _ => {}
         }
         self.error(if self.online {
@@ -170,8 +211,10 @@ impl Engine<'_> {
         let untrusted = !media.name.is_empty();
         // What to show of a sticker that cannot be drawn.
         let sticker = (!media.sticker.hash.is_empty()).then(|| media.thumbnail.clone());
-        if matches!(then, Then::Play) {
-            return (self.updates)(UiUpdate::Play { row, path });
+        match then {
+            Then::Play => return (self.updates)(UiUpdate::Play { row, path }),
+            Then::Hear => return self.hear(row, &path),
+            _ => {}
         }
         tokio::spawn(async move {
             let _turn = match &then {
@@ -191,7 +234,7 @@ impl Engine<'_> {
                     let picture = media::load(row, &path, side);
                     Some(From::Decoded(row, picture.map(|p| Picture { full, ..p })))
                 }
-                Then::Play | Then::Keep => None,
+                Then::Play | Then::Keep | Then::Hear => None,
                 Then::Open => media::open(&path)
                     .err()
                     .map(|e| From::Problem(say!("File tidak bisa dibuka: {e}", e))),
@@ -209,6 +252,77 @@ impl Engine<'_> {
                 let _ = inbox.send(answer);
             }
         });
+    }
+}
+
+impl Engine<'_> {
+    /// Asks the page of a link that is being written, once the writing pauses.
+    pub(super) fn look_up(&mut self, url: String) -> Result<()> {
+        self.no_card = false;
+        let turn = self.looking.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some((known, Some(card))) = &self.looked
+            && *known == url
+        {
+            (self.updates)(UiUpdate::Card(card.clone()));
+            return Ok(());
+        }
+        if url.is_empty() || !self.store.settings()?.cards {
+            return Ok(());
+        }
+        let looking = self.looking.clone();
+        self.ask(|_| async move {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            if looking.load(Ordering::Relaxed) != turn {
+                return None;
+            }
+            let asked = url.clone();
+            let card = tokio::task::spawn_blocking(move || crate::unfurl::look(&asked)).await;
+            let card = card.ok()?;
+            (looking.load(Ordering::Relaxed) == turn).then_some(From::Looked(url, card))
+        });
+        Ok(())
+    }
+
+    /// The picture of a link. The small one first, while the sharper one is on its way.
+    pub(super) fn show_card(&mut self, row: i64, side: u32) -> Result<()> {
+        let Some(card) = self.store.preview(row)? else {
+            (self.updates)(UiUpdate::PictureFailed(row));
+            return Ok(());
+        };
+        let wanted = !card.source.is_empty() && self.online && self.sharpened.insert(row);
+        if wanted {
+            if let Some(small) = media::load_thumbnail(row, &card.picture) {
+                (self.updates)(UiUpdate::Picture(small));
+            }
+            self.ask(|client| async move {
+                let limit = Duration::from_secs(40);
+                let found = timeout(limit, files::sharper(&client, &card.source)).await;
+                Some(From::Sharper(row, side, found.ok().flatten()))
+            });
+            return Ok(());
+        }
+        (self.updates)(match media::load_card(row, &card.picture, side) {
+            Some(picture) => UiUpdate::Picture(picture),
+            None => UiUpdate::PictureFailed(row),
+        });
+        Ok(())
+    }
+
+    /// Files of updates are only needed while they are looked at. They can be fetched again
+    /// until the update is gone.
+    pub(super) fn forget_status_files(&mut self) -> Result<()> {
+        self.store.forget_status_files()?;
+        self.empty_trash()
+    }
+
+    pub(super) fn empty_trash(&self) -> Result<()> {
+        for file in self.store.trash()? {
+            // One that is open in another program is tried again later.
+            if media::delete(&self.folder, &file) {
+                self.store.trashed(&file)?;
+            }
+        }
+        Ok(())
     }
 }
 

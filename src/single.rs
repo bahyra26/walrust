@@ -5,7 +5,10 @@ use tokio::net::windows::named_pipe::ServerOptions;
 /// Pipes are shared by everyone signed in to this PC, so the name includes the user.
 fn pipe() -> String {
     let user = std::env::var("USERNAME").unwrap_or_default();
-    format!(r"\\.\pipe\Walrust-{}", crate::media::safe_name(&user))
+    let name = crate::media::safe_name(&user);
+    // The tests leave a running Walrust alone.
+    let test = if cfg!(test) { "-test" } else { "" };
+    format!(r"\\.\pipe\Walrust-{name}{test}")
 }
 
 /// Returns whether Walrust was already running, and has been asked to show itself.
@@ -57,9 +60,6 @@ mod tests {
 
     #[test]
     fn a_second_start_reaches_the_first_every_time() {
-        if show_running() {
-            return; // The real app is open.
-        }
         let (tx, rx) = mpsc::channel();
         listen(move || tx.send(()).unwrap());
         for _ in 0..3 {

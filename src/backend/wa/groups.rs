@@ -1,6 +1,10 @@
 //! Groups: making, joining and changing them.
 use super::*;
 
+/// Groups in one question, and how long to wait before the next.
+const REGROUP: usize = 50;
+const REGROUP_PAUSE: Duration = Duration::from_secs(2);
+
 impl Engine<'_> {
     pub(super) fn fetch_group(&self, group: &str) {
         if let Ok(jid) = group.parse::<Jid>() {
@@ -11,49 +15,78 @@ impl Engine<'_> {
         }
     }
 
-    pub(super) fn group(&mut self, group: whatsapp_rust::GroupMetadata) -> Result<()> {
-        let chat = ingest::id(&group.id);
-        let name = group.subject.as_deref().unwrap_or_default();
-        self.ingest(|i| {
-            i.store.upsert_chat(&chat, name, true)?;
-            i.store
-                .set_members(&chat, group.participants.len() as u32)?;
-            let (parent, community) = communities::place_in(&group.hierarchy());
-            i.store.set_community(&chat, &parent, community)?;
-            for p in &group.participants {
-                for alias in [&p.phone_number, &p.lid].into_iter().flatten() {
-                    i.link(&p.jid, alias)?;
-                }
-            }
-            for p in &group.participants {
-                let shown = p.details.as_ref().and_then(|d| d.display_name.as_deref());
-                // For people without a name WhatsApp shows part of their number there.
-                let named = shown.filter(|n| n.chars().any(char::is_alphabetic));
-                let id = i.store.canonical(&ingest::id(&p.jid))?;
-                if let Some(name) = named
-                    && !i.store.has_name(&id)?
-                {
-                    i.store.set_push_name(&id, name)?;
-                }
-            }
-            let mut admins = Vec::new();
-            for p in group.participants.iter().filter(|p| p.is_admin()) {
-                admins.push(i.store.canonical(&ingest::id(&p.jid))?);
-            }
-            i.store.set_admins(&chat, &admins)?;
-            i.effects.changed.insert(chat.clone());
-            Ok(())
-        })?;
-        let mut members = Vec::new();
-        for p in &group.participants {
-            let address = ingest::id(&p.jid);
-            if !self.is_me(&address)? {
-                let name = self.store.person_name(&address)?;
-                members.push(Mention { address, name });
-            }
+    /// Asks about a group soon, together with others: a big one can change many times in
+    /// a minute.
+    pub(super) fn ask_about(&mut self, group: String) {
+        if self.regroup.is_empty() {
+            self.regroup_at = self.regroup_at.max(Instant::now() + REGROUP_PAUSE);
         }
-        members.sort_by_cached_key(|m| m.name.to_lowercase());
-        (self.updates)(UiUpdate::Members { chat, members });
+        self.regroup.insert(group);
+    }
+
+    pub(super) fn fetch_groups(&mut self) {
+        let mut ids = vec![];
+        while ids.len() < REGROUP
+            && let Some(group) = self.regroup.pop_first()
+        {
+            ids.extend(group.parse::<Jid>().ok());
+        }
+        self.regroup_at = Instant::now() + REGROUP_PAUSE;
+        self.ask(|client| async move {
+            use whatsapp_rust::GroupMetadataResult as Told;
+            let found = client.groups().fetch_metadata_batch(&ids).await.ok()?;
+            let (mut groups, mut sizes) = (vec![], vec![]);
+            for told in found {
+                match told {
+                    Told::Found(group) => groups.push(*group),
+                    Told::Truncated {
+                        id,
+                        participant_count,
+                    } => sizes.push((ingest::id(&id), participant_count)),
+                    // We left it, or it is gone.
+                    _ => {}
+                }
+            }
+            Some(From::ManyGroups(groups, sizes))
+        });
+    }
+
+    pub(super) fn groups_told(
+        &mut self,
+        groups: Vec<whatsapp_rust::GroupMetadata>,
+        sizes: Vec<(String, u32)>,
+    ) -> Result<()> {
+        self.ingest(|i| {
+            for (chat, count) in sizes {
+                i.store.set_members(&chat, count)?;
+            }
+            groups.iter().try_for_each(|g| store_group(i, g))
+        })?;
+        for group in &groups {
+            let chat = ingest::id(&group.id);
+            if chat == self.open {
+                self.show_members(&chat)?;
+            }
+            self.show_info(&chat)?;
+        }
+        Ok(())
+    }
+
+    /// Everybody but us in the group on screen, as far as they are known.
+    pub(super) fn show_members(&self, chat: &str) -> Result<()> {
+        let mut members = self.store.member_list(chat)?;
+        if !members.is_empty() {
+            members.retain(|m| !m.me);
+            members.sort_by_cached_key(|m| crate::store::by_name(&m.name));
+            let mention = |m: Member| Mention {
+                address: m.id,
+                name: m.name,
+            };
+            (self.updates)(UiUpdate::Members {
+                chat: chat.into(),
+                members: members.into_iter().map(mention).collect(),
+            });
+        }
         Ok(())
     }
 
@@ -123,6 +156,42 @@ impl Engine<'_> {
             })
         });
     }
+}
+
+fn store_group(i: &mut Ingest, group: &whatsapp_rust::GroupMetadata) -> Result<()> {
+    let chat = ingest::id(&group.id);
+    let name = group.subject.as_deref().unwrap_or_default();
+    i.store.upsert_chat(&chat, name, true)?;
+    let (parent, community) = communities::place_in(&group.hierarchy());
+    i.store.set_community(&chat, &parent, community)?;
+    let about = group.description.as_deref().unwrap_or_default();
+    i.store.set_about(&chat, about)?;
+    for p in &group.participants {
+        for alias in [&p.phone_number, &p.lid].into_iter().flatten() {
+            i.link(&p.jid, alias)?;
+        }
+    }
+    let mut members = vec![];
+    for p in &group.participants {
+        let address = ingest::id(&p.jid);
+        let shown = p.details.as_ref().and_then(|d| d.display_name.as_deref());
+        // For people without a name WhatsApp shows part of their number there.
+        let named = shown.filter(|n| n.chars().any(char::is_alphabetic));
+        let id = i.store.canonical(&address)?;
+        if let Some(name) = named
+            && !i.store.has_name(&id)?
+        {
+            i.store.set_push_name(&id, name)?;
+        }
+        members.push(Member {
+            id: address,
+            admin: p.is_admin(),
+            ..Default::default()
+        });
+    }
+    i.store.set_member_list(&chat, &members)?;
+    i.effects.changed.insert(chat);
+    Ok(())
 }
 
 pub(super) async fn change_group(client: &Client, group: &Jid, change: &ChatAction) -> bool {

@@ -4,10 +4,12 @@ export struct ChatRow {
     // Of our own last message, as in `MessageRow`; -2 if it is not ours.
     status: int, marked: bool, pinned: bool, archived: bool, muted: bool,
     // The community of a group. `roof` is a community itself, which only lists its groups.
-    parent: string, roof: bool,
+    parent: string, roof: bool, parent-id: string, parent-initials: string, parent-tint: int,
+    // Who wrote the last message of a group, and what it is, as in `Signs`.
+    sender: string, kind: int,
 }
 // One line of a menu; `line` draws a separator instead.
-export struct MenuRow { label: string, action: string, icon: string, danger: bool, line: bool, hidden: bool }
+export struct MenuRow { label: string, action: string, icon: string, danger: bool, line: bool, hidden: bool, tinted: bool, tint: color }
 // Someone with status updates. `ring-new` and `ring-old` draw the parts of the ring.
 export struct StoryRow {
     id: string, name: string, initials: string, tint: int, time: string,
@@ -29,7 +31,8 @@ export struct CallView { chat: string, name: string, initials: string, tint: int
 export struct ShelfItem { id: int, index: int, length: string }
 export struct ShelfRow { month: string, items: [ShelfItem] }
 export struct SharedItem { name: string, detail: string, index: int }
-export struct MemberRow { number: string, name: string, initials: string, tint: int, admin: bool, me: bool, id: string }
+// `letter` is above the first of those that begin with it.
+export struct MemberRow { letter: string, number: string, name: string, initials: string, tint: int, admin: bool, me: bool, id: string }
 // `audience`: 0 everyone, 1 contacts, 2 contacts with exceptions, 3 nobody
 export struct PrivacyRow { title: string, audience: int }
 // A voter, or the option that the ones below chose; then only `name` and `votes` are set.
@@ -38,9 +41,18 @@ export struct Voter { id: string, initials: string, tint: int }
 // `part` of all votes; the name takes `lines` lines.
 export struct PollRow { name: string, votes: int, mine: bool, part: float, lines: int, voters: [Voter] }
 export struct StickerRow { id: int, saved: bool, sounds: bool }
-export struct BranchRow { id: string, name: string, detail: string, initials: string, tint: int, joined: bool }
+// A title, or up to four stickers side by side.
+export struct StickerLine { title: string, items: [StickerRow] }
+export struct BranchRow { id: string, name: string, detail: string, initials: string, tint: int }
 export struct ForwardRow { id: string, number: string, name: string, initials: string, tint: int, picked: bool }
-export struct ResultRow { chat: string, name: string, preview: string, time: string }
+// `kind` as in `Signs`; `picture` is the message whose photo is shown, or -1.
+export struct ResultRow { chat: string, name: string, preview: string, time: string, initials: string, tint: int, sender: string, kind: int, picture: int }
+// A call that is over.
+// `kind`: 0 a call, 1 a heading, 2 the button to add someone, 3 a favourite.
+export struct CallRow { kind: int, chat: string, name: string, initials: string, tint: int, time: string, what: string, mine: bool, video: bool, missed: bool, group: bool }
+// A file about to be sent, `kind` as in `Signs`.
+export struct AttachRow { name: string, detail: string, kind: int, picture: image }
+export struct SpotRow { name: string, address: string }
 export struct MessageRow {
     // Not empty: a day separator, and nothing else is set but `unread`, which makes it a mark.
     day: string, unread: bool,
@@ -53,6 +65,8 @@ export struct MessageRow {
     // The number is told only of people who are not in the address book.
     author: string, author-tint: int, author-number: string,
     has-quote: bool, quote-author: string, quote-body: string,
+    // The card of a link: 0 none, 1 words only, 2 a small picture, 3 a wide one that is `link-ratio` as high.
+    link-shape: int, link-ratio: float, link-title: string, link-text: string, link-site: string, link-url: string,
     // -1 failed, 0 pending, 1 sent, 2 delivered, 3 read
     has-text: bool,
     // 0 none, 1 photo, 2 document, 3 video, 4 sound, 5 sticker, 6 a place. Sizes are for a photo, before it is made to fit.
@@ -63,7 +77,8 @@ export struct MessageRow {
     status: int, edited: bool, can-edit: bool, poll: bool, can-forward: bool, actionable: bool, forwarded: bool, starred: bool, reactions: string, spoken: string, focused: bool,
 }
 // state: 0 loading, 1 shown, 2 failed
-export struct PictureView { image: image, state: int, moves: bool }
+// `rough`: a small preview, until the file itself is downloaded.
+export struct PictureView { image: image, state: int, moves: bool, rough: bool }
 export enum Connection { connecting, online, offline, logged-out }
 export struct Settings {
     // 0 as Windows, 1 light, 2 dark
@@ -74,6 +89,15 @@ export struct Settings {
     shown-in: int, lock-after: int,
     // Width of the chat list, and which of `fonts`.
     sidebar: int, font: int, check-updates: bool, own-emoji: bool,
+    // The icon next to the clock, the blinking button in the taskbar, and the size of everything.
+    tray: bool, blink: bool, zoom: int,
+    // What the user allowed.
+    cards: bool,
+    // Of photos that are sent: 0 saves data, 1 the usual one, 2 the best.
+    quality: int,
+    // What is downloaded without a click.
+    auto-photos: bool, auto-audio: bool, auto-videos: bool, auto-documents: bool,
+    camera: bool, location: bool, microphone: bool,
 }
 // Colours made from the chosen one, for light and dark.
 export struct Look {
@@ -86,6 +110,14 @@ export enum ComposerMode { new, reply, edit }
 
 export global Bridge {
     in property <[ChatRow]> chats;
+    in property <float> chats-height;
+    in property <[CallRow]> calls;
+    // What the user is asked to allow: 0 nothing, 1 camera, 2 location, 3 microphone
+    in property <int> asking;
+    callback allow(yes: bool);
+    // Groups and chats in the archive with something new.
+    in property <int> unread-groups;
+    in property <int> unread-archived;
     in property <[ResultRow]> results;
     in property <[MessageRow]> rows;
     in property <string> current-id;
@@ -141,7 +173,23 @@ export global Bridge {
     in property <bool> digesting;
     in property <string> digest-text;
     in property <int> digest-count;
+    // How many of the newest, -1 for chosen ones, -2 for those between two times.
     callback digest(count: int);
+    in property <string> digest-from;
+    in property <string> digest-from-time;
+    in property <string> digest-to;
+    in property <string> digest-to-time;
+    // The card for the link that is being written, `card-shape` as `link-shape`.
+    in property <int> card-shape;
+    in property <image> card-image;
+    in property <string> card-title;
+    in property <string> card-text;
+    in property <string> card-site;
+    callback drop-card();
+    callback open-digest();
+    callback digest-between(from: string, from-time: string, to: string, to-time: string);
+    callback digest-selected();
+    callback transcribe(row: int);
 
     in-out property <bool> emoji-open;
     in property <[EmojiRow]> emoji;
@@ -155,7 +203,13 @@ export global Bridge {
     // The panel opens where it was left.
     in-out property <bool> sticker-tab;
     in property <[StickerRow]> stickers;
-    in property <[StickerRow]> used-stickers;
+    in property <[StickerLine]> sticker-lines;
+    // Everything, favourites, sent last, moving, with a sound; from 5 on the feelings.
+    in property <int> sticker-part;
+    // How many lists have something in them.
+    in property <int> sticker-count;
+    callback show-sticker-part(part: int);
+    callback find-sticker(text: string);
     callback load-stickers();
     callback send-sticker(id: int);
     callback keep-sticker(id: int, on: bool);
@@ -202,17 +256,45 @@ export global Bridge {
     in property <bool> placing;
     in property <int> place-state;
     in property <string> place-words;
+    in property <string> place-name;
+    in property <image> map-image;
+    in property <bool> map-loading;
+    // Counted up when the map was drawn anew around its middle.
+    in property <int> map-moved;
+    in property <[SpotRow]> spots;
+    // 0 not asked, 1 looking, 2 there are some, 3 there are none, 4 no internet
+    in property <int> spot-state;
     callback open-place();
     callback close-place();
     callback find-place();
-    callback read-place(text: string);
+    callback search-place(text: string);
+    callback near-place();
+    callback pick-spot(index: int);
+    callback drag-map(right: float, down: float);
+    callback zoom-map(delta: int);
     callback send-place(name: string);
+    in property <bool> making-event;
+    in property <string> event-date;
+    in property <string> event-time;
+    callback open-event();
+    callback close-event();
+    callback make-event(name: string, about: string, place: string, date: string, time: string);
 
+    // The community of the open chat, and whether its groups are listed over the chat.
+    in property <string> current-community;
+    in property <bool> community-sheet;
+    callback open-community-sheet(id: string);
+    callback close-community-sheet();
+    callback open-branch();
     in property <bool> community-open;
     in property <string> community-id;
     in property <string> community-name;
+    in property <string> community-initials;
+    in property <int> community-tint;
     in property <string> community-about;
     in property <bool> community-loading;
+    // The groups we are in, and the others.
+    in property <[ChatRow]> community-chats;
     in property <[BranchRow]> community-groups;
     in-out property <bool> making-community;
     callback open-community(id: string);
@@ -255,7 +337,15 @@ export global Bridge {
     callback story-reply(text: string);
     callback story-delete();
     callback story-retry();
-    callback story-play();
+    // The video or sound on screen: 0 loading, 1 playing, 2 it cannot be played here.
+    in property <int> story-film;
+    // How much of it was played, from 0 to 1.
+    in property <float> story-part;
+    in property <bool> story-held;
+    callback story-start();
+    callback story-hold(held: bool);
+    callback story-tick();
+    callback story-outside();
     in property <bool> story-open;
     in property <StoryView> story: { media-id: -1 };
     in property <[PersonRow]> story-views;
@@ -305,9 +395,23 @@ export global Bridge {
     callback view-avatar();
     // The photo in the viewer belongs to a message.
     in property <bool> viewer-can-save;
+    // Counted up with every photo that is opened.
+    in property <int> viewer-shown;
+    in property <bool> viewer-starred;
+    in property <bool> viewer-pinned;
+    in property <bool> viewer-mine;
+    in property <bool> viewer-usable;
+    in property <string> viewer-from;
+    in property <string> viewer-time;
+    callback viewer-do(action: string);
 
-    // 0 all, 1 unread, 2 groups, 3 archived, 4 messages with a star, 5 channels, 6 status, 7 communities
+    // 0 all, 1 unread, 2 groups, 3 archived, 4 messages with a star, 5 channels, 6 status, 7 communities, 8 calls
     in property <int> filter;
+    // Stars that the phone told of, but whose messages are not on this PC.
+    in property <int> stars-elsewhere;
+    // The one chat whose stars are listed, or "" for all.
+    in property <string> stars-in;
+    callback open-stars(chat: string);
     callback set-filter(filter: int);
     callback chat-action(id: string, action: string);
     callback star(row: int);
@@ -348,7 +452,16 @@ export global Bridge {
     // The open chat is with one person.
     in property <bool> can-call;
     in property <bool> info-blocked;
+    // The first few of so many.
     in property <[MemberRow]> info-members;
+    in property <int> info-member-count;
+    in property <string> info-community;
+    in property <int> info-community-groups;
+    in property <bool> members-open;
+    in property <[MemberRow]> member-list;
+    callback open-members();
+    callback close-members();
+    callback find-member(text: string);
     in property <bool> info-admin;
     in property <int> info-timer;
     callback member-action(id: string, action: string);
@@ -424,6 +537,20 @@ export global Bridge {
     in property <bool> start-open;
     in property <[PersonRow]> people;
     callback open-start();
+    // What the chosen one is for: 0 a chat, 1 a call, 2 the favourites.
+    in property <int> start-for;
+    callback open-start-for(what: int);
+    in property <int> missed-calls;
+    callback find-call(query: string);
+    callback forget-favorite(id: string);
+    callback reconnect();
+    // 0 goes back to 100 percent.
+    callback step-zoom(by: int);
+    // For the open chat: "unread", "archive", "mute" or "pin", and the opposite if it already is.
+    callback quick(name: string);
+    // Whether all words of `query` are in `text`.
+    pure callback fits(query: string, text: string) -> bool;
+    in-out property <string> settings-query;
     callback close-start();
     callback start-query(text: string);
     callback start-chat(who: string);
@@ -458,13 +585,14 @@ export global Bridge {
     in property <int> picture-version;
     pure callback picture(id: int, version: int) -> PictureView;
     callback retry-picture(id: int);
-    // Names of files about to be sent.
-    in property <[string]> attachments;
+    in property <[AttachRow]> attachments;
+    in-out property <int> attachment-at;
     in property <bool> viewing;
     in property <image> viewer-image;
     in property <string> viewer-caption;
 
-    callback attach(photos: bool);
+    // 0 documents, 1 photos and videos, 2 sounds
+    callback attach(what: int);
     callback attach-files(paths: [string]);
     callback detach(index: int);
     callback open-media(row: int);

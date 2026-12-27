@@ -30,6 +30,11 @@ fn code(index: usize) -> &'static str {
     if index == 0 { "" } else { FILES[index].0 }
 }
 
+/// The code of the language that is shown now.
+pub fn now() -> &'static str {
+    FILES[CHOSEN.load(Ordering::Relaxed)].0
+}
+
 /// English for everybody whose language is not there.
 fn of_windows() -> usize {
     let name = sys_locale::get_locale().unwrap_or_default();
@@ -128,7 +133,7 @@ mod tests {
             after(source, "@tr(", &mut texts);
         }
         for source in rust.iter().filter(|s| !s.contains("macro_rules! say")) {
-            for call in ["say!(", "t(", "error(", "Problem("] {
+            for call in ["say!(", "t(", "error(", "Problem(", "shelf("] {
                 after(source, call, &mut texts);
             }
         }
@@ -136,6 +141,7 @@ mod tests {
         let own = crate::look::PRESETS.map(|p| p.0);
         let spoken = crate::ai::LANGUAGES.map(|l| l.0);
         let names = own.iter().chain(&spoken).chain(&crate::view::MONTHS);
+        let names = names.chain(&crate::view::WEEKDAYS);
         texts.extend(names.map(|s| s.to_string()));
         let blanks = |s: &str| -> BTreeSet<String> {
             let parts = s.split('{').skip(1);

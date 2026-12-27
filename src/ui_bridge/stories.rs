@@ -42,7 +42,7 @@ impl State {
             ui::StoryRow {
                 id: p.id.into(),
                 name: p.name.into(),
-                initials: view::initials(p.name).into(),
+                initials: view::face(p.name).into(),
                 tint: view::tint(p.id),
                 time: view::day_and_time(last.cursor.timestamp, &now).into(),
                 ring_new: fresh.into(),
@@ -168,6 +168,10 @@ impl State {
             b.set_story_views(Default::default());
         });
         self.viewing = None;
+        self.film = None;
+        if matches!(m.kind, Kind::Video | Kind::Audio) {
+            self.load_film();
+        }
         if !story::is_seen(&m) {
             self.send(Command::SeeStatus {
                 target: m.key.clone(),
@@ -185,6 +189,12 @@ impl State {
             });
         }
         self.show_story();
+        // The next one is there when its turn comes.
+        let updates = self.updates_of(&m.key.sender);
+        let next = updates.into_iter().find(|u| u.cursor > m.cursor);
+        if let Some(row) = next.filter(|n| n.media.is_some()).map(|n| n.cursor.row) {
+            self.send(Command::FetchFile { row });
+        }
     }
 
     fn show_story(&self) {
@@ -216,7 +226,7 @@ impl State {
                 initials: if mine {
                     initials
                 } else {
-                    view::initials(person).into()
+                    view::face(person).into()
                 },
                 tint: if mine { tint } else { view::tint(&open.person) },
                 mine,
@@ -247,10 +257,12 @@ impl State {
     pub(super) fn close_story(&mut self) {
         self.story = None;
         self.viewing = None;
+        self.film = None;
         self.bridge(|b| {
             b.set_story_open(false);
             b.set_viewer_image(Image::default());
         });
+        self.send(Command::ForgetStatusFiles);
         self.focus_back();
     }
 
@@ -278,6 +290,68 @@ impl State {
         }
     }
 
+    /// Fetches the video or sound on screen, to be played there.
+    pub(super) fn load_film(&mut self) {
+        self.film = None;
+        if let Some(row) = self.current_story().map(|m| m.cursor.row) {
+            self.bridge(|b| {
+                b.set_story_film(0);
+                b.set_story_part(0.);
+            });
+            self.send(Command::PlayFile { row });
+        }
+    }
+
+    pub(super) fn is_story(&self, row: i64) -> bool {
+        self.current_story().is_some_and(|m| m.cursor.row == row)
+    }
+
+    pub(super) fn start_film(&mut self, path: &std::path::Path) {
+        // The one before must be silent first.
+        self.film = None;
+        self.frames = Default::default();
+        let queue = self.queue.clone();
+        let tell = move || queue.send(UiUpdate::Film);
+        self.film = Player::film(path, self.frames.clone(), tell).ok();
+        let held = self.window.upgrade().is_some_and(|w| {
+            let b = w.global::<Bridge>();
+            b.set_story_film(if self.film.is_some() { 1 } else { 2 });
+            b.get_story_held()
+        });
+        self.hold_film(held);
+    }
+
+    pub(super) fn hold_film(&self, held: bool) {
+        self.bridge(|b| b.set_story_held(held));
+        if let Some(film) = &self.film
+            && film.paused() != held
+        {
+            let _ = film.hold(held);
+        }
+    }
+
+    /// Moves the bar along, and goes on when the film is over.
+    pub(super) fn watch_film(&mut self) {
+        let Some(film) = &self.film else { return };
+        if film.failed() {
+            self.film = None;
+            return self.bridge(|b| b.set_story_film(2));
+        }
+        if film.ended() {
+            self.film = None;
+            return self.step_story(1);
+        }
+        let (at, total) = film.progress();
+        self.bridge(|b| b.set_story_part((at / total.max(0.1)).min(1.) as f32));
+    }
+
+    pub(super) fn film_missing(&self) {
+        if self.film.is_none() {
+            self.bridge(|b| b.set_story_film(2));
+        }
+    }
+
+    /// In the program Windows has for it.
     pub(super) fn play_story(&self) {
         if let Some(m) = self.current_story() {
             self.send(Command::OpenFile { row: m.cursor.row });
@@ -329,7 +403,7 @@ impl State {
     }
 
     pub(super) fn add_story_files(&mut self, files: Vec<PathBuf>) {
-        let fits = |f: &PathBuf| media::shown_as(f) != Kind::Document;
+        let fits = |f: &PathBuf| matches!(media::shown_as(f), Kind::Image | Kind::Video);
         let files: Vec<_> = files.into_iter().filter(fits).take(ATTACH_LIMIT).collect();
         if files.is_empty() {
             return self.error("Status hanya bisa berisi foto (JPG, PNG, WebP) dan video MP4.");
@@ -371,12 +445,7 @@ impl State {
         let loading = std::thread::Builder::new().name("preview".into());
         // Without a preview the name is shown.
         let _ = loading.spawn(move || {
-            let picture = match media::shown_as(&file) {
-                Kind::Video => crate::video::probe(&file)
-                    .ok()
-                    .and_then(|v| media::load_bytes(&v.picture, side)),
-                _ => media::load(0, &file, side),
-            };
+            let picture = media::preview(&file, media::shown_as(&file), side);
             queue.send(UiUpdate::StatusPreview(file, picture));
         });
     }

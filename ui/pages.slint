@@ -25,7 +25,7 @@ component Line inherits Rectangle {
 
 // Starts a chat with a contact or a phone number.
 export component StartPage inherits Sheet {
-    title: @tr("Chat baru");
+    title: Bridge.start-for == 1 ? @tr("Telepon siapa?") : Bridge.start-for == 2 ? @tr("Tambah favorit") : @tr("Chat baru");
     takes-focus: false;
     closed => { Bridge.close-start(); }
     VerticalLayout {
@@ -61,7 +61,7 @@ export component StartPage inherits Sheet {
                 }
             }
         }
-        HorizontalLayout {
+        if Bridge.start-for == 0: HorizontalLayout {
             padding-left: 14px;
             alignment: start;
             spacing: 8px;
@@ -204,6 +204,26 @@ export component DigestPage inherits Sheet {
                 accessible-checked: Bridge.digest-count == n;
                 clicked => { Bridge.digest(n); }
             }
+            if Bridge.digest-count == -1: Text { text: @tr("Pesan yang dipilih"); color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+        }
+        Text { text: @tr("Atau dari tanggal dan jam, sampai tanggal dan jam"); color: Theme.muted; font-size: 13px; font-weight: 600; }
+        HorizontalLayout {
+            spacing: 6px;
+            from := Field { horizontal-stretch: 3; hint: "31/12/2026"; text: Bridge.digest-from; }
+            from-time := Field { horizontal-stretch: 2; hint: "19.30"; text: Bridge.digest-from-time; }
+            Text { text: "–"; color: Theme.muted; font-size: 15px; vertical-alignment: center; }
+            to := Field { horizontal-stretch: 3; hint: "31/12/2026"; text: Bridge.digest-to; }
+            to-time := Field { horizontal-stretch: 2; hint: "19.30"; text: Bridge.digest-to-time; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            TextButton {
+                height: 32px;
+                label: @tr("Rangkum rentang ini");
+                fill: Bridge.digest-count == -2 ? Theme.accent : Theme.field;
+                ink: Bridge.digest-count == -2 ? Theme.on-accent : Theme.ink;
+                clicked => { Bridge.digest-between(from.text, from-time.text, to.text, to-time.text); }
+            }
         }
         scroll := ScrollView {
             vertical-stretch: 1;
@@ -212,14 +232,14 @@ export component DigestPage inherits Sheet {
                 width: scroll.visible-width;
                 alignment: start;
                 Text {
-                    text: Bridge.digesting ? @tr("Sedang merangkum…") : Bridge.digest-text == "" ? @tr("Belum ada rangkuman. Pilih jumlah pesan di atas untuk mencoba lagi.") : Bridge.digest-text;
+                    text: Bridge.digesting ? @tr("Sedang merangkum…") : Bridge.digest-text == "" ? @tr("Belum ada rangkuman. Pilih jumlah pesan atau rentang waktu di atas. Untuk pesan tertentu, pakai Pilih pesan di menu chat.") : Bridge.digest-text;
                     color: Bridge.digesting || Bridge.digest-text == "" ? Theme.muted : Theme.ink;
                     font-size: 15px;
                     wrap: word-wrap;
                 }
             }
         }
-        Text { text: @tr("Pesan terbaru di chat ini dikirim ke Google Gemini tanpa nama pengirimnya. Rangkuman AI bisa salah, jadi cek lagi pesannya untuk hal penting."); color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
+        Text { text: @tr("Pesan yang kamu pilih dikirim ke Google Gemini tanpa nama pengirimnya. Rangkuman AI bisa salah, jadi cek lagi pesannya untuk hal penting."); color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
         HorizontalLayout {
             alignment: end;
             if Bridge.digest-text != "" && !Bridge.digesting: TextButton { label: @tr("Salin"); clicked => { root.copy-text(Bridge.digest-text); } }

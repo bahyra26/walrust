@@ -1,4 +1,4 @@
-import { Theme, Icon, IconButton, TextButton } from "theme.slint";
+import { Theme, IconButton, TextButton } from "theme.slint";
 import { ActionMenu, Glyphs } from "menu.slint";
 import { Bridge, ComposerMode } from "bridge.slint";
 
@@ -51,6 +51,35 @@ export component Composer inherits Rectangle {
                 Text { x: 12px; width: parent.width - 24px; text: name; color: Theme.ink; font-size: 14px; overflow: elide; }
             }
         }
+        if Bridge.card-shape > 0 && Bridge.attachments.length == 0: Rectangle {
+            height: 84px;
+            accessible-role: groupbox;
+            accessible-label: @tr("Preview link, ") + Bridge.card-title;
+            Rectangle {
+                x: 12px;
+                y: 8px;
+                width: parent.width - 24px;
+                height: 72px;
+                border-radius: 12px;
+                clip: true;
+                background: Theme.field;
+                HorizontalLayout {
+                    spacing: 12px;
+                    padding-right: 8px;
+                    if Bridge.card-image.width > 0: Image { width: 72px; height: 72px; source: Bridge.card-image; image-fit: cover; image-rendering: smooth; accessible-role: none; }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        padding-left: Bridge.card-image.width > 0 ? 0px : 14px;
+                        alignment: center;
+                        spacing: 2px;
+                        Text { text: Bridge.card-title; color: Theme.ink; font-size: 14px; font-weight: 600; overflow: elide; }
+                        if Bridge.card-text != "": Text { text: Bridge.card-text; color: Theme.muted; font-size: 12.5px; overflow: elide; }
+                        Text { text: Bridge.card-site; color: Theme.muted; font-size: 12px; overflow: elide; }
+                    }
+                    VerticalLayout { alignment: center; IconButton { label: @tr("Kirim tanpa preview"); icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.drop-card(); } } }
+                }
+            }
+        }
         if Bridge.mode != ComposerMode.new: HorizontalLayout {
             padding: 8px;
             padding-left: 20px;
@@ -65,23 +94,7 @@ export component Composer inherits Rectangle {
             }
             IconButton { label: @tr("Batal"); icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.cancel-mode(); } }
         }
-        if Bridge.attachments.length > 0: VerticalLayout {
-            padding: 10px;
-            padding-left: 20px;
-            padding-bottom: 0px;
-            spacing: 4px;
-            accessible-role: list;
-            accessible-label: @tr("File yang akan dikirim");
-            for name[i] in Bridge.attachments: HorizontalLayout {
-                spacing: 8px;
-                height: 32px;
-                accessible-role: list-item;
-                accessible-label: name;
-                VerticalLayout { alignment: center; Icon { commands: "M 7 3.5 H 14 L 18 7.5 V 20.5 H 7 Z M 13.5 4 V 8 H 17.5"; } }
-                Text { horizontal-stretch: 1; text: name; color: Theme.ink; font-size: 13.5px; vertical-alignment: center; overflow: elide; }
-                IconButton { width: 32px; height: 32px; label: @tr("Batal kirim ") + name; icon: "M 7 7 L 17 17 M 17 7 L 7 17"; clicked => { Bridge.detach(i); } }
-            }
-        }
+
         HorizontalLayout {
             padding: 10px;
             spacing: 6px;
@@ -94,23 +107,29 @@ export component Composer inherits Rectangle {
                     IconButton {
                         label: @tr("Lampirkan");
                         icon: "M 12 5 V 19 M 5 12 H 19";
-                        clicked => { files.show-at(-4px, -268px); }
+                        clicked => { Bridge.emoji-open = false; files.show-at(-4px, -374px); }
                     }
                     files := ActionMenu {
                         x: 0px;
                         y: 0px;
                         rows: [
-                            { label: @tr("Foto dan video"), action: "photos", icon: Glyphs.photo },
-                            { label: @tr("Kamera"), action: "camera", icon: Glyphs.camera },
-                            { label: @tr("Dokumen"), action: "documents", icon: Glyphs.document },
-                            { label: @tr("Kontak"), action: "contacts", icon: Glyphs.person },
-                            { label: @tr("Lokasi"), action: "place", icon: Glyphs.place },
-                            { label: @tr("Polling"), action: "poll", icon: Glyphs.poll },
+                            { label: @tr("Dokumen"), action: "documents", icon: Glyphs.document, tinted: true, tint: #7f66ff },
+                            { label: @tr("Foto dan video"), action: "photos", icon: Glyphs.photo, tinted: true, tint: #0a84e8 },
+                            { label: @tr("Kamera"), action: "camera", icon: Glyphs.camera, tinted: true, tint: #e8337d },
+                            { label: "Audio", action: "sounds", icon: Glyphs.music, tinted: true, tint: #e8662b },
+                            { label: @tr("Kontak"), action: "contacts", icon: Glyphs.person, tinted: true, tint: #0a97c4 },
+                            { label: @tr("Lokasi"), action: "place", icon: Glyphs.place, tinted: true, tint: #12a06a },
+                            { label: @tr("Polling"), action: "poll", icon: Glyphs.poll, tinted: true, tint: #d99000 },
+                            { label: @tr("Acara"), action: "event", icon: Glyphs.event, tinted: true, tint: #d6336c },
+                            { label: @tr("Stiker baru"), action: "sticker", icon: Glyphs.sticker, tinted: true, tint: #0f9d8f },
                         ];
                         picked(action) => {
-                            if action == "photos" { Bridge.attach(true); }
+                            if action == "photos" { Bridge.attach(1); }
                             else if action == "camera" { Bridge.open-camera(); }
-                            else if action == "documents" { Bridge.attach(false); }
+                            else if action == "documents" { Bridge.attach(0); }
+                            else if action == "sounds" { Bridge.attach(2); }
+                            else if action == "event" { Bridge.open-event(); }
+                            else if action == "sticker" { Bridge.open-maker(); }
                             else if action == "contacts" { Bridge.open-contacts(); }
                             else if action == "place" { Bridge.open-place(); }
                             else { Bridge.making-poll = true; }
@@ -172,6 +191,7 @@ export component Composer inherits Rectangle {
                             return accept;
                         }
                         if e.text == Key.Escape && Bridge.emoji-open { Bridge.emoji-open = false; return accept; }
+                        if e.text == Key.Escape && Bridge.attachments.length > 0 { Bridge.detach(-1); return accept; }
                         if e.text == Key.Escape && Bridge.mode != ComposerMode.new {
                             Bridge.cancel-mode();
                             return accept;

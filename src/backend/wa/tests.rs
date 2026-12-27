@@ -109,7 +109,7 @@ fn redelivered_messages_are_stored_once() {
         let m = e.all(RANI);
         assert_eq!((m.len(), m[0].body.as_str()), (1, "halo"));
         let chat = &e.store.chats().unwrap()[0];
-        assert_eq!((chat.name.as_str(), chat.unread), ("Rani", 1));
+        assert_eq!((chat.name.as_str(), chat.unread), ("~Rani", 1));
     });
 }
 
@@ -216,7 +216,7 @@ fn nothing_visible_is_dropped_and_view_once_is_never_kept() {
             shown,
             [
                 (Kind::Image, "rahasia".to_string()),
-                (Kind::Unsupported, String::new()),
+                (Kind::Once, String::new()),
                 (Kind::Sticker, String::new())
             ]
         );
@@ -373,7 +373,7 @@ fn members_are_offered_before_whatsapp_answers() {
             .unwrap();
         let expected = Mention {
             address: RANI_LID.into(),
-            name: "Rani".into(),
+            name: "~Rani".into(),
         };
         let offered = |u: UiUpdate| matches!(u, UiUpdate::Members { members, .. } if members == [expected.clone()]);
         assert!(updates.try_iter().any(offered));
@@ -396,6 +396,15 @@ fn group_ticks_wait_for_everyone() {
         assert_eq!(receipt("b", Status::Delivered), Status::Delivered);
         assert_eq!(receipt("b", Status::Read), Status::Read);
     });
+}
+
+#[test]
+fn a_seen_status_is_reported_to_all_statuses_and_names_its_author() {
+    let (rani, group, status) = (jid(RANI), jid(GROUP), jid(crate::model::STATUS));
+    let to = |chat| outbox::receipt_for(chat, &rani);
+    assert_eq!(to(&status), (&status, Some(&rani)));
+    assert_eq!(to(&group), (&group, Some(&rani)));
+    assert_eq!(to(&rani), (&rani, None));
 }
 
 #[test]
@@ -533,7 +542,7 @@ fn history_keeps_order_status_and_reactions() {
         assert_eq!(m[1].reactions, [("👍".to_string(), 1)]);
         assert!(m[2].revoked);
         let chat = &e.store.chats().unwrap()[0];
-        assert_eq!((chat.name.as_str(), chat.unread), ("Rani", 2));
+        assert_eq!((chat.name.as_str(), chat.unread), ("~Rani", 2));
     });
 }
 
@@ -661,7 +670,7 @@ fn view_once_photos_are_never_kept() {
         }
         e.receive(inbound(RANI, RANI, "", "V", m));
         let m = e.all(RANI).remove(0);
-        assert_eq!((m.kind, m.body.as_str()), (Kind::Unsupported, ""));
+        assert_eq!((m.kind, m.body.as_str()), (Kind::Once, ""));
         assert!(m.media.is_none());
     });
 }
@@ -764,7 +773,7 @@ fn only_new_messages_from_others_in_unmuted_chats_notify() {
         e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("halo")));
         e.receive(inbound(RANI, ME, "", "B", wa::Message::text("dari HP")));
         e.receive(inbound(GROUP, RANI, "", "C", wa::Message::text("arisan")));
-        let expected = [("Rani", "halo"), ("Arisan", "arisan")];
+        let expected = [("~Rani", "halo"), ("Arisan", "arisan")];
         assert_eq!(
             arrivals(updates),
             expected.map(|(a, b)| (a.into(), b.into()))
@@ -867,7 +876,7 @@ fn a_number_with_dots_is_never_taken_for_a_name() {
         c.id = RANI.into();
         c.name = Some("+62∙∙∙∙∙∙∙22".into());
         e.ingest(|i| i.history(&c)).unwrap();
-        assert_eq!(e.store.chat_name(RANI).unwrap(), "+628222");
+        assert_eq!(e.store.chat_name(RANI).unwrap(), "+62 8222");
     });
 }
 
@@ -1162,7 +1171,7 @@ fn view_once_videos_and_sounds_are_never_kept() {
         let all = e.all(RANI);
         assert_eq!(all.len(), 4);
         for m in all {
-            assert!(m.kind == Kind::Unsupported && m.media.is_none(), "{m:?}");
+            assert!(m.kind == Kind::Once && m.media.is_none(), "{m:?}");
         }
     });
 }
@@ -1212,7 +1221,7 @@ fn chats_follow_what_the_phone_does_with_them() {
         }
         let chat = &e.store.chats().unwrap()[0];
         assert!(chat.pinned && chat.archived);
-        assert_eq!(e.store.starred().unwrap().len(), 1);
+        assert_eq!(e.store.starred(None).unwrap().len(), 1);
         // Archived chats stay quiet.
         while updates.try_recv().is_ok() {}
         e.receive(inbound(RANI, RANI, "", "B", wa::Message::text("lagi")));
@@ -1407,7 +1416,7 @@ fn a_status_disappears_and_disturbs_nobody() {
         assert_eq!((chat.name.as_str(), chat.unread), ("Status", 0));
         let told = |u: UiUpdate| matches!(u, UiUpdate::Arrived { .. });
         assert!(!updates.try_iter().any(told));
-        assert_eq!(e.all(STATUS)[0].sender_name, "Rani");
+        assert_eq!(e.all(STATUS)[0].sender_name, "~Rani");
 
         // An answer is an ordinary message that quotes it.
         e.online = true;
@@ -1468,6 +1477,113 @@ fn a_status_goes_only_to_those_chosen_on_the_phone() {
 }
 
 #[test]
+fn a_link_is_sent_with_the_card_that_was_shown() {
+    use crate::model::Preview;
+    with_engine(|e, updates| {
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("halo")));
+        let url = "https://example.com/a";
+        let send = |e: &mut Engine, text: &str| {
+            e.command(Command::SendText {
+                chat: RANI.into(),
+                text: text.into(),
+                quoted: None,
+                mentions: vec![],
+            })
+            .unwrap();
+            let last = e.all(RANI).pop().unwrap();
+            (last.link.map(|l| l.title), e.unlooked.remove(&last.key.id))
+        };
+        // The page has not answered yet: the outbox asks it.
+        assert_eq!(send(e, &format!("lihat {url}")), (None, Some(url.into())));
+        let card = Preview {
+            title: "Contoh".into(),
+            url: url.into(),
+            ..Default::default()
+        };
+        e.input(From::Looked(url.into(), Some(card))).unwrap();
+        let told = |u: UiUpdate| matches!(u, UiUpdate::Card(c) if c.title == "Contoh");
+        assert!(updates.try_iter().any(told));
+        assert_eq!(
+            send(e, &format!("ini {url}")),
+            (Some("Contoh".into()), None)
+        );
+        e.command(Command::DropCard).unwrap();
+        assert_eq!(send(e, &format!("tanpa {url}")), (None, None));
+        // Only for the one message, and not at all if it is turned off.
+        assert_eq!(send(e, url), (None, Some(url.into())));
+        let mut settings = e.store.settings().unwrap();
+        settings.cards = false;
+        e.store.save_settings(&settings).unwrap();
+        assert_eq!(send(e, url), (None, None));
+        assert_eq!(send(e, "tanpa link"), (None, None));
+    });
+}
+
+#[test]
+fn the_user_can_only_hurry_a_connection_that_whatsapp_allows() {
+    with_engine(|e, updates| {
+        let tries = |e: &mut Engine| {
+            e.command(Command::Reconnect).unwrap();
+            let tried = |u: UiUpdate| matches!(u, UiUpdate::Connection(Connection::Connecting));
+            updates.try_iter().any(tried)
+        };
+        e.online = true;
+        assert!(!tries(e));
+        e.online = false;
+        assert!(tries(e));
+        assert!(!tries(e), "too soon");
+        e.pushed = None;
+        e.refused = true;
+        assert!(!tries(e), "WhatsApp said no");
+    });
+}
+
+#[test]
+fn updates_leave_no_files_once_nobody_looks() {
+    with_engine(|e, _| {
+        let folder = std::env::temp_dir().join(format!("walrust-status-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        e.folder = folder.clone();
+        e.clock_skew = T - now();
+        e.receive(inbound(STATUS, RANI, "", "S", photo("pantai")));
+        e.receive(inbound(RANI, RANI, "", "C", photo("chat")));
+        for (chat, file) in [(STATUS, "status.jpg"), (RANI, "chat.jpg")] {
+            std::fs::write(folder.join(file), "x").unwrap();
+            let row = e.all(chat)[0].cursor.row;
+            assert!(e.store.set_file(row, file).unwrap());
+        }
+        e.command(Command::ForgetStatusFiles).unwrap();
+        assert!(!folder.join("status.jpg").exists() && folder.join("chat.jpg").exists());
+        // The update itself stays until its day is over, and can be fetched again.
+        let row = e.all(STATUS)[0].cursor.row;
+        let media = e.store.media(row).unwrap().unwrap();
+        assert!(media.file.is_empty() && !media.source.is_empty());
+        std::fs::remove_dir_all(&folder).unwrap();
+    });
+}
+
+#[test]
+fn summaries_take_the_messages_that_were_asked_for() {
+    use crate::model::Span;
+    with_engine(|e, _| {
+        for id in ["A", "B", "C"] {
+            e.receive(inbound(RANI, RANI, "", id, wa::Message::text(id)));
+        }
+        let all = e.all(RANI);
+        let texts = |span: Span| -> Vec<String> {
+            let found = e.store.messages_in(RANI, &span).unwrap();
+            found.into_iter().map(|m| m.body).collect()
+        };
+        let time = all[0].cursor.timestamp;
+        assert_eq!(texts(Span::Newest(2)), ["B", "C"]);
+        assert_eq!(texts(Span::Between(time, time)), ["A", "B", "C"]);
+        assert!(texts(Span::Between(time - 60, time - 1)).is_empty());
+        let rows = vec![all[2].cursor.row, all[0].cursor.row, 9999];
+        assert_eq!(texts(Span::Rows(rows)), ["A", "C"]);
+    });
+}
+
+#[test]
 fn pins_timers_and_link_previews_are_kept() {
     use wa::message::pin_in_chat_message::Type as Pin;
     let pin = |kind| {
@@ -1483,11 +1599,24 @@ fn pins_timers_and_link_previews_are_kept() {
         text.text = Some("lihat https://example.com".into());
         text.title = Some("Contoh".into());
         text.description = Some("Halaman contoh".into());
+        text.matched_text = Some("https://example.com".into());
+        text.thumbnail_direct_path = Some("/v/gambar".into());
+        text.media_key = Some(vec![7; 32]);
+        (text.thumbnail_width, text.thumbnail_height) = (Some(800), Some(420));
         let mut m = wa::Message::default();
         m.extended_text_message = MessageField::some(text);
         e.receive(inbound(RANI, RANI, "", "A", m));
-        let link = e.all(RANI)[0].link.clone();
-        assert_eq!(link, Some(("Contoh".into(), "Halaman contoh".into())));
+        let link = e.all(RANI)[0].link.clone().unwrap();
+        assert_eq!(
+            (link.title.as_str(), link.text.as_str()),
+            ("Contoh", "Halaman contoh")
+        );
+        assert_eq!((link.width, link.height), (800, 420));
+        let row = e.all(RANI)[0].cursor.row;
+        assert!(!e.store.preview(row).unwrap().unwrap().source.is_empty());
+        e.store.sharpen_preview(row, b"gambar").unwrap();
+        let sharp = e.store.preview(row).unwrap().unwrap();
+        assert!(sharp.source.is_empty() && sharp.picture == b"gambar");
 
         e.receive(inbound(RANI, RANI, "", "B", pin(Pin::PIN_FOR_ALL)));
         let pinned = e.store.chats().unwrap()[0].pinned_message.clone().unwrap();
@@ -1557,14 +1686,18 @@ fn only_admins_delete_what_others_wrote_in_a_group() {
 
 #[test]
 fn without_a_key_or_a_connection_the_helper_answers_at_once() {
-    use crate::model::Wish;
+    use crate::model::{Span, Wish};
     with_engine(|e, updates| {
         e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("halo")));
         let row = e.all(RANI)[0].cursor.row;
         let wish = Wish::Translate;
         e.command(Command::Ask { row, wish }).unwrap();
         let chat = RANI.to_string();
-        e.command(Command::Digest { chat, count: 9 }).unwrap();
+        e.command(Command::Digest {
+            chat,
+            span: Span::Newest(9),
+        })
+        .unwrap();
         let told: Vec<_> = updates.try_iter().collect();
         let waits = |u: &UiUpdate| {
             matches!(

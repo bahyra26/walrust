@@ -285,6 +285,9 @@ fn settings_survive_logging_out_but_profile_photos_do_not() {
     let s = store();
     assert_eq!(s.settings().unwrap(), Settings::default());
     let mine = Settings {
+        quality: 2,
+        auto_photos: false,
+        auto_videos: true,
         theme: Theme::Dark,
         preview: false,
         ..Settings::default()
@@ -320,6 +323,7 @@ fn sticker(hash: &str, file: &str, sound: &str) -> Media {
         source: b"key".to_vec(),
         file: file.into(),
         sticker: Sticker {
+            feel: String::new(),
             hash: hash.into(),
             sounds: !sound.is_empty(),
             sound: sound.into(),
@@ -345,6 +349,8 @@ fn only_saved_and_sent_stickers_are_kept_at_hand() {
     assert!(s.saved_stickers().unwrap().is_empty());
     let hashes = |kept: Vec<Kept>| kept.into_iter().map(|k| k.hash).collect::<Vec<_>>();
     assert_eq!(hashes(s.used_stickers().unwrap()), ["cat", "dog"]);
+    assert_eq!(hashes(s.received_stickers(0).unwrap()), ["theirs"]);
+    assert!(s.received_stickers(1).unwrap().is_empty(), "too old");
 
     let saved = s.save_sticker(sticker("theirs", "a.webp", "a.ogg"), 5);
     assert!(saved.unwrap().is_some());
@@ -359,6 +365,29 @@ fn only_saved_and_sent_stickers_are_kept_at_hand() {
 
     assert!(s.forget_sticker("theirs").unwrap());
     assert_eq!(s.trash().unwrap(), ["a.ogg", "a.webp"]);
+}
+
+#[test]
+fn a_saved_sticker_gets_the_sound_it_has_in_chats() {
+    let s = store();
+    let silent = |source: &[u8]| {
+        let mut m = sticker("song", "", "");
+        (m.sticker.sounds, m.sticker.moves, m.source) = (false, false, source.to_vec());
+        m
+    };
+    s.save_sticker(silent(b"phone"), 5).unwrap();
+    s.complete_stickers().unwrap();
+    assert!(!s.saved_stickers().unwrap()[0].sounds);
+    let mut m = msg("x", "1", 9, "");
+    m.kind = Kind::Sticker;
+    let mut loud = silent(b"chat");
+    (loud.sticker.sounds, loud.sticker.moves) = (true, true);
+    m.media = Some(loud);
+    s.insert_message(&m).unwrap();
+    s.complete_stickers().unwrap();
+    let kept = &s.saved_stickers().unwrap()[0];
+    assert!(kept.sounds && kept.moves);
+    assert_eq!(s.media(kept.row).unwrap().unwrap().source, b"chat");
 }
 
 #[test]
@@ -437,4 +466,36 @@ fn joining_two_ids_keeps_the_pinned_message_and_admins() {
     let chats = s.chats().unwrap();
     let chat = chats.iter().find(|c| c.id == pn).unwrap();
     assert_eq!(chat.pinned_message.as_ref().unwrap().line, "alamat");
+}
+
+#[test]
+fn missed_calls_are_new_until_the_list_is_seen() {
+    let s = store();
+    let now = chrono::Utc::now().timestamp();
+    let call = |id: &str, started, mine| PastCall {
+        id: id.into(),
+        chat: "7@lid".into(),
+        name: String::new(),
+        mine,
+        video: false,
+        started,
+        seconds: 0,
+        outcome: Outcome::Missed,
+    };
+    s.add_call(&call("old", now - 60, false)).unwrap();
+    s.add_call(&call("new", now + 60, false)).unwrap();
+    s.add_call(&call("mine", now + 60, true)).unwrap();
+    assert_eq!(s.missed_calls().unwrap(), 1);
+    s.db.execute("UPDATE calls SET started = started - 120", [])
+        .unwrap();
+    s.calls_seen().unwrap();
+    assert_eq!(s.missed_calls().unwrap(), 0);
+    // Someone at the top stays there under their number.
+    s.set_favorite("7@lid", true).unwrap();
+    s.set_favorite("7@lid", true).unwrap();
+    s.link("7@lid", "628@s.whatsapp.net").unwrap();
+    let ids: Vec<_> = s.favorites().unwrap().into_iter().map(|f| f.0).collect();
+    assert_eq!(ids, ["628@s.whatsapp.net"]);
+    s.set_favorite("628@s.whatsapp.net", false).unwrap();
+    assert!(s.favorites().unwrap().is_empty());
 }

@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Longest side of a photo we send, like WhatsApp's standard quality.
-const SENT_SIDE: u32 = 1600;
+/// The longest side and the JPEG quality of photos that are sent: to save data, the usual
+/// one, and the best.
+pub const QUALITIES: [(u32, u8); 3] = [(1024, 68), (1600, 82), (3200, 90)];
 const THUMBNAIL_SIDE: u32 = 72;
 
 /// Photos of up to about 40 megapixels.
@@ -122,6 +124,7 @@ pub fn shown_as(path: &Path) -> Kind {
     match extension(&file_name(path)).as_str() {
         "jpg" | "jpeg" | "png" | "webp" => Kind::Image,
         "mp4" => Kind::Video,
+        end if SOUNDS.contains(&end) => Kind::Audio,
         _ => Kind::Document,
     }
 }
@@ -185,16 +188,44 @@ fn jpeg(image: &image::RgbImage, quality: u8) -> image::ImageResult<Vec<u8>> {
     Ok(out)
 }
 
+/// The picture of a page for the card below its link, and its size.
+pub fn card_photo(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    let rgb = flatten(shrink(decode(Cursor::new(bytes)).ok()?, 800));
+    // Dots that count visits, not pictures.
+    if rgb.width() < 40 || rgb.height() < 40 {
+        return None;
+    }
+    Some((jpeg(&rgb, 80).ok()?, rgb.width(), rgb.height()))
+}
+
+/// Width and height, without decoding the rest.
+pub fn size_of(picture: &[u8]) -> Option<(u32, u32)> {
+    let reader = ImageReader::new(Cursor::new(picture)).with_guessed_format();
+    reader.ok()?.into_dimensions().ok()
+}
+
+/// The same picture for the message itself, which must stay small.
+pub fn card_thumbnail(card: &[u8]) -> Option<Vec<u8>> {
+    let small = shrink(decode(Cursor::new(card)).ok()?, 192).into_rgb8();
+    jpeg(&small, 60).ok()
+}
+
+/// A picture that is kept with its message instead of in a file.
+pub fn load_card(row: i64, jpeg: &[u8], side: u32) -> Option<Picture> {
+    Some(picture(row, decode(Cursor::new(jpeg)).ok()?, side))
+}
+
 /// A photo ready to be sent: smaller, upright, and without the location and camera
 /// details that the original file may hold. The file goes into `folder`.
-pub fn prepare_photo(folder: &Path, source: &Path) -> Result<Media, String> {
+pub fn prepare_photo(folder: &Path, source: &Path, quality: i32) -> Result<Media, String> {
+    let (side, quality) = QUALITIES[quality.clamp(0, 2) as usize];
     let shown = || file_name(source);
     let file = std::fs::File::open(source).map_err(|e| format!("{}: {e}", shown()))?;
     let image = decode(io::BufReader::new(file))
         .map_err(|_| say!("{name} bukan foto yang bisa dibaca.", name = shown()))?;
-    let rgb = flatten(shrink(image, SENT_SIDE));
+    let rgb = flatten(shrink(image, side));
     let failed = |_| say!("{name} tidak bisa diproses.", name = shown());
-    let bytes = jpeg(&rgb, 82).map_err(failed)?;
+    let bytes = jpeg(&rgb, quality).map_err(failed)?;
     let (width, height) = rgb.dimensions();
     let small = shrink(DynamicImage::ImageRgb8(rgb), THUMBNAIL_SIDE).into_rgb8();
     let thumbnail = jpeg(&small, 60).map_err(failed)?;
@@ -247,6 +278,47 @@ pub fn prepare_video(folder: &Path, source: &Path) -> Result<Media, String> {
         thumbnail,
         ..Media::default()
     })
+}
+
+/// Kinds of sound that phones play in the chat.
+pub const SOUNDS: [&str; 6] = ["mp3", "m4a", "aac", "ogg", "opus", "amr"];
+
+/// A copy of a sound file, sent as it is. Without a drawing it is no voice message.
+pub fn prepare_audio(folder: &Path, source: &Path) -> Result<Media, String> {
+    let shown = file_name(source);
+    let failed = |e: io::Error| format!("{shown}: {e}");
+    let size = std::fs::metadata(source).map_err(failed)?.len();
+    let end = extension(&shown);
+    if size == 0 || size > MAX_VIDEO || !SOUNDS.contains(&end.as_str()) {
+        return prepare_document(folder, source);
+    }
+    let mime = match end.as_str() {
+        "mp3" => "audio/mpeg",
+        "ogg" | "opus" => "audio/ogg; codecs=opus",
+        "amr" => "audio/amr",
+        "aac" => "audio/aac",
+        _ => "audio/mp4",
+    };
+    let (file, path) = new_file(folder, "", mime).map_err(failed)?;
+    if let Err(e) = std::fs::copy(source, &path) {
+        delete(folder, &file);
+        return Err(failed(e));
+    }
+    Ok(Media {
+        mime: mime.into(),
+        size,
+        seconds: crate::voice::length(source).unwrap_or(0),
+        file,
+        ..Media::default()
+    })
+}
+
+/// What a photo or video looks like before it is sent.
+pub fn preview(file: &Path, kind: Kind, side: u32) -> Option<Picture> {
+    match kind {
+        Kind::Video => load_bytes(&crate::video::probe(file).ok()?.picture, side),
+        _ => load(0, file, side),
+    }
 }
 
 /// The drawing of a voice message takes the place of a thumbnail.
@@ -517,7 +589,9 @@ mod tests {
         let mut image = image::RgbaImage::from_pixel(3200, 800, image::Rgba([200, 30, 30, 255]));
         image.put_pixel(0, 0, image::Rgba([0, 0, 0, 0]));
         image.save(&original).unwrap();
-        let sent = prepare_photo(&folder, &original).unwrap();
+        let sizes = [0, 1, 2].map(|q| prepare_photo(&folder, &original, q).unwrap().size);
+        assert!(sizes[0] < sizes[1] && sizes[1] < sizes[2], "{sizes:?}");
+        let sent = prepare_photo(&folder, &original, 1).unwrap();
         assert_eq!((sent.width, sent.height), (1600, 400));
         assert!(sent.thumbnail.len() < 4000 && !sent.thumbnail.is_empty());
         let bytes = std::fs::read(folder.join(&sent.file)).unwrap();
@@ -529,7 +603,7 @@ mod tests {
         assert!(load_thumbnail(7, &sent.thumbnail).unwrap().preview);
 
         std::fs::write(&original, "bukan gambar").unwrap();
-        assert!(prepare_photo(&folder, &original).is_err());
+        assert!(prepare_photo(&folder, &original, 1).is_err());
         assert!(load_thumbnail(7, b"rusak").is_none());
         std::fs::remove_dir_all(&folder).unwrap();
     }

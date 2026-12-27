@@ -189,6 +189,42 @@ CREATE TABLE places (message INTEGER PRIMARY KEY REFERENCES messages (row) ON DE
 ALTER TABLE chats ADD COLUMN parent TEXT NOT NULL DEFAULT '';
 ALTER TABLE chats ADD COLUMN community INTEGER NOT NULL DEFAULT 0;
 ",
+    "
+-- Stars of messages that have not arrived yet: the phone sends all stars first.
+CREATE TABLE stars (chat TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (chat, id))
+    STRICT, WITHOUT ROWID;
+CREATE TRIGGER messages_star_ai AFTER INSERT ON messages
+WHEN EXISTS (SELECT 1 FROM stars WHERE chat = new.chat AND id = new.id) BEGIN
+    UPDATE messages SET starred = 1 WHERE row = new.row;
+    DELETE FROM stars WHERE chat = new.chat AND id = new.id;
+END;
+-- Everyone in a group, and the id that WhatsApp uses for them there.
+CREATE TABLE members (chat TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+    person TEXT NOT NULL, address TEXT NOT NULL, admin INTEGER NOT NULL,
+    PRIMARY KEY (chat, person)) STRICT, WITHOUT ROWID;
+CREATE INDEX members_person ON members (person);
+-- What people write about themselves, and descriptions of groups.
+CREATE TABLE abouts (id TEXT PRIMARY KEY, text TEXT NOT NULL) STRICT, WITHOUT ROWID;
+-- Everything the phone and this PC know of calls. `outcome` as in `model::Outcome`.
+CREATE TABLE calls (id TEXT PRIMARY KEY, chat TEXT NOT NULL, mine INTEGER NOT NULL,
+    video INTEGER NOT NULL, started INTEGER NOT NULL, seconds INTEGER NOT NULL,
+    outcome INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+CREATE INDEX calls_by_time ON calls (started);
+-- Who is at the top of the list of calls.
+CREATE TABLE favorites (chat TEXT PRIMARY KEY) STRICT;
+-- Calls from before this are not new.
+INSERT OR IGNORE INTO settings (name, value) VALUES ('calls_seen', unixepoch());
+-- The emoji a sticker stands for; '-' if it names none.
+ALTER TABLE media ADD COLUMN feel TEXT NOT NULL DEFAULT '';
+-- The link itself, the size of its picture and the picture, and where a sharper one is.
+ALTER TABLE previews ADD COLUMN url TEXT NOT NULL DEFAULT '';
+ALTER TABLE previews ADD COLUMN width INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE previews ADD COLUMN height INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE previews ADD COLUMN picture BLOB NOT NULL DEFAULT x'';
+ALTER TABLE previews ADD COLUMN source BLOB NOT NULL DEFAULT x'';
+-- For the stars and calls that were dropped before.
+INSERT OR IGNORE INTO todo SELECT 'resync' WHERE EXISTS (SELECT 1 FROM chats);
+",
 ];
 
 pub fn migrate(db: &mut Connection) -> Result<()> {

@@ -59,7 +59,7 @@ pub fn told(message: &wa::Message) -> Option<(Kind, String)> {
     }
 }
 
-fn is_status(chat: &Jid) -> bool {
+pub fn is_status(chat: &Jid) -> bool {
     id(chat) == STATUS
 }
 
@@ -132,7 +132,7 @@ fn content(message: &wa::Message) -> Content<'_> {
     };
     // Shown on the phone only, and never stored.
     if message.is_view_once() {
-        return new(Kind::Unsupported, "", None);
+        return new(Kind::Once, "", None);
     }
     let base = message.get_base_message();
     let context = base.context_info();
@@ -323,8 +323,9 @@ impl Ingest<'_> {
         };
         if !source.is_from_me && !name.is_empty() {
             let known = self.store.set_push_name(&origin.sender, name)?;
-            if known && self.store.has_chat(&origin.chat)? {
-                self.effects.changed.insert(origin.chat.clone());
+            if known {
+                // Lists and open chats show this name too.
+                self.effects.changed.insert(origin.sender.clone());
             }
         }
         let timestamp = m.info.timestamp.as_secs();
@@ -413,11 +414,8 @@ impl Ingest<'_> {
         let Some(t) = m.get_base_message().extended_text_message.as_option() else {
             return Ok(());
         };
-        match t.title.as_deref().filter(|title| !title.is_empty()) {
-            Some(title) => {
-                let text = t.description.as_deref().unwrap_or_default();
-                self.store.set_preview(key, title, text)
-            }
+        match files::card(t) {
+            Some(card) => self.store.set_preview(key, &card),
             None => Ok(()),
         }
     }
@@ -461,6 +459,10 @@ impl Ingest<'_> {
             return Ok(());
         }
         let origin = self.origin(&info.source)?;
+        // The name can be read all the same.
+        if !origin.sender.is_empty() && !info.push_name.is_empty() {
+            self.store.set_push_name(&origin.sender, &info.push_name)?;
+        }
         self.chat_exists(&origin.chat, "", origin.is_group)?;
         let content = Content::New {
             kind: Kind::Waiting,
@@ -740,6 +742,9 @@ impl Ingest<'_> {
         if m.message_stub_type == Some(StubType::REVOKE) {
             self.store.revoke_message(&key)?;
         }
+        if m.starred == Some(true) {
+            self.store.set_starred(&key, true)?;
+        }
         if let Some(message) = m.message.as_option() {
             self.poll(&key, message, m.message_secret.as_deref())?;
             self.preview(&key, message)?;
@@ -809,8 +814,12 @@ impl Ingest<'_> {
             if let (Some(jid), Some(name)) = (p.id.as_deref().and_then(parse), &p.pushname) {
                 let person = self.person(&id(&jid))?;
                 // WhatsApp writes "-" for people without a name.
-                if !person.is_empty() && !name.is_empty() && name != "-" {
-                    self.store.set_push_name(&person, name)?;
+                if !person.is_empty()
+                    && !name.is_empty()
+                    && name != "-"
+                    && self.store.set_push_name(&person, name)?
+                {
+                    self.effects.changed.insert(person);
                 }
             }
         }

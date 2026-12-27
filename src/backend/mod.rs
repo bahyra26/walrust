@@ -63,7 +63,23 @@ pub(crate) fn handle_local(
         Command::UseEmoji(emoji) => {
             store.use_emoji(emoji, chrono::Utc::now().timestamp_millis())?;
         }
-        Command::LoadStarred => updates(UiUpdate::Starred(store.starred()?)),
+        Command::LoadStarred { chat } => updates(UiUpdate::Starred {
+            chat: chat.clone(),
+            messages: store.starred(chat.as_deref())?,
+            elsewhere: store.stars_elsewhere(chat.as_deref())?,
+        }),
+        Command::LoadCalls | Command::CallsSeen | Command::Favorite { .. } => {
+            match command {
+                Command::CallsSeen => store.calls_seen()?,
+                Command::Favorite { chat, on } => store.set_favorite(chat, *on)?,
+                _ => {}
+            }
+            updates(UiUpdate::Calls {
+                calls: store.calls()?,
+                favorites: store.favorites()?,
+                missed: store.missed_calls()?,
+            });
+        }
         Command::LoadShared { chat } => updates(UiUpdate::Shared(store.shared(chat)?)),
         Command::FindPeople { query } => updates(UiUpdate::People(store.find_people(query)?)),
         Command::LoadLock => updates(UiUpdate::Lock(store.lock()?.is_some())),

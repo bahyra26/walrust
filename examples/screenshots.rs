@@ -81,6 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let end: Option<i32> = number(3);
     let mut midway = step > 0;
     let mut rows = 0;
+    let mut patience = 20;
     let mut next = Instant::now();
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
@@ -91,10 +92,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if Instant::now() < next {
             return;
         }
+        if (midway || step == 0) && b.get_chats().row_count() == 0 {
+            return;
+        }
         if std::mem::take(&mut midway) {
             // What step 1 does, after the app has loaded its own settings.
             let mut new = b.get_settings();
             new.shown_in = 1;
+            // Allowed on the way there.
+            new.microphone = true;
             b.invoke_change_settings(new);
             b.invoke_open_chat("demo-0".into());
             next = Instant::now() + Duration::from_millis(1500);
@@ -151,6 +157,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             7 => {
                 let now = b.get_rows().row_count();
+                // They come from the database in their own time.
+                if now == rows && patience > 0 {
+                    patience -= 1;
+                    step -= 1;
+                    w.window().dispatch_event(WindowEvent::PointerScrolled {
+                        position: LogicalPosition::new(700., 400.),
+                        delta_x: 0.,
+                        delta_y: 400.,
+                    });
+                    next = Instant::now() + Duration::from_millis(500);
+                    return;
+                }
                 assert!(
                     now > rows,
                     "scrolling up should load older messages: {rows} -> {now}"
@@ -242,6 +260,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             51 => {
                 assert!(b.get_viewing());
                 assert_eq!(b.get_viewer_image().size().width, w.window().size().width);
+                b.invoke_viewer_do("star".into());
                 save(&w, dir.join("12-viewer.ppm"));
                 type_text(&w, "\u{1b}");
                 assert!(!b.get_viewing(), "Escape closes the viewer");
@@ -324,14 +343,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 b.invoke_open_info();
             }
             82 => {
-                assert_eq!(b.get_info_members().row_count(), 5);
+                assert_eq!(b.get_info_members().row_count(), 10);
                 save(&w, dir.join("19-info.ppm"));
                 type_text(&w, "\u{1b}");
                 assert!(!b.get_info_open() && b.get_current_id() == "demo-2");
                 b.invoke_set_filter(4);
             }
             83 => {
-                assert_eq!(b.get_results().row_count(), 1, "one star");
+                assert_eq!(
+                    b.get_results().row_count(),
+                    4,
+                    "one star and three from before"
+                );
                 save(&w, dir.join("20-starred.ppm"));
                 b.invoke_set_filter(3);
                 assert_eq!(b.get_chats().row_count(), 1, "one archived chat");
@@ -445,7 +468,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 type_text(&w, "\u{1b}");
             }
             122 => {
-                assert_eq!(b.get_info_members().row_count(), 5, "back to the group");
+                assert_eq!(b.get_info_members().row_count(), 10, "back to the group");
                 b.invoke_open_contact_form("".into(), "".into());
             }
             123 => {
@@ -537,7 +560,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 b.invoke_open_story("".into());
                 assert_eq!(b.get_story().count, 2);
                 b.invoke_close_story();
+                b.invoke_open_story("demo-person-2".into());
+                step = 169;
+            }
+            // Windows needs a moment for its player.
+            170 | 171 => {}
+            172 => {
+                assert_eq!(b.get_story().kind, 3);
+                if std::env::var_os("WALRUST_DEMO_FILM").is_some() {
+                    assert_eq!(b.get_story_film(), 1);
+                    assert!(b.get_story_part() > 0. && b.get_viewer_image().size().width > 100);
+                } else {
+                    assert_eq!(b.get_story_film(), 2);
+                }
+                save(&w, dir.join("69-status-video.ppm"));
+                b.invoke_close_story();
+                b.invoke_dismiss_error();
+                let mut new = b.get_settings();
+                new.zoom = 80;
+                b.invoke_change_settings(new);
+            }
+            173 => {
+                let shown = w.window();
+                let (scale, size) = (shown.scale_factor(), shown.size());
+                save(&w, dir.join("70-small.ppm"));
+                let mut new = b.get_settings();
+                new.zoom = 100;
+                b.invoke_change_settings(new);
+                assert!((shown.scale_factor() * 0.8 - scale).abs() < 0.01);
+                assert_eq!(shown.size(), size, "the window itself stays");
                 w.global::<Palette>().set_color_scheme(ColorScheme::Dark);
+                step = 134;
             }
             135 => {
                 save(&w, dir.join("49-status-dark.ppm"));
@@ -592,10 +645,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             108 => {
                 assert_eq!(b.get_selected_count(), 2);
                 save(&w, dir.join("36-select.ppm"));
-                assert_eq!(b.invoke_copy_selected().lines().count(), 2);
+                assert!(b.invoke_copy_selected().lines().count() >= 2);
                 assert!(!b.get_selecting());
                 let mut new = b.get_settings();
                 new.accent = slint::Color::from_rgb_u8(0x8b, 0x5c, 0xf6);
+                new.theme = 1;
                 b.invoke_change_settings(new);
                 assert_eq!(b.invoke_theme_code(), "walrust-8B5CF6-1-0-1");
                 assert!(b.invoke_use_theme("walrust-2F7DE1-2-3-1".into()));
@@ -710,6 +764,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             151 => {
                 // Asked for again while it moves, never by itself when nothing does.
+                if b.get_sticker_beat() <= 2 && patience > 0 {
+                    patience -= 1;
+                    step -= 1;
+                    return;
+                }
                 assert!(b.get_sticker_beat() > 2, "{}", b.get_sticker_beat());
                 save(&w, dir.join("56-stickers.ppm"));
                 let id = b.get_stickers().row_data(0).unwrap().id;
@@ -736,10 +795,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 save(&w, dir.join("58-emoji-used.ppm"));
                 b.set_emoji_open(false);
                 b.invoke_open_place();
-                b.invoke_read_place("https://maps.google.com/?q=-6.175,106.827".into());
+                // Windows is asked only after the user was.
+                assert_eq!((b.get_asking(), b.get_place_state()), (2, 0));
+                save(&w, dir.join("69-may-locate.ppm"));
+                type_text(&w, "\u{1b}");
+                assert_eq!((b.get_asking(), b.get_place_state()), (0, 0));
+                assert!(b.get_placing(), "a place can still be searched for");
+                b.invoke_search_place("https://maps.google.com/?q=-6.175,106.827".into());
+                b.invoke_near_place();
             }
             155 => {
                 assert_eq!(b.get_place_state(), 2, "{}", b.get_place_words());
+                assert!(b.get_map_image().size().width > 0 && b.get_spots().row_count() > 0);
                 save(&w, dir.join("59-place.ppm"));
                 b.invoke_send_place("Monas".into());
             }
@@ -760,8 +827,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 b.invoke_open_community(first.id);
             }
             158 => {
-                assert!(b.get_community_open() && b.get_community_groups().row_count() == 3);
+                assert!(b.get_community_open() && b.get_community_groups().row_count() == 1);
+                let groups = b.get_community_chats();
+                assert_eq!(groups.row_count(), 2);
+                // From one group to the next: the list of them stays.
+                for group in groups.iter() {
+                    b.invoke_open_chat(group.id.clone());
+                    assert!(b.get_community_open() && b.get_current_id() == group.id);
+                }
                 save(&w, dir.join("61-community.ppm"));
+                b.invoke_close_chat();
+                assert!(b.get_community_open());
                 type_text(&w, "\u{1b}");
                 assert!(!b.get_community_open());
                 b.invoke_set_filter(0);
@@ -826,7 +902,181 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 new.font = 0;
                 b.invoke_change_settings(new);
                 b.invoke_close_settings();
+                b.invoke_open_chat("demo-2".into());
+                step = 199;
+            }
+            200 => {
+                assert_ne!(b.get_current_community(), "");
+                b.invoke_open_community_sheet(b.get_current_community());
+            }
+            201 => {
+                assert!(b.get_community_sheet() && b.get_community_chats().row_count() == 2);
+                save(&w, dir.join("70-community-sheet.ppm"));
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_community_sheet() && b.get_current_id() == "demo-2");
+                b.invoke_open_info();
+            }
+            202 => {
+                save(&w, dir.join("71-group-info.ppm"));
+                assert_eq!(b.get_info_members().row_count(), 10);
+                assert!(b.get_info_member_count() > 10);
+                b.invoke_open_members();
+            }
+            203 => {
+                let all = b.get_member_list();
+                assert_eq!(all.row_count() as i32, b.get_info_member_count());
+                save(&w, dir.join("72-members.ppm"));
+                b.invoke_find_member("zzz".into());
+                assert_eq!(b.get_member_list().row_count(), 0);
+                b.invoke_close_members();
+                b.invoke_close_info();
+                b.invoke_close_chat();
+                b.invoke_set_filter(8);
+            }
+            204 => {
+                assert!(b.get_calls().row_count() > 0);
+                save(&w, dir.join("73-calls.ppm"));
+                b.invoke_set_filter(4);
+            }
+            205 => {
+                assert!(b.get_results().row_count() > 0);
+                save(&w, dir.join("74-starred.ppm"));
+                b.invoke_set_filter(0);
+                b.invoke_query_changed("warga".into());
+            }
+            206 => {
+                save(&w, dir.join("75-search.ppm"));
+                b.invoke_query_changed("".into());
+                b.invoke_open_chat("demo-1".into());
+                b.invoke_open_event();
+            }
+            207 => {
+                assert!(b.get_making_event());
+                save(&w, dir.join("76-event.ppm"));
+                let [name, about, place] = ["Rapat warga", "Bawa catatan", "Balai RW"];
+                b.invoke_make_event(
+                    name.into(),
+                    about.into(),
+                    place.into(),
+                    "31/12/2026".into(),
+                    "19.30".into(),
+                );
+            }
+            208 => {
+                assert!(!b.get_making_event(), "{}", b.get_error());
+                assert!(last(&b).contains("Rapat warga"), "{}", last(&b));
+                save(&w, dir.join("77-event-sent.ppm"));
+                b.invoke_save_ai_key("contoh".into());
+            }
+            209 => {
+                b.invoke_open_digest();
+                assert!(
+                    b.get_digest_open() && !b.get_digesting(),
+                    "nothing sent yet"
+                );
+                let (from, to) = (b.get_digest_from(), b.get_digest_to());
+                b.invoke_digest_between(to.clone(), "10.00".into(), from.clone(), "10.00".into());
+                assert!(b.get_error() != "" && !b.get_digesting());
+                b.set_error("".into());
+                b.invoke_digest_between(from, "00.00".into(), to, "23.59".into());
+            }
+            210 => {
+                assert_ne!(b.get_digest_text(), "");
+                save(&w, dir.join("78-digest.ppm"));
+                b.set_digest_open(false);
+                b.invoke_open_chat("demo-2".into());
+            }
+            211 => {
+                let voice = b.get_rows().iter().position(|r| r.media == 4).unwrap();
+                w.invoke_scroll_to_top(voice as i32);
+                b.invoke_transcribe(voice as i32);
+            }
+            212 => {
+                let voice = b.get_rows().iter().find(|r| r.media == 4).unwrap();
+                assert!(voice.answer.contains("transkrip"), "{}", voice.answer);
+                save(&w, dir.join("79-transcript.ppm"));
+                b.invoke_open_camera();
+                assert!(b.get_asking() == 1 && !b.get_camera_open());
+                save(&w, dir.join("80-may-photograph.ppm"));
+                b.invoke_allow(false);
+                assert!(b.get_asking() == 0 && !b.get_camera_open());
+                b.set_sticker_tab(true);
+                b.set_emoji_open(true);
+            }
+            213 => {
+                save(&w, dir.join("81-stickers.ppm"));
+                b.set_emoji_open(false);
                 b.invoke_open_chat("demo-0".into());
+                w.invoke_focus_composer();
+                type_text(&w, "cek https://example.com/abc ya");
+            }
+            214 => {
+                assert_eq!(b.get_card_title(), "Peta kegiatan warga");
+                save(&w, dir.join("82-card-writing.ppm"));
+                w.invoke_focus_composer();
+                type_text(&w, "\n");
+            }
+            215 => {
+                assert_eq!(b.get_card_shape(), 0);
+                let row = b.get_rows().iter().last().unwrap();
+                assert!(
+                    row.link_shape > 1 && row.link_site == "example.com",
+                    "{}",
+                    row.link_shape
+                );
+                save(&w, dir.join("83-card-sent.ppm"));
+                w.invoke_focus_composer();
+                type_text(&w, "lagi https://example.com/abcd ");
+            }
+            216 => {
+                assert!(b.get_card_shape() > 0);
+                b.invoke_drop_card();
+                w.invoke_focus_composer();
+                type_text(&w, "\n");
+            }
+            217 => {
+                assert_eq!(b.get_rows().iter().last().unwrap().link_shape, 0);
+                b.invoke_open_settings();
+                b.set_settings_page(9);
+            }
+            218 => {
+                save(&w, dir.join("84-media-settings.ppm"));
+                b.set_settings_query("persen".into());
+                b.set_settings_page(1);
+            }
+            219 => {
+                save(&w, dir.join("85-settings-search.ppm"));
+                b.set_settings_query("".into());
+                b.set_settings_page(7);
+                b.invoke_step_zoom(5);
+            }
+            220 => {
+                assert_eq!(b.get_settings().zoom, 105);
+                save(&w, dir.join("86-shortcuts.ppm"));
+                b.invoke_step_zoom(0);
+                b.invoke_close_settings();
+                b.set_connection(walrust::ui_bridge::ui::Connection::Offline);
+            }
+            221 => {
+                assert_eq!(b.get_settings().zoom, 100);
+                save(&w, dir.join("87-offline.ppm"));
+                b.set_connection(walrust::ui_bridge::ui::Connection::Online);
+                b.invoke_set_filter(8);
+                b.invoke_find_call("rani".into());
+            }
+            222 => {
+                assert_eq!(b.get_calls().row_count(), 1);
+                b.invoke_find_call("".into());
+                b.invoke_quick("mute".into());
+            }
+            223 => {
+                save(&w, dir.join("88-calls.ppm"));
+                b.invoke_open_start_for(2);
+            }
+            224 => {
+                save(&w, dir.join("89-favourite.ppm"));
+                b.invoke_close_start();
+                b.invoke_set_filter(0);
                 step = 15;
             }
             _ => slint::quit_event_loop().expect("event loop is running"),

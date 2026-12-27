@@ -41,6 +41,8 @@ Copy `lang/en/LC_MESSAGES/walrust.po` to a folder named after the language code 
 | `src/backend/wa/` | Everything that talks to WhatsApp |
 | `src/backend/demo.rs` | The same commands with made-up data |
 | `src/store/` | SQLite: schema, migrations, search |
+| `src/vault.rs` | Encrypts the databases on disk |
+| `src/net.rs`, `src/unfurl.rs`, `src/map.rs` | Connections other than WhatsApp's; link previews; the map |
 | `src/ai.rs`, `src/update.rs` | Translation and summaries; looking for a new version and installing it |
 | `src/sticker.rs`, `src/camera.rs`, `src/place.rs` | Stickers, photos from the camera, places |
 
@@ -48,7 +50,8 @@ A new feature usually needs a `Command` and a `UiUpdate` in `src/model.rs`, both
 
 ## Rules that do not bend
 
-- No server of ours, no analytics, no crash reports. Nothing leaves the PC except to WhatsApp, to Google when the user asks for a translation or summary, and to GitHub to ask for the newest version.
+- No server of ours, no analytics, no crash reports. Nothing leaves the PC except to WhatsApp, to Google when the user asks for a translation, summary or transcript, to GitHub to ask for the newest version, to OpenStreetMap while the user chooses a place, and to the page of a link that the user writes, for its preview.
+- Ask before the first use of camera, location or microphone.
 - Never log message text, phone numbers, QR codes or keys.
 - No bulk or automatic messages.
 - No code, icons, sounds or texts copied from WhatsApp.

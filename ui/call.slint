@@ -1,5 +1,7 @@
-import { Theme, Icon, Avatar } from "theme.slint";
-import { Bridge, CallView } from "bridge.slint";
+import { ListView } from "std-widgets.slint";
+import { Theme, Icon, IconButton, Avatar, Field } from "theme.slint";
+import { Bridge, CallView, Connection } from "bridge.slint";
+import { Offline } from "chat_list.slint";
 import { Glyphs } from "menu.slint";
 
 component Round inherits Rectangle {
@@ -72,6 +74,69 @@ export component CallCard inherits Rectangle {
                 }
                 if root.call.stage == 0 && root.call.can-answer: Round { label: @tr("Angkat"); fill: #14804a; icon: Glyphs.phone; clicked => { Bridge.answer-call(); } }
                 Round { label: root.call.stage == 0 ? @tr("Tolak") : @tr("Akhiri panggilan"); fill: #c4314b; icon: "M 3.5 14 C 8 9.5 16 9.5 20.5 14 L 18.5 17 L 15 15.3 V 12.8 C 13 12.2 11 12.2 9 12.8 V 15.3 L 5.5 17 Z"; clicked => { Bridge.end-call(); } }
+            }
+        }
+    }
+}
+
+// Calls that are over, in the place of the chat list.
+export component CallList inherits Rectangle {
+    background: Theme.panel;
+    accessible-role: groupbox;
+    accessible-label: @tr("Panggilan");
+    // Nothing reaches the list below.
+    TouchArea { }
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 12px;
+            padding-left: 16px;
+            padding-right: 16px;
+            Text { height: 40px; horizontal-stretch: 1; text: @tr("Panggilan"); color: Theme.ink; font-size: 22px; font-weight: 600; vertical-alignment: center; }
+            Rectangle {
+                width: 40px;
+                border-radius: 20px;
+                background: Theme.accent;
+                IconButton { width: 40px; height: 40px; label: @tr("Telepon baru"); tint: Theme.on-accent; icon: Glyphs.phone; clicked => { Bridge.open-start-for(1); } }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-bottom: 8px;
+            Field { hint: @tr("Cari nama atau nomor"); edited(t) => { Bridge.find-call(t); } }
+        }
+        if Bridge.connection != Connection.online: Offline { }
+        if Bridge.calls.length == 0: Text { vertical-stretch: 1; text: @tr("Tidak ada yang cocok."); color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+        if Bridge.calls.length > 0: ListView {
+            vertical-stretch: 1;
+            accessible-label: @tr("Panggilan");
+            for c in Bridge.calls: Rectangle {
+                height: c.kind == 1 ? 42px : 68px;
+                accessible-role: list-item;
+                accessible-label: c.kind == 0 ? c.name + ", " + c.what + ", " + c.time : c.name;
+                accessible-action-default => { hit.clicked(); }
+                if c.kind == 1: Text { x: 18px; y: 14px; text: c.name; color: Theme.ink; font-size: 15px; font-weight: 600; accessible-role: none; }
+                Rectangle {
+                    visible: c.kind != 1;
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height - 2px;
+                    border-radius: 12px;
+                    background: hit.has-hover ? Theme.hover : transparent;
+                    hit := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { if c.kind == 2 { Bridge.open-start-for(2); } else if c.kind == 3 { Bridge.start-call(c.chat); } else if c.kind == 0 { Bridge.open-chat(c.chat); } }
+                    }
+                    if c.kind == 2: Rectangle { x: 12px; width: 48px; height: 48px; border-radius: 24px; background: Theme.accent; Icon { width: 22px; height: 22px; stroke: Theme.on-accent; commands: "M 12 5 V 19 M 5 12 H 19"; } }
+                    if c.kind == 0 || c.kind == 3: Avatar { x: 12px; width: 48px; height: 48px; chat: c.chat; initials: c.initials; tint: c.tint; }
+                    Text { x: 75px; y: c.kind == 0 ? 12px : (parent.height - self.height) / 2; width: parent.width - 75px - (c.kind == 0 ? 134px : 96px); text: c.name; color: c.missed ? Theme.danger : Theme.ink; font-size: 16px; overflow: elide; accessible-role: none; }
+                    if c.kind == 0: Icon { x: 75px; y: 38px; width: 15px; height: 15px; stroke: c.missed ? Theme.danger : Theme.accent; commands: c.mine ? "M 6 18 L 18 6 M 9 6 H 18 V 15" : "M 18 6 L 6 18 M 15 18 H 6 V 9"; }
+                    if c.kind == 0 && c.video: Icon { x: 95px; y: 37px; width: 17px; height: 17px; commands: Glyphs.film; }
+                    if c.kind == 0: Text { x: c.video ? 118px : 96px; y: 36px; width: parent.width - self.x - 60px; text: c.what; color: Theme.muted; font-size: 13.5px; overflow: elide; accessible-role: none; }
+                    if c.kind == 0: Text { x: parent.width - 134px; y: 14px; width: 80px; text: c.time; color: Theme.muted; font-size: 12.5px; horizontal-alignment: right; overflow: elide; accessible-role: none; }
+                    if (c.kind == 0 && !c.group) || c.kind == 3: IconButton { x: parent.width - 48px; label: @tr("Telepon ") + c.name; tint: Theme.ink; icon: Glyphs.phone; clicked => { Bridge.start-call(c.chat); } }
+                    if c.kind == 3: IconButton { x: parent.width - 86px; label: @tr("Hapus dari favorit: ") + c.name; icon: Glyphs.close; clicked => { Bridge.forget-favorite(c.chat); } }
+                }
             }
         }
     }

@@ -55,6 +55,38 @@ impl Engine<'_> {
         Ok(())
     }
 
+    /// Answers to it are read and given on the phone.
+    pub fn create_event(&mut self, chat: &str, m: crate::model::Meeting) -> Result<()> {
+        use whatsapp_rust::EventCreationParams;
+        use whatsapp_rust::waproto::whatsapp as wa;
+        let chat = self.store.canonical(chat)?;
+        let Ok(to) = chat.parse::<Jid>() else {
+            return Ok(());
+        };
+        if !self.may_post(&chat)? || !self.connected_or_error() {
+            return Ok(());
+        }
+        let place = (!m.place.is_empty()).then(|| {
+            let mut place = wa::message::LocationMessage::default();
+            place.name = Some(m.place.clone());
+            place
+        });
+        let body = super::cards::event(&m.name, false, Some(m.starts), &m.place, &m.about, "");
+        self.ask(move |client| async move {
+            let event = EventCreationParams::builder()
+                .name(m.name)
+                .maybe_description((!m.about.is_empty()).then_some(m.about))
+                .start_time(m.starts)
+                .maybe_location(place)
+                .build();
+            Some(match client.events().create(to, event).await {
+                Ok(made) => From::Made(chat, made.send_result().message_id.to_string(), body),
+                Err(_) => From::Problem("Acara belum terkirim. Coba lagi.".into()),
+            })
+        });
+        Ok(())
+    }
+
     pub fn poll_made(&mut self, p: Made) -> Result<()> {
         let key = self.made(p.chat.clone(), p.id, Kind::Poll, p.question)?;
         self.store.add_poll(&key, &p.options, p.many, &p.secret)?;

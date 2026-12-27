@@ -17,6 +17,9 @@ pub const SIDE: u32 = 512;
 const MAX_FILE: u64 = 64 << 20;
 /// Pictures of one sticker in memory; of a longer one some are left out.
 const BUDGET: usize = 6 << 20;
+/// The same for the panel, where many move at once: about 3 seconds of each.
+const SMALL: u32 = 160;
+const SMALL_BUDGET: usize = 3 << 19;
 /// Decoding a hostile file must end some day.
 const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -174,6 +177,61 @@ pub fn load(path: &Path, side: u32) -> Option<Moving> {
     show(&bytes, side)
 }
 
+/// The emoji that the file says it stands for, or nothing. They are in a part at its end.
+pub fn feel(path: &Path) -> String {
+    read_feel(path).unwrap_or_default()
+}
+
+fn read_feel(path: &Path) -> Option<String> {
+    use std::io::{Seek, SeekFrom};
+    let mut file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let mut head = [0; 12];
+    file.read_exact(&mut head).ok()?;
+    if !head.starts_with(b"RIFF") || &head[8..] != b"WEBP" {
+        return None;
+    }
+    // Moving stickers have some hundred parts before it.
+    for _ in 0..5000 {
+        let mut part = [0; 8];
+        file.read_exact(&mut part).ok()?;
+        let size = u32::from_le_bytes([part[4], part[5], part[6], part[7]]);
+        if &part[..4] != b"EXIF" {
+            file.seek(SeekFrom::Current(i64::from(size) + i64::from(size % 2)))
+                .ok()?;
+            continue;
+        }
+        let mut notes = vec![];
+        file.take(u64::from(size.min(1 << 16)))
+            .read_to_end(&mut notes)
+            .ok()?;
+        let start = notes.iter().position(|b| *b == b'{')?;
+        let end = notes.iter().rposition(|b| *b == b'}')?;
+        let notes: serde_json::Value = serde_json::from_slice(notes.get(start..=end)?).ok()?;
+        let emoji = notes["emojis"].as_array()?.iter();
+        let emoji: String = emoji.filter_map(|e| e.as_str()).take(6).collect();
+        return Some(emoji.chars().take(40).collect());
+    }
+    None
+}
+
+/// Feelings that stickers are sorted by, each with its emoji.
+pub const MOODS: [&str; 6] = [
+    "❤😍🥰😘💕💖💗💓💞💘💝💋😻🤗💑💏🫶😚😙💛💚💙💜🧡🖤🤍",
+    "👋🙋🤝🙏🫡👐🤚✋🖐😊☺",
+    "😂🤣😀😃😄😁😆😅😎😋😜🤪😝🙂😇😹👍👌💪😌😏",
+    "😢😭😔😞😟🙁☹😩😫🥺😿💔😥😓😪😰😨😱😖😣😕",
+    "😡😠🤬👿😤💢👊🖕😾😒🙄😑👎💩",
+    "🎉🥳🎂🎊🎁🎈🍾🥂👏🙌🏆✨🎆🎇🔥💯",
+];
+
+/// Which of them fit a sticker with these emoji.
+pub fn has_mood(feel: &str, mood: usize) -> bool {
+    let wanted = MOODS.get(mood).copied().unwrap_or_default();
+    // The sign that asks for a coloured drawing is no emoji of its own.
+    feel.chars()
+        .any(|c| c > '\u{2000}' && !matches!(c, '\u{fe0f}' | '\u{200d}') && wanted.contains(c))
+}
+
 /// Whether the file holds more than one picture.
 pub fn moves(path: &Path) -> bool {
     let mut head = [0; 21];
@@ -183,7 +241,11 @@ pub fn moves(path: &Path) -> bool {
 }
 
 pub fn show(bytes: &[u8], side: u32) -> Option<Moving> {
-    shown(pictures(bytes, side, BUDGET, u32::MAX)?.frames)
+    shown(pictures(bytes, side, budget(side), u32::MAX)?.frames)
+}
+
+fn budget(side: u32) -> usize {
+    if side <= SMALL { SMALL_BUDGET } else { BUDGET }
 }
 
 /// WhatsApp's own moving stickers are drawings (Lottie) in a zip archive.
@@ -206,7 +268,7 @@ fn drawn(archive: &[u8], side: u32) -> Option<Moving> {
     let each = first.pixels.len().max(1);
     // As many as there is room and time for, 25 per second at most.
     let time = PATIENCE.as_secs_f32() / 2. / started.elapsed().as_secs_f32().max(0.001);
-    let most = ((BUDGET / each) as f32).min(time).max(1.);
+    let most = ((budget(side) / each) as f32).min(time).max(1.);
     let count = (seconds * 25.).clamp(1., most) as u32;
     let mut moving = Moving {
         width: first.width,
@@ -382,6 +444,24 @@ fn encode(frames: &[(RgbaImage, u32)], quality: f32) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_sticker_stands_for_is_read_from_its_file() {
+        let notes = r#"xx{"sticker-pack-id":"a","emojis":["😂","❤️"]}"#;
+        let mut file = b"RIFF\0\0\0\0WEBPVP8 \x03\0\0\0abc\0EXIF".to_vec();
+        file.extend((notes.len() as u32).to_le_bytes());
+        file.extend(notes.as_bytes());
+        let path = std::env::temp_dir().join(format!("walrust-feel-{}", std::process::id()));
+        std::fs::write(&path, &file).unwrap();
+        let found = feel(&path);
+        std::fs::write(&path, &file[..30]).unwrap();
+        let broken = feel(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!((found.as_str(), broken.as_str()), ("😂❤️", ""));
+        assert!(has_mood(&found, 0) && has_mood(&found, 2) && !has_mood(&found, 3));
+        assert!(!has_mood("-", 0) && !has_mood("", 1));
+        assert!(!has_mood("\u{fe0f}", 0));
+    }
     use image::Rgba;
 
     fn folder(name: &str) -> std::path::PathBuf {

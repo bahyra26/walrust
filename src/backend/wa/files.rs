@@ -1,7 +1,7 @@
 //! Moves files between WhatsApp and the media folder.
 use super::Client;
 use crate::media;
-use crate::model::{Media, Sticker};
+use crate::model::{Media, Preview, Sticker};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use whatsapp_rust::download::{DownloadLimits, Downloadable, MediaType};
@@ -89,6 +89,7 @@ pub fn describe(base: &wa::Message) -> Option<Media> {
                 moves: s.is_animated == Some(true) || s.is_lottie == Some(true),
                 sounds,
                 sound: String::new(),
+                feel: s.emojis.clone().unwrap_or_default(),
             },
             ..Media::default()
         }
@@ -122,6 +123,115 @@ fn sound(s: &wa::message::StickerMessage) -> Option<&wa::message::AudioMessage> 
         Audio::AudioMessage(audio) => Some(audio),
         _ => None,
     }
+}
+
+/// The sharper picture of a link.
+struct CardPicture<'a>(&'a wa::message::ExtendedTextMessage);
+
+impl Downloadable for CardPicture<'_> {
+    fn direct_path(&self) -> Option<&str> {
+        self.0.thumbnail_direct_path.as_deref()
+    }
+    fn media_key(&self) -> Option<&[u8]> {
+        self.0.media_key.as_deref()
+    }
+    fn file_enc_sha256(&self) -> Option<&[u8]> {
+        self.0.thumbnail_enc_sha256.as_deref()
+    }
+    fn file_sha256(&self) -> Option<&[u8]> {
+        self.0.thumbnail_sha256.as_deref()
+    }
+    fn file_length(&self) -> Option<u64> {
+        None
+    }
+    fn app_info(&self) -> MediaType {
+        MediaType::LinkThumbnail
+    }
+}
+
+/// The card of a link that came with a message.
+pub fn card(t: &wa::message::ExtendedTextMessage) -> Option<Preview> {
+    let title = t.title.as_deref().filter(|title| !title.is_empty())?;
+    let mut kept = wa::message::ExtendedTextMessage::default();
+    kept.thumbnail_direct_path = t.thumbnail_direct_path.clone();
+    kept.thumbnail_sha256 = t.thumbnail_sha256.clone();
+    kept.thumbnail_enc_sha256 = t.thumbnail_enc_sha256.clone();
+    kept.media_key = t.media_key.clone();
+    let sharper = kept.thumbnail_direct_path.is_some() && kept.media_key.is_some();
+    let picture = t.jpeg_thumbnail.clone().unwrap_or_default();
+    let size = match (t.thumbnail_width, t.thumbnail_height) {
+        (Some(w), Some(h)) if sharper && w > 0 && h > 0 => (w.min(9999), h.min(9999)),
+        _ => media::size_of(&picture).unwrap_or_default(),
+    };
+    Some(Preview {
+        title: title.chars().take(300).collect(),
+        text: t
+            .description
+            .iter()
+            .flat_map(|d| d.chars())
+            .take(1000)
+            .collect(),
+        url: t.matched_text.clone().unwrap_or_default(),
+        width: size.0,
+        height: size.1,
+        picture,
+        source: match sharper {
+            true => kept.encode_to_vec(),
+            false => vec![],
+        },
+    })
+}
+
+/// Downloads the picture that `card` told of.
+pub async fn sharper(client: &Client, source: &[u8]) -> Option<Vec<u8>> {
+    let kept = wa::message::ExtendedTextMessage::decode_from_slice(source).ok()?;
+    let limits = DownloadLimits::new(4 << 20, 4 << 20);
+    let bytes = client.download(&CardPicture(&kept), limits).await.ok()?;
+    // Drawn again, so that nothing unusual is kept.
+    media::card_photo(&bytes).map(|p| p.0)
+}
+
+/// Puts `card` into a message with its link.
+pub async fn add_card(client: &Client, message: &mut wa::Message, card: Preview, body: &str) {
+    if message.extended_text_message.as_option().is_none() {
+        let mut text = wa::message::ExtendedTextMessage::default();
+        text.text = Some(body.into());
+        message.conversation = None;
+        message.extended_text_message = MessageField::some(text);
+    }
+    let sent = match card.picture.is_empty() || !card.source.is_empty() {
+        true => None,
+        false => {
+            let kind = MediaType::LinkThumbnail;
+            let up = client.upload(card.picture.clone(), kind, Default::default());
+            up.await.ok()
+        }
+    };
+    let Some(text) = message.extended_text_message.as_option_mut() else {
+        return;
+    };
+    // The one that came with a message that is passed on.
+    if let Ok(kept) = wa::message::ExtendedTextMessage::decode_from_slice(&card.source) {
+        text.thumbnail_direct_path = kept.thumbnail_direct_path;
+        text.thumbnail_sha256 = kept.thumbnail_sha256;
+        text.thumbnail_enc_sha256 = kept.thumbnail_enc_sha256;
+        text.media_key = kept.media_key;
+    }
+    if let Some(sent) = sent {
+        text.thumbnail_direct_path = Some(sent.direct_path);
+        text.thumbnail_sha256 = Some(sent.file_sha256.to_vec());
+        text.thumbnail_enc_sha256 = Some(sent.file_enc_sha256.to_vec());
+        text.media_key = Some(sent.media_key.to_vec());
+        text.media_key_timestamp = Some(sent.media_key_timestamp);
+    }
+    if text.thumbnail_direct_path.is_some() {
+        text.thumbnail_width = Some(card.width);
+        text.thumbnail_height = Some(card.height);
+    }
+    text.jpeg_thumbnail = media::card_thumbnail(&card.picture);
+    text.matched_text = Some(card.url);
+    text.title = Some(card.title);
+    text.description = Some(card.text);
 }
 
 /// What the sticker in `source` is, for those stored before this was kept.
@@ -386,6 +496,7 @@ pub async fn upload(client: &Client, folder: &Path, row: i64, media: &Media) -> 
         _ if !media.sticker.hash.is_empty() => MediaType::Sticker,
         _ if !media.name.is_empty() => MediaType::Document,
         Some("video") => MediaType::Video,
+        Some("audio") if media.thumbnail.is_empty() => MediaType::Audio,
         Some("audio") => MediaType::Ptt,
         _ => MediaType::Image,
     };
@@ -423,8 +534,10 @@ pub async fn upload(client: &Client, folder: &Path, row: i64, media: &Media) -> 
         let mut options = AudioOptions::default();
         options.mimetype = Some(media.mime.clone());
         options.duration_seconds = Some(media.seconds);
-        options.ptt = Some(true);
-        options.waveform = Some(media.thumbnail.clone());
+        if !media.thumbnail.is_empty() {
+            options.ptt = Some(true);
+            options.waveform = Some(media.thumbnail.clone());
+        }
         audio_message(uploaded, options)
     } else if media.name.is_empty() {
         let options = ImageOptions::default().with_mimetype(&*media.mime);

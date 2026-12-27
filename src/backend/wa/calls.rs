@@ -1,7 +1,7 @@
 //! Calls: tells about them, and takes part in voice calls with one person.
 use super::{Engine, From, Result, Server, UiUpdate, ingest};
 use crate::lang::t;
-use crate::model::{Call, Kind, MessageKey, NewMessage, Stage, Status};
+use crate::model::{Call, Kind, MessageKey, NewMessage, Outcome, PastCall, Stage, Status};
 use crate::say;
 use crate::voice::Line;
 use std::time::{Duration, Instant};
@@ -32,6 +32,9 @@ pub struct Talk {
     shown: Call,
     /// `None` until WhatsApp took the call on.
     handle: Option<CallHandle>,
+    mine: bool,
+    /// When both could hear each other.
+    began: Option<Instant>,
     _line: Line,
 }
 
@@ -148,6 +151,88 @@ impl Engine<'_> {
         Ok(())
     }
 
+    /// Notes one down that the phone, or this PC, knows of.
+    pub(super) fn past_call(
+        &mut self,
+        id: Option<&str>,
+        creator: Option<&Jid>,
+        mine: bool,
+        r: &whatsapp_rust::waproto::whatsapp::CallLogRecord,
+    ) -> Result<()> {
+        use whatsapp_rust::waproto::whatsapp::call_log_record::CallResult as R;
+        let group = r.group_jid.as_deref().filter(|g| g.ends_with("@g.us"));
+        let mut others = vec![];
+        for p in r.participants.iter().filter_map(|p| p.user_jid.as_deref()) {
+            if let Ok(jid) = p.parse::<Jid>() {
+                let address = ingest::id(&jid);
+                if !self.is_me(&address)? {
+                    others.push(address);
+                }
+            }
+        }
+        let creator = creator.map(ingest::id);
+        let who = match (group, mine) {
+            (Some(group), _) => Some(group.to_string()),
+            (None, true) => others.into_iter().next(),
+            (None, false) => creator.or_else(|| others.into_iter().next()),
+        };
+        // The creator can be ourselves where the direction is unknown.
+        let who = match who {
+            Some(who) if !self.is_me(&who)? => who,
+            _ => return Ok(()),
+        };
+        let outcome = match r.call_result {
+            Some(R::CONNECTED | R::ACCEPTEDELSEWHERE | R::ONGOING) => Outcome::Answered,
+            Some(R::REJECTED) => Outcome::Declined,
+            Some(R::UPCOMING) => return Ok(()),
+            _ => Outcome::Missed,
+        };
+        let (Some(id), Some(started)) = (id.or(r.call_id.as_deref()), r.start_time) else {
+            return Ok(());
+        };
+        self.store.add_call(&PastCall {
+            id: id.into(),
+            chat: who,
+            name: String::new(),
+            mine,
+            video: r.is_video == Some(true),
+            // Some devices write milliseconds.
+            started: if started > 1 << 36 {
+                started / 1000
+            } else {
+                started
+            },
+            seconds: r.duration.unwrap_or(0).clamp(0, 1 << 24) as u32,
+            outcome,
+        })?;
+        self.calls_changed = true;
+        Ok(())
+    }
+
+    /// Notes down the call we took part in.
+    fn note_talk(&mut self, talk: &Talk, declined: bool) {
+        let Some(handle) = &talk.handle else { return };
+        let seconds = talk
+            .began
+            .map_or(0, |b| b.elapsed().as_secs().max(1) as u32);
+        let noted = self.store.add_call(&PastCall {
+            id: handle.call_id().into(),
+            chat: talk.shown.chat.clone(),
+            name: String::new(),
+            mine: talk.mine,
+            video: false,
+            started: self.server_now() - i64::from(seconds),
+            seconds,
+            outcome: match talk.began {
+                Some(_) => Outcome::Answered,
+                None if declined => Outcome::Declined,
+                None => Outcome::Missed,
+            },
+        });
+        // Without the note only the list lacks a line.
+        self.calls_changed |= noted.is_ok();
+    }
+
     /// How they end will not be heard.
     pub(super) fn stop_ringing(&mut self) {
         for call in std::mem::take(&mut self.ringing).into_keys() {
@@ -195,6 +280,8 @@ impl Engine<'_> {
             number: self.talks,
             shown,
             handle: None,
+            mine: stage == Stage::Calling,
+            began: None,
             _line: line,
         });
         self.tell_call();
@@ -286,12 +373,16 @@ impl Engine<'_> {
     pub(super) fn call_stage(&mut self, number: u64, stage: Stage) {
         if let Some(talk) = self.talk.as_mut().filter(|t| t.number == number) {
             talk.shown.stage = stage;
+            if stage == Stage::Active {
+                talk.began.get_or_insert_with(Instant::now);
+            }
             self.tell_call();
         }
     }
 
     pub(super) fn call_down(&mut self, number: u64) {
         if let Some(talk) = self.talk.take_if(|t| t.number == number) {
+            self.note_talk(&talk, false);
             self.tell_call();
             if talk.shown.stage != Stage::Active {
                 self.error("Panggilan tidak tersambung.");
@@ -301,6 +392,7 @@ impl Engine<'_> {
 
     pub fn hang_up(&mut self) {
         if let Some(talk) = self.talk.take() {
+            self.note_talk(&talk, true);
             self.tell_call();
             if let Some(handle) = talk.handle {
                 end(handle);
@@ -339,6 +431,17 @@ impl Engine<'_> {
             Some(false) => t("Panggilan suara tak terjawab"),
             None => t("Panggilan tak terjawab"),
         };
+        self.store.add_call(&PastCall {
+            id: id.into(),
+            chat: chat.clone(),
+            name: String::new(),
+            mine: false,
+            video: video == Some(true),
+            started: time,
+            seconds: 0,
+            outcome: Outcome::Missed,
+        })?;
+        self.calls_changed = true;
         self.store.upsert_chat(&chat, "", is_group)?;
         // Not counted as unread: there is nothing to send a read receipt for.
         let new = self.store.insert_message(&NewMessage {

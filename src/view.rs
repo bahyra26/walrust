@@ -1,7 +1,7 @@
 //! Pure conversion from stored data to what the UI shows.
 use crate::lang::t;
 use crate::model::{
-    Chat, Community, Cursor, Kind, Mention, Message, Poll, PrivacyItem, STATUS, Status,
+    Chat, Community, Cursor, Kind, Mention, Message, Poll, Preview, PrivacyItem, STATUS, Status,
 };
 use crate::say;
 use crate::ui_bridge::ui::{
@@ -17,6 +17,11 @@ pub(crate) const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
 ];
 
+/// From Monday on.
+pub(crate) const WEEKDAYS: [&str; 7] = [
+    "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu",
+];
+
 fn day_label(day: NaiveDate, today: NaiveDate) -> String {
     match (today - day).num_days() {
         0 => t("Hari ini").into(),
@@ -24,7 +29,7 @@ fn day_label(day: NaiveDate, today: NaiveDate) -> String {
         _ => format!(
             "{} {} {}",
             day.day(),
-            MONTHS[day.month0() as usize],
+            t(MONTHS[day.month0() as usize]),
             day.year()
         ),
     }
@@ -36,12 +41,26 @@ fn local<Tz: TimeZone>(timestamp: i64, now: &DateTime<Tz>) -> DateTime<Tz> {
 }
 
 fn clock<Tz: TimeZone>(t: &DateTime<Tz>) -> String {
-    let t = t.naive_local();
-    t.format("%H.%M").to_string()
+    written_clock(t.naive_local().time(), crate::lang::now())
 }
 
-/// Time for today, otherwise the day.
-fn short_time<Tz: TimeZone>(timestamp: i64, now: &DateTime<Tz>) -> String {
+/// As people write it who speak `language`.
+fn written_clock(time: chrono::NaiveTime, language: &str) -> String {
+    let form = match language {
+        "en" => "%-I:%M %P",
+        "id" => "%H.%M",
+        _ => "%H:%M",
+    };
+    time.format(form).to_string()
+}
+
+/// Time for today, otherwise the day: its name for the last week.
+/// The calendar day of a time, where this PC is.
+pub fn day_of(timestamp: i64) -> NaiveDate {
+    local(timestamp, &chrono::Local::now()).date_naive()
+}
+
+pub fn short_time<Tz: TimeZone>(timestamp: i64, now: &DateTime<Tz>) -> String {
     if timestamp == 0 {
         return String::new();
     }
@@ -50,7 +69,8 @@ fn short_time<Tz: TimeZone>(timestamp: i64, now: &DateTime<Tz>) -> String {
     match (today - day).num_days() {
         0 => clock(&then),
         1 => t("Kemarin").into(),
-        _ => format!("{}/{}/{:02}", day.day(), day.month(), day.year() % 100),
+        2..7 => t(WEEKDAYS[day.weekday().num_days_from_monday() as usize]).into(),
+        _ => format!("{}/{}/{}", day.day(), day.month(), day.year()),
     }
 }
 
@@ -62,11 +82,75 @@ pub fn initials(name: &str) -> String {
         .collect()
 }
 
-/// The phone number in an id, or nothing if it does not have one.
-pub fn number(id: &str) -> String {
+/// What stands in the circle of a person without a photo: the initials of those in the
+/// address book, a drawing for everybody else.
+pub fn face(name: &str) -> String {
+    match name.starts_with(['~', '+']) {
+        true => PERSON.into(),
+        false => initials(name),
+    }
+}
+
+// Drawings that `Avatar` knows.
+pub const PERSON: &str = "#person";
+pub const GROUP: &str = "#group";
+pub const COMMUNITY: &str = "#community";
+pub const NEWS: &str = "#news";
+
+/// The same for a chat.
+pub fn chat_face(c: &Chat) -> String {
+    match c.community {
+        Community::Itself => COMMUNITY.into(),
+        Community::News => NEWS.into(),
+        Community::None if c.is_group && !is_channel(&c.id) && c.id != STATUS => GROUP.into(),
+        Community::None => face(&c.name),
+    }
+}
+
+/// The digits of the phone number in an id, with the country code.
+pub fn digits(id: &str) -> Option<&str> {
     match id.split_once('@') {
-        Some((n, "s.whatsapp.net")) if n.bytes().all(|b| b.is_ascii_digit()) => format!("+{n}"),
-        _ => String::new(),
+        Some((n, "s.whatsapp.net")) if n.bytes().all(|b| b.is_ascii_digit()) => Some(n),
+        _ => None,
+    }
+}
+
+/// The digits if someone looks for a number, however it is written.
+pub fn digits_in(query: &str) -> Option<String> {
+    let only = |c: char| c.is_ascii_digit() || " +-().".contains(c);
+    let found: String = query.chars().filter(char::is_ascii_digit).collect();
+    let found = found.trim_start_matches('0');
+    (found.len() >= 3 && query.chars().all(only)).then(|| found.into())
+}
+
+/// The phone number in an id as people write it, or nothing if it does not have one.
+pub fn number(id: &str) -> String {
+    digits(id).map_or(String::new(), written_number)
+}
+
+/// "+62 812-3456-7890"
+fn written_number(digits: &str) -> String {
+    // Country codes have one digit, two for these, or else three.
+    const TWO: &[&str] = &[
+        "20", "27", "30", "31", "32", "33", "34", "36", "39", "40", "41", "43", "44", "45", "46",
+        "47", "48", "49", "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63",
+        "64", "65", "66", "81", "82", "84", "86", "90", "91", "92", "93", "94", "95", "98",
+    ];
+    let code = match digits.get(..2) {
+        _ if digits.starts_with(['1', '7']) => 1,
+        Some(two) if TWO.contains(&two) => 2,
+        _ => 3,
+    };
+    let Some((code, rest)) = digits.split_at_checked(code) else {
+        return format!("+{digits}");
+    };
+    match rest.len() {
+        0 => format!("+{code}"),
+        1..=4 => format!("+{code} {rest}"),
+        5..=8 => format!("+{code} {}-{}", &rest[..4], &rest[4..]),
+        9 => format!("+{code} {}-{}-{}", &rest[..3], &rest[3..6], &rest[6..]),
+        10 if code == "1" => format!("+{code} {}-{}-{}", &rest[..3], &rest[3..6], &rest[6..]),
+        _ => format!("+{code} {}-{}-{}", &rest[..3], &rest[3..7], &rest[7..]),
     }
 }
 
@@ -110,6 +194,10 @@ pub fn one_line(kind: Kind, body: &str) -> String {
         (Kind::Document, false) => say!("Dokumen: {text}", text),
         (Kind::Waiting, _) => t("Menunggu pesan ini. Cek WhatsApp di HP.").into(),
         (Kind::Call, _) => t(&text).into(),
+        (Kind::Once, _) => {
+            t("Pesan sekali lihat. Buka di HP: demi privasi, isinya tidak disimpan di PC ini.")
+                .into()
+        }
         (Kind::Unsupported, _) => t("Pesan ini hanya bisa dibuka di HP").into(),
     }
 }
@@ -157,7 +245,11 @@ pub fn file_size(bytes: u64) -> String {
         _ => (bytes as f64 / 1e9, "GB"),
     };
     let digits = usize::from(value < 10.);
-    format!("{value:.digits$} {unit}").replace('.', ",")
+    let size = format!("{value:.digits$} {unit}");
+    match crate::lang::now() {
+        "en" => size,
+        _ => size.replace('.', ","),
+    }
 }
 
 fn file_info(name: &str, size: u64, busy: bool) -> String {
@@ -180,16 +272,23 @@ pub fn typing_text(names: &[String], is_group: bool) -> String {
     }
 }
 
+/// Whether a chat has these small letters in its name, or its number has these digits.
+fn fits(c: &Chat, words: &str) -> bool {
+    let number = || digits_in(words).zip(digits(&c.id));
+    c.name.to_lowercase().contains(words)
+        || number().is_some_and(|(wanted, digits)| digits.contains(&wanted))
+}
+
 pub fn forward_rows(chats: &[Chat], filter: &str, picked: &[String]) -> Vec<ForwardRow> {
     let filter = filter.trim().to_lowercase();
     chats
         .iter()
-        .filter(|c| !is_apart(c) && c.name.to_lowercase().contains(&filter))
+        .filter(|c| !is_apart(c) && fits(c, &filter))
         .map(|c| ForwardRow {
             id: c.id.as_str().into(),
             number: "".into(),
             name: c.name.as_str().into(),
-            initials: initials(&c.name).into(),
+            initials: chat_face(c).into(),
             tint: tint(&c.id),
             picked: picked.contains(&c.id),
         })
@@ -210,7 +309,7 @@ pub fn mention_at(text: &str, cursor: usize) -> Option<Range<usize>> {
 pub fn matching_members<'a>(members: &'a [Mention], query: &str) -> Vec<&'a Mention> {
     let query = query.to_lowercase();
     let matches = |m: &&Mention| {
-        let name = m.name.to_lowercase();
+        let name = m.name.trim_start_matches('~').to_lowercase();
         name.starts_with(&query) || name.split(' ').any(|word| word.starts_with(&query))
     };
     members.iter().filter(matches).take(6).collect()
@@ -266,7 +365,7 @@ fn poll_rows(poll: &Poll) -> Vec<PollRow> {
         voters: slint::ModelRc::new(slint::VecModel::from_iter(o.voters.iter().take(3).map(
             |v| Voter {
                 id: v.address.as_str().into(),
-                initials: initials(&v.name).into(),
+                initials: face(&v.name).into(),
                 tint: tint(&v.address),
             },
         ))),
@@ -289,7 +388,7 @@ pub fn vote_rows(poll: &Poll, me: &str) -> Vec<VoteRow> {
             id: id.into(),
             name: name.into(),
             votes: 0,
-            initials: initials(name).into(),
+            initials: face(name).into(),
             tint: tint(id),
         }));
     }
@@ -384,6 +483,11 @@ fn links(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// The link that a card is made for.
+pub fn first_link(text: &str) -> Option<&str> {
+    links(text).next()
+}
+
 /// Which chats are listed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Filter {
@@ -399,6 +503,8 @@ pub enum Filter {
     Status,
     /// Each with its groups below it.
     Communities,
+    /// Calls that are over instead of chats.
+    Calls,
 }
 
 impl Filter {
@@ -411,6 +517,7 @@ impl Filter {
             5 => Self::Channels,
             6 => Self::Status,
             7 => Self::Communities,
+            8 => Self::Calls,
             _ => Self::All,
         }
     }
@@ -419,9 +526,10 @@ impl Filter {
 /// Minutes and seconds, or with hours if there are any.
 pub fn length(seconds: u32) -> String {
     let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    let between = if crate::lang::now() == "id" { '.' } else { ':' };
     match h {
-        0 => format!("{m}.{s:02}"),
-        _ => format!("{h}.{m:02}.{s:02}"),
+        0 => format!("{m}{between}{s:02}"),
+        _ => format!("{h}{between}{m:02}{between}{s:02}"),
     }
 }
 
@@ -469,16 +577,16 @@ pub fn chat_rows<Tz: TimeZone>(
         _ if is_channel(&c.id) => false,
         Filter::Communities => c.community == Community::Itself || !c.parent.is_empty(),
         _ if c.community == Community::Itself => false,
-        _ if !query.is_empty() => c.name.to_lowercase().contains(&query),
+        _ if !query.is_empty() => fits(c, &query),
         Filter::All => !c.archived,
         Filter::Unread => !c.archived && (c.unread > 0 || c.marked),
         Filter::Groups => !c.archived && c.is_group,
         Filter::Archived => c.archived,
-        Filter::Starred | Filter::Status => false,
+        Filter::Starred | Filter::Status | Filter::Calls => false,
     };
-    let name_of = |id: &str| chats.iter().find(|c| c.id == id).map_or("", |c| &c.name);
     let mut shown: Vec<&Chat> = chats.iter().filter(wanted).collect();
     if filter == Filter::Communities {
+        let name_of = |id: &str| community_name(chats, id);
         // The groups keep their order, which is by their last message.
         shown.sort_by_cached_key(|c| {
             let roof = c.community == Community::Itself;
@@ -487,42 +595,92 @@ pub fn chat_rows<Tz: TimeZone>(
             (name_of(id).to_lowercase(), id.clone(), !roof, !news)
         });
     }
-    shown
-        .into_iter()
-        .map(|c| ChatRow {
-            id: c.id.as_str().into(),
-            roof: c.community == Community::Itself,
-            parent: name_of(&c.parent).into(),
-            // It is called like the community otherwise.
-            name: match c.community {
-                Community::News => t("Pengumuman").into(),
-                _ => c.name.as_str().into(),
-            },
-            initials: initials(&c.name).into(),
-            tint: tint(&c.id),
-            typing: typing.contains_key(&c.id),
-            preview: match (c.draft.is_empty(), c.last_kind) {
-                _ if typing.contains_key(&c.id) => typing_text(&typing[&c.id], c.is_group).into(),
-                (false, _) => one_line(Kind::Text, &c.draft).into(),
-                (true, Some(kind)) => {
-                    let line = one_line(kind, &c.last_body);
-                    match c.last_sender.as_str() {
-                        "" => line.into(),
-                        name => format!("{name}: {line}").into(),
-                    }
-                }
-                (true, None) => "".into(),
-            },
-            is_draft: !c.draft.is_empty(),
-            status: c.last_status.map_or(-2, |s| s as i32),
-            time: short_time(c.last_timestamp, now).into(),
-            unread: c.unread.min(i32::MAX as u32) as i32,
-            marked: c.marked,
-            pinned: c.pinned,
-            archived: c.archived,
-            muted: c.muted_until > now.timestamp(),
-        })
-        .collect()
+    let row = |c| chat_row(c, community_name(chats, &c.parent), typing, now);
+    shown.into_iter().map(row).collect()
+}
+
+pub fn community_name<'a>(chats: &'a [Chat], id: &str) -> &'a str {
+    let itself = chats.iter().find(|c| c.id == id);
+    itself.map_or("", |c| &c.name)
+}
+
+/// The groups of one community that we are in, its news first.
+pub fn branch_rows<Tz: TimeZone>(
+    chats: &[Chat],
+    typing: &HashMap<String, Vec<String>>,
+    community: &str,
+    now: &DateTime<Tz>,
+) -> Vec<ChatRow> {
+    let ours = |c: &&Chat| !community.is_empty() && c.parent == community;
+    let mut found: Vec<&Chat> = chats.iter().filter(ours).collect();
+    found.sort_by_key(|c| c.community != Community::News);
+    // Whose they are is above them.
+    let row = |c| chat_row(c, "", typing, now);
+    found.into_iter().map(row).collect()
+}
+
+/// `parent` is the name of the community, or nothing if it is not to be shown.
+fn chat_row<Tz: TimeZone>(
+    c: &Chat,
+    parent: &str,
+    typing: &HashMap<String, Vec<String>>,
+    now: &DateTime<Tz>,
+) -> ChatRow {
+    let types = typing.get(&c.id);
+    let plain = types.is_none() && c.draft.is_empty();
+    ChatRow {
+        id: c.id.as_str().into(),
+        roof: c.community == Community::Itself,
+        parent: parent.into(),
+        parent_id: c.parent.as_str().into(),
+        parent_initials: COMMUNITY.into(),
+        parent_tint: tint(&c.parent),
+        // It is called like the community otherwise.
+        name: match c.community {
+            Community::News => t("Pengumuman").into(),
+            _ => c.name.as_str().into(),
+        },
+        initials: chat_face(c).into(),
+        tint: tint(&c.id),
+        typing: types.is_some(),
+        sender: match c.last_sender.as_str() {
+            name if plain && !name.is_empty() => format!("{name}:").into(),
+            _ => "".into(),
+        },
+        kind: c.last_kind.filter(|_| plain).map_or(0, sign),
+        preview: match (types, c.last_kind) {
+            (Some(names), _) => typing_text(names, c.is_group).into(),
+            _ if !c.draft.is_empty() => one_line(Kind::Text, &c.draft).into(),
+            (_, Some(kind)) => one_line(kind, &c.last_body).into(),
+            _ => "".into(),
+        },
+        is_draft: !c.draft.is_empty(),
+        status: c.last_status.map_or(-2, |s| s as i32),
+        time: short_time(c.last_timestamp, now).into(),
+        unread: c.unread.min(i32::MAX as u32) as i32,
+        marked: c.marked,
+        pinned: c.pinned,
+        archived: c.archived,
+        muted: c.muted_until > now.timestamp(),
+    }
+}
+
+/// Which small drawing stands before a preview, 0 for none.
+pub fn sign(kind: Kind) -> i32 {
+    match kind {
+        Kind::Text | Kind::Unsupported => 0,
+        Kind::Once => 9,
+        Kind::Image => 1,
+        Kind::Video => 2,
+        Kind::Audio => 3,
+        Kind::Sticker => 4,
+        Kind::Document => 5,
+        Kind::Place => 6,
+        Kind::Poll => 7,
+        Kind::Call => 8,
+        Kind::Waiting => 9,
+        Kind::Card => 10,
+    }
 }
 
 pub fn result_rows<Tz: TimeZone>(
@@ -532,15 +690,23 @@ pub fn result_rows<Tz: TimeZone>(
 ) -> Vec<ResultRow> {
     found
         .iter()
-        .map(|m| ResultRow {
-            chat: m.key.chat.as_str().into(),
-            name: chats
-                .iter()
-                .find(|c| c.id == m.key.chat)
-                .map_or("", |c| &c.name)
-                .into(),
-            preview: one_line(m.kind, &m.body).into(),
-            time: short_time(m.cursor.timestamp, now).into(),
+        .map(|m| {
+            let chat = chats.iter().find(|c| c.id == m.key.chat);
+            let seen = matches!(m.kind, Kind::Image | Kind::Video);
+            ResultRow {
+                chat: m.key.chat.as_str().into(),
+                name: chat.map_or("", |c| &c.name).into(),
+                initials: chat.map_or(String::new(), chat_face).into(),
+                tint: tint(&m.key.chat),
+                sender: match m.key.from_me() {
+                    true => t("Kamu").into(),
+                    false => m.sender_name.as_str().into(),
+                },
+                kind: sign(m.kind),
+                picture: if seen { m.cursor.row as i32 } else { -1 },
+                preview: one_line(m.kind, &m.body).into(),
+                time: short_time(m.cursor.timestamp, now).into(),
+            }
         })
         .collect()
 }
@@ -557,8 +723,19 @@ pub struct Marks {
     pub kept: HashSet<String>,
     /// From the AI helper; `None` while it is working.
     pub answers: HashMap<i64, Option<String>>,
+    /// Nothing is older than what is shown.
+    pub from_start: bool,
     /// The first message that was not read when the chat was opened, and how many there were.
     pub unread: Option<(Cursor, u32)>,
+}
+
+/// 1 for words only, 2 with a small picture beside them, 3 with a wide one above.
+pub fn link_shape(link: &Preview) -> i32 {
+    match (link.width, link.height) {
+        (0, _) | (_, 0) => 1,
+        (w, h) if w >= 300 && w * 10 >= h * 12 => 3,
+        _ => 2,
+    }
 }
 
 /// Rows for the conversation, plus for each row the index of its message (`None` for a day).
@@ -570,6 +747,13 @@ pub fn message_rows<Tz: TimeZone>(
 ) -> (Vec<MessageRow>, Vec<Option<usize>>) {
     let (mut rows, mut index) = (Vec::new(), Vec::new());
     let mut previous: Option<(NaiveDate, &str)> = None;
+    if marks.from_start && !messages.is_empty() {
+        rows.push(MessageRow {
+            day: t("Terenkripsi dari ujung ke ujung, dan tersimpan terenkripsi di PC ini").into(),
+            ..Default::default()
+        });
+        index.push(None);
+    }
     for (i, m) in messages.iter().enumerate() {
         let then = local(m.cursor.timestamp, now);
         let day = then.naive_local().date();
@@ -617,8 +801,18 @@ pub fn message_rows<Tz: TimeZone>(
         } else {
             caption(&m.body, media.map_or("", |f| &f.name)).to_string()
         };
-        // A preview takes the same place as a quote.
-        let link = m.link.as_ref().filter(|_| m.quote.is_none() && !m.revoked);
+        let link = m.link.as_ref().filter(|_| !m.revoked);
+        let address = match link {
+            // Never another one than the text shows.
+            Some(l) if !l.url.is_empty() && m.body.contains(&l.url) => {
+                match l.url.contains("://") {
+                    true => l.url.clone(),
+                    false => format!("https://{}", l.url),
+                }
+            }
+            Some(_) => first_link(&m.body).unwrap_or_default().into(),
+            None => String::new(),
+        };
         let spoken = match media {
             Some(_) => one_line(m.kind, &m.body),
             None if place.is_some() => one_line(m.kind, &m.body),
@@ -646,10 +840,7 @@ pub fn message_rows<Tz: TimeZone>(
             mine,
             starts_run,
             author: if is_group && !mine && starts_run {
-                match m.stranger && !name.starts_with('+') {
-                    true => format!("~{name}").into(),
-                    false => name.as_str().into(),
-                }
+                name.as_str().into()
             } else {
                 "".into()
             },
@@ -660,13 +851,20 @@ pub fn message_rows<Tz: TimeZone>(
             .unwrap_or_default()
             .into(),
             author_tint: tint(&m.key.sender),
-            has_quote: (m.quote.is_some() || link.is_some()) && !m.revoked,
-            quote_author: match (&m.quote, link) {
-                (None, Some((title, _))) => title.as_str().into(),
-                (Some(q), _) if q.from_me => t("Kamu").into(),
-                (Some(q), _) => q.author.as_str().into(),
-                _ => "".into(),
+            has_quote: m.quote.is_some() && !m.revoked,
+            quote_author: match &m.quote {
+                Some(q) if q.from_me => t("Kamu").into(),
+                Some(q) => q.author.as_str().into(),
+                None => "".into(),
             },
+            link_shape: link.map_or(0, link_shape),
+            link_ratio: link.map_or(0., |l| l.height as f32 / l.width.max(1) as f32),
+            link_title: link.map_or("", |l| &l.title).into(),
+            link_text: link
+                .map_or(String::new(), |l| one_line(Kind::Text, &l.text))
+                .into(),
+            link_site: crate::unfurl::site(&address).into(),
+            link_url: address.into(),
             poll: poll.is_some() && !placeholder,
             poll_many: poll.is_some_and(|p| p.many),
             poll_lines: options.iter().map(|o| o.lines).sum(),
@@ -677,14 +875,11 @@ pub fn message_rows<Tz: TimeZone>(
             quote_body: m
                 .quote
                 .as_ref()
-                .map_or(
-                    link.map_or(String::new(), |l| one_line(Kind::Text, &l.1)),
-                    |q| match q.kind {
-                        Some(Kind::Text) if q.body.is_empty() => t("Pesan ini dihapus").into(),
-                        Some(kind) => one_line(kind, &q.body),
-                        None => t("Pesan asli tidak tersedia").into(),
-                    },
-                )
+                .map_or(String::new(), |q| match q.kind {
+                    Some(Kind::Text) if q.body.is_empty() => t("Pesan ini dihapus").into(),
+                    Some(kind) => one_line(kind, &q.body),
+                    None => t("Pesan asli tidak tersedia").into(),
+                })
                 .into(),
             status: m.status as i32,
             edited: m.edited && !m.revoked,
@@ -736,7 +931,7 @@ pub fn message_rows<Tz: TimeZone>(
                 true => m.key.sender.as_str().into(),
                 false => "".into(),
             },
-            author_initials: initials(name).into(),
+            author_initials: face(name).into(),
             selected: marks.selected.contains(&m.cursor.row),
             answer: match marks.answers.get(&m.cursor.row) {
                 Some(Some(answer)) if !m.revoked => answer.as_str().into(),
@@ -939,6 +1134,20 @@ mod tests {
             starred: false,
             reactions: vec![],
         }
+    }
+
+    #[test]
+    fn times_are_written_as_people_do() {
+        let at = |h, m| chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        assert_eq!(written_clock(at(8, 47), "id"), "08.47");
+        assert_eq!(written_clock(at(8, 47), "en"), "8:47 am");
+        assert_eq!(written_clock(at(0, 5), "en"), "12:05 am");
+        assert_eq!(written_clock(at(20, 47), "es"), "20:47");
+        // 1767200400 is Thursday 2026-01-01 00:00 in Jakarta.
+        let now = 1_767_200_400;
+        let days = |n: i64| short_time(now - n * 86_400, &jakarta(now));
+        assert_eq!([days(1), days(2), days(6)], ["Kemarin", "Selasa", "Jumat"]);
+        assert_eq!(days(7), "25/12/2025");
     }
 
     #[test]
@@ -1177,7 +1386,7 @@ mod tests {
             [length(0), length(83), length(3723)],
             ["0.00", "1.23", "1.02.03"]
         );
-        assert_eq!(number("62811@s.whatsapp.net"), "+62811");
+        assert_eq!(number("62811@s.whatsapp.net"), "+62 811");
         assert_eq!(number("62811@lid"), "");
     }
 

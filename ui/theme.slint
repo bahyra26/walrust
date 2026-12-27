@@ -160,11 +160,56 @@ export component Avatar inherits Rectangle {
     property <image> photo: Bridge.avatar(root.chat, Bridge.avatar-version);
     width: 44px;
     height: 44px;
-    border-radius: self.width / 2;
+    // Communities and their news are drawn on a square with round corners.
+    property <bool> square: root.initials == "#community" || root.initials == "#news";
+    property <bool> drawn: root.square || root.initials == "#group" || root.initials == "#person";
+    border-radius: root.square ? self.width * 0.28 : self.width / 2;
     // Photos arrive already round.
-    background: root.photo.width > 0 ? transparent : Theme.tint(root.tint);
-    if root.photo.width == 0: Text { text: root.initials; color: white; font-size: root.width * 0.35; font-weight: 600; accessible-role: none; }
+    background: root.photo.width > 0 ? transparent : root.initials == "#person" ? (Theme.dark ? #3a3f41 : #dfe3e5) : Theme.tint(root.tint).mix(Theme.panel, Theme.dark ? 38% : 16%);
+    if root.photo.width == 0 && root.drawn: Icon {
+        width: root.width * 0.56;
+        height: self.width;
+        stroke: root.initials == "#person" ? Theme.muted : Theme.name-color(root.tint);
+        stroke-width: max(1.2px, root.width * 0.036);
+        commands: root.initials == "#news" ? "M 4 10 V 14 H 7 L 15 18.5 V 5.5 L 7 10 Z M 18.5 9 A 4.5 4.5 0 0 1 18.5 15"
+            : root.initials == "#person" ? "M 12 4.5 A 3.7 3.7 0 1 0 12 11.9 A 3.7 3.7 0 1 0 12 4.5 M 5 19.5 A 7 7 0 0 1 19 19.5"
+            : root.initials == "#group" ? "M 9 5 A 3.2 3.2 0 1 0 9 11.4 A 3.2 3.2 0 1 0 9 5 M 3 19 A 6 6 0 0 1 15 19 M 15.5 5.4 A 3.2 3.2 0 0 1 15.5 11 M 17 14 A 6 6 0 0 1 21 19"
+            : "M 12 4 A 2.6 2.6 0 1 0 12 9.2 A 2.6 2.6 0 1 0 12 4 M 7.5 17.5 V 15.5 A 4.5 4.5 0 0 1 16.5 15.5 V 17.5 Z M 5 7.5 A 2 2 0 1 0 5 11.5 M 2.5 16.5 V 15.5 A 3 3 0 0 1 5 13.3 M 19 7.5 A 2 2 0 1 1 19 11.5 M 21.5 16.5 V 15.5 A 3 3 0 0 0 19 13.3";
+    }
+    if root.photo.width == 0 && !root.drawn: Text { text: root.initials; color: Theme.name-color(root.tint); font-size: root.width * 0.37; font-weight: 400; accessible-role: none; }
     if root.photo.width > 0: Image { width: 100%; height: 100%; source: root.photo; image-fit: cover; image-rendering: smooth; accessible-role: none; }
+}
+
+// A group of a community, in front of the community itself.
+export component StackedAvatar inherits Rectangle {
+    in property <string> chat;
+    in property <string> initials;
+    in property <int> tint;
+    in property <string> parent-chat;
+    in property <string> parent-initials;
+    in property <int> parent-tint;
+    in property <color> behind: Theme.panel;
+    width: 48px;
+    height: 48px;
+    Avatar { x: 0px; y: 0px; width: 34px; height: 34px; chat: root.parent-chat; initials: root.parent-initials; tint: root.parent-tint; }
+    Rectangle { x: 12px; y: 12px; width: 38px; height: 38px; border-radius: root.initials == "#news" ? 11px : 19px; background: root.behind; }
+    Avatar { x: 14px; y: 14px; width: 34px; height: 34px; chat: root.chat; initials: root.initials; tint: root.tint; }
+}
+
+// Turns while something is loaded.
+export component Spinner inherits Path {
+    property <angle> at: 360deg * mod(animation-tick() / 1ms, 1100) / 1100;
+    width: 54px;
+    height: 54px;
+    viewbox-width: 54;
+    viewbox-height: 54;
+    stroke: white;
+    stroke-width: 3.5px;
+    stroke-line-cap: round;
+    accessible-role: progress-indicator;
+    accessible-label: @tr("Memuat…");
+    MoveTo { x: 27 + 24 * cos(root.at); y: 27 + 24 * sin(root.at); }
+    ArcTo { radius-x: 24; radius-y: 24; sweep: true; large-arc: true; x: 27 + 24 * cos(root.at + 260deg); y: 27 + 24 * sin(root.at + 260deg); }
 }
 
 // Shown next to what can be picked.

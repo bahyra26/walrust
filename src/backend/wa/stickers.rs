@@ -8,12 +8,33 @@ use whatsapp_rust::schemas;
 const TRIED: u32 = 240;
 
 impl Engine<'_> {
-    pub(super) fn show_stickers(&self) -> Result<()> {
+    pub(super) fn show_stickers(&mut self) -> Result<()> {
+        self.store.complete_stickers()?;
+        self.feel_stickers()?;
         (self.updates)(UiUpdate::Stickers {
             saved: self.store.saved_stickers()?,
             used: self.store.used_stickers()?,
+            // WhatsApp no longer has the files of older ones.
+            received: self.store.received_stickers(now() - FILE_KEPT)?,
         });
         Ok(())
+    }
+
+    /// Reads what new stickers stand for. It is written in the message or in the file; one
+    /// that is not downloaded yet is looked at again later.
+    fn feel_stickers(&mut self) -> Result<()> {
+        let folder = self.folder.clone();
+        self.store.batch(|s| {
+            for (hash, file, source) in s.unfelt()? {
+                let told = files::sticker(&source).map(|s| s.feel);
+                let told = told.filter(|f| !f.is_empty());
+                let read = || (!file.is_empty()).then(|| crate::sticker::feel(&folder.join(&file)));
+                if let Some(feel) = told.or_else(read) {
+                    s.set_feel(&hash, if feel.is_empty() { "-" } else { &feel })?;
+                }
+            }
+            Ok(())
+        })
     }
 
     /// Those stored by earlier versions lack what tells them apart.

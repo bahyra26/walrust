@@ -48,7 +48,7 @@ impl State {
                     .unwrap_or_default()
                     .into(),
                 name: m.name.as_str().into(),
-                initials: view::initials(&m.name).into(),
+                initials: view::face(&m.name).into(),
                 tint: view::tint(&m.address),
                 picked: p.picked.iter().any(|c| c.address == m.address),
             });
@@ -57,12 +57,14 @@ impl State {
             });
             let (title, action) = match p.purpose {
                 Purpose::NewGroup => (t("Grup baru"), t("Buat grup")),
+                Purpose::Branch(_) => (t("Grup baru di komunitas"), t("Buat grup")),
                 Purpose::AddTo(_) => (t("Tambah anggota"), t("Tambah")),
                 Purpose::Contacts(_) => (t("Kirim kontak"), t("Kirim")),
             };
             b.set_pick_title(title.into());
             b.set_pick_action(action.into());
-            b.set_pick_naming(matches!(p.purpose, Purpose::NewGroup));
+            let naming = matches!(p.purpose, Purpose::NewGroup | Purpose::Branch(_));
+            b.set_pick_naming(naming);
             b.set_pick_count(p.picked.len() as i32);
             b.set_pick_open(true);
         });
@@ -104,9 +106,13 @@ impl State {
             b.set_making_poll(false);
             b.set_placing(false);
             b.set_camera_open(false);
-            b.set_community_open(false);
             b.set_making_community(false);
+            b.set_community_sheet(false);
+            b.set_making_event(false);
+            b.set_members_open(false);
+            b.set_asking(0);
         });
+        self.asked = None;
     }
 
     pub(super) fn pick_image(&self, then: impl FnOnce(PathBuf) -> Command + 'static) {
@@ -237,9 +243,47 @@ impl State {
         }
     }
 
-    pub(super) fn digest(&self, count: i32) {
+    /// Nothing is sent before the user says of which messages.
+    pub(super) fn open_digest(&self) {
         if !self.has_ai() {
             return;
+        }
+        let now = chrono::Local::now();
+        let shown = |t: chrono::DateTime<chrono::Local>| {
+            (
+                t.format("%d/%m/%Y").to_string(),
+                t.format("%H.%M").to_string(),
+            )
+        };
+        let (from, to) = (shown(now - chrono::TimeDelta::days(1)), shown(now));
+        self.bridge(|b| {
+            b.set_digest_count(0);
+            b.set_digest_text("".into());
+            b.set_digesting(false);
+            b.set_digest_from(from.0.into());
+            b.set_digest_from_time(from.1.into());
+            b.set_digest_to(to.0.into());
+            b.set_digest_to_time(to.1.into());
+            b.set_digest_open(true);
+        });
+    }
+
+    pub(super) fn digest_between(&self, [from, at, to, until]: [&str; 4]) {
+        let read = super::more::read_time;
+        let (Some(from), Some(to)) = (read(from, at), read(to, until)) else {
+            return self.error("Tulis tanggal seperti 31/12/2026 dan jam seperti 19.30.");
+        };
+        if from > to {
+            return self.error("Waktu mulai harus sebelum waktu selesai.");
+        }
+        // The whole last minute.
+        self.digest(-2, model::Span::Between(from, to + 59));
+    }
+
+    /// `count` says which choice is shown as taken. False if the AI helper has no key.
+    pub(super) fn digest(&self, count: i32, span: model::Span) -> bool {
+        if !self.has_ai() {
+            return false;
         }
         self.bridge(|b| {
             b.set_digest_count(count);
@@ -249,17 +293,51 @@ impl State {
         });
         self.send(Command::Digest {
             chat: self.current.clone(),
-            count: count as u32,
+            span,
         });
+        true
     }
 
     pub(super) fn use_settings(&mut self, new: model::Settings) {
         self.settings = new;
+        self.follow_settings();
+        self.send(Command::SaveSettings(new));
+    }
+
+    pub(super) fn follow_settings(&mut self) {
         self.speak();
         self.show_settings();
         self.apply_theme();
         self.draw_emoji();
-        self.send(Command::SaveSettings(new));
+        if let Some(tray) = self.tray.as_ref().and_then(|t| t.upgrade()) {
+            tray.set_shown(self.settings.tray);
+        }
+        self.fit_zoom();
+    }
+
+    /// Makes everything as large as chosen. Windows' own scale stays the base of it, so this
+    /// has to be done again when the window comes to another screen.
+    pub(super) fn fit_zoom(&self) {
+        use slint::platform::WindowEvent;
+        let zoom = self.settings.zoom;
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let w = window.window();
+        if zoom == 100 && self.zoomed.get() == 100 {
+            return;
+        }
+        let Some(own) = w.with_winit_window(|w| w.scale_factor() as f32) else {
+            return;
+        };
+        self.zoomed.set(zoom);
+        let scale_factor = own * zoom as f32 / 100.;
+        if (w.scale_factor() - scale_factor).abs() > 0.001 {
+            let size = w.size();
+            w.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
+            let size = size.to_logical(scale_factor);
+            w.dispatch_event(WindowEvent::Resized { size });
+        }
     }
 
     pub(super) fn play(&mut self, row: i32) {
@@ -391,7 +469,9 @@ impl State {
         if !self.settings.notify || self.focused && self.current == chat && !chat.is_empty() {
             return;
         }
-        self.call_attention(false);
+        if self.settings.blink {
+            self.call_attention(false);
+        }
         // Behind the password nothing is told but that there is something.
         let (title, body) = match self.guard.locked {
             true => ("Walrust", t("Pesan baru")),
@@ -441,7 +521,7 @@ impl State {
             self.show_playing();
         }
         self.show_call(call.map(|c| ui::CallView {
-            initials: view::initials(&c.name).into(),
+            initials: view::face(&c.name).into(),
             tint: view::tint(&c.chat),
             chat: c.chat.into(),
             name: c.name.into(),
@@ -475,7 +555,7 @@ impl State {
             self.show_call(Some(ui::CallView {
                 chat: chat.as_str().into(),
                 name: name.into(),
-                initials: view::initials(name).into(),
+                initials: view::face(name).into(),
                 tint: view::tint(&chat),
                 what: what.into(),
                 can_answer,
@@ -536,9 +616,22 @@ impl State {
     pub(super) fn choose_filter(&mut self, filter: i32) {
         self.filter = view::Filter::from_index(filter);
         self.results.clear();
-        self.bridge(|b| b.set_filter(filter));
+        if self.filter != view::Filter::Starred {
+            self.starred_in = None;
+        }
+        self.show_star_place();
+        self.bridge(|b| {
+            b.set_filter(filter);
+            b.set_community_open(false);
+        });
         match self.filter {
-            view::Filter::Starred => self.send(Command::LoadStarred),
+            view::Filter::Starred => self.send(Command::LoadStarred {
+                chat: self.starred_in.clone(),
+            }),
+            view::Filter::Calls => {
+                self.call_query.clear();
+                self.send(Command::CallsSeen);
+            }
             view::Filter::Channels => self.send(Command::LoadChannels),
             view::Filter::Status => {
                 self.send(Command::LoadStatuses);
@@ -579,8 +672,10 @@ impl State {
             b.set_viewer_image(small);
             b.set_viewer_caption(m.body.as_str().into());
             b.set_viewer_can_save(true);
+            b.set_viewer_shown(b.get_viewer_shown().wrapping_add(1));
             b.set_viewing(true);
         });
+        self.viewer_marks();
         self.send(Command::LoadPicture {
             row,
             side: self.longest_side(),
@@ -633,6 +728,7 @@ impl State {
             b.set_viewer_image(small);
             b.set_viewer_caption(name.into());
             b.set_viewer_can_save(false);
+            b.set_viewer_shown(b.get_viewer_shown().wrapping_add(1));
             b.set_viewing(true);
         });
         self.send(Command::ViewAvatar {
@@ -687,6 +783,18 @@ impl State {
             font: s.font.clamp(0, extras::FONTS.len() as i32 - 1),
             check_updates: s.check_updates,
             own_emoji: s.own_emoji,
+            tray: s.tray,
+            blink: s.blink,
+            zoom: s.zoom as i32,
+            cards: s.cards,
+            quality: s.quality,
+            auto_photos: s.auto_photos,
+            auto_audio: s.auto_audio,
+            auto_videos: s.auto_videos,
+            auto_documents: s.auto_documents,
+            camera: s.camera,
+            location: s.location,
+            microphone: s.microphone,
         };
         let light = crate::look::look(s.accent, false);
         let dark = crate::look::look(s.accent, true);
@@ -765,6 +873,30 @@ impl State {
         }
         self.writing = (text.to_string(), cursor);
         self.offer_mentions(text, cursor);
+        let url = match self.compose {
+            // The card of a sent message stays as it is.
+            Compose::Edit(_) => "",
+            _ => view::first_link(text).unwrap_or_default(),
+        };
+        if url != self.linked {
+            self.linked = url.into();
+            self.bridge(|b| b.set_card_shape(0));
+            self.send(Command::LookUp { url: url.into() });
+        }
+    }
+
+    pub(super) fn show_card(&self, card: model::Preview) {
+        if card.url != self.linked || self.current.is_empty() {
+            return;
+        }
+        let photo = crate::media::load_card(0, &card.picture, 160);
+        self.bridge(|b| {
+            b.set_card_image(photo.map_or_else(Image::default, |p| super::pictures::to_image(&p)));
+            b.set_card_title(card.title.as_str().into());
+            b.set_card_text(card.text.as_str().into());
+            b.set_card_site(crate::unfurl::site(&card.url).into());
+            b.set_card_shape(view::link_shape(&card));
+        });
     }
 
     pub(super) fn close_viewer(&mut self) {
@@ -777,7 +909,8 @@ impl State {
         self.focus_back();
     }
 
-    pub(super) fn pick_files(&self, shown: bool) {
+    /// Photos and videos, or with `sounds` music and recordings.
+    pub(super) fn pick_files(&self, shown: bool, sounds: bool) {
         let Some(w) = self.window.upgrade() else {
             return;
         };
@@ -786,6 +919,10 @@ impl State {
             let types = ["jpg", "jpeg", "png", "webp", "mp4"];
             dialog = dialog.add_filter(t("Foto dan video"), &types);
         }
+        if sounds {
+            dialog = dialog.add_filter(t("Suara"), &media::SOUNDS);
+        }
+        let shown = shown || sounds;
         let (queue, chat) = (self.queue.clone(), self.current.clone());
         let picking = slint::spawn_local(async move {
             if let Some(files) = dialog.pick_files().await {
@@ -842,19 +979,33 @@ impl State {
                 };
                 (f, kind)
             }));
+        self.bridge(|b| b.set_emoji_open(false));
         self.show_attachments();
+        self.load_previews();
         if let Some(w) = self.window.upgrade() {
             w.invoke_focus_composer();
         }
     }
 
-    pub(super) fn show_attachments(&self) {
-        let names = self.attachments.iter().map(|(f, kind)| {
-            let kind = view::one_line(*kind, "");
-            format!("{kind}: {}", media::file_name(f)).into()
+    pub(super) fn show_attachments(&mut self) {
+        let listed = &self.attachments;
+        self.previews
+            .retain(|file, _| listed.iter().any(|f| f.0 == *file));
+        let rows = self.attachments.iter().map(|(f, kind)| {
+            let size = std::fs::metadata(f).map_or(0, |m| m.len());
+            ui::AttachRow {
+                name: media::file_name(f).into(),
+                detail: format!("{} · {}", view::one_line(*kind, ""), view::file_size(size)).into(),
+                kind: view::sign(*kind),
+                picture: self.previews.get(f).cloned().unwrap_or_default(),
+            }
         });
-        let names: Vec<slint::SharedString> = names.collect();
-        self.bridge(|b| b.set_attachments(ModelRc::new(VecModel::from(names))));
+        let rows: Vec<_> = rows.collect();
+        self.bridge(|b| {
+            let last = rows.len() as i32 - 1;
+            b.set_attachment_at(b.get_attachment_at().clamp(0, last.max(0)));
+            replace(b.get_attachments(), rows, |m| b.set_attachments(m));
+        });
     }
 
     /// Marks the open chat read, but only while someone can actually see it.
@@ -1000,7 +1151,8 @@ impl State {
                 b.set_can_call(["@s.whatsapp.net", "@lid"].iter().any(|s| id.ends_with(s)));
                 b.set_mode(ComposerMode::New);
                 b.set_current_name(chat.name.as_str().into());
-                b.set_current_initials(view::initials(&chat.name).into());
+                b.set_current_initials(view::chat_face(&chat).into());
+                b.set_current_community(chat.parent.as_str().into());
                 b.set_current_tint(view::tint(&chat.id));
                 b.set_current_id(id.into());
             });
@@ -1177,6 +1329,8 @@ impl State {
     /// Back to a new message, with whatever draft the chat has.
     pub(super) fn leave_mode(&mut self) {
         self.writing = Default::default();
+        self.linked.clear();
+        self.bridge(|b| b.set_card_shape(0));
         self.offer(vec![]);
         self.set_mode(Compose::New, "", "");
         let draft = self.chat().map_or(String::new(), |c| c.draft.clone());

@@ -29,6 +29,7 @@ mod actions;
 mod connect;
 mod extras;
 mod guard;
+mod more;
 mod people;
 mod pictures;
 mod stickers;
@@ -58,6 +59,8 @@ struct Forward {
 /// What people are chosen for.
 enum Purpose {
     NewGroup,
+    /// A group in this community.
+    Branch(String),
     AddTo(String),
     /// To send them as contacts to this chat.
     Contacts(String),
@@ -100,6 +103,10 @@ struct State {
     pictures: Rc<RefCell<Pictures>>,
     avatars: Rc<RefCell<Avatars>>,
     stickers: Rc<RefCell<Stickers>>,
+    /// All stickers the panel can show.
+    shelf: stickers::Shelf,
+    /// What a sticker is looked for by, in words.
+    sticker_query: String,
     maker: Option<Maker>,
     camera: Option<crate::camera::Camera>,
     used_emoji: Vec<String>,
@@ -113,7 +120,13 @@ struct State {
     /// The program is to be started again once it has ended.
     restart: Rc<Cell<bool>>,
     /// The place about to be sent.
-    place: Option<model::Place>,
+    map: more::Map,
+    /// Waits for a permission.
+    asked: Option<more::Ask>,
+    /// Pictures of the files about to be sent.
+    previews: HashMap<PathBuf, Image>,
+    /// Of the group whose page is open.
+    info_members: Vec<model::Member>,
     /// Whose voters are listed.
     votes_of: Option<MessageKey>,
     /// Whose profile photo is in the viewer.
@@ -121,6 +134,8 @@ struct State {
     settings: model::Settings,
     /// Started without a window; it appears only if the user has to sign in.
     hidden: bool,
+    /// The size of everything that the window has now, in percent.
+    zoomed: Cell<u32>,
     marks: view::Marks,
     /// Several messages are being chosen.
     selecting: bool,
@@ -156,8 +171,13 @@ struct State {
     /// Files to send, and what as.
     attachments: Vec<(PathBuf, model::Kind)>,
     filter: view::Filter,
+    /// The one chat whose starred messages are listed; `None` for all.
+    starred_in: Option<String>,
     /// The voice message being played, by row.
     player: Option<(i64, Player)>,
+    /// The video or sound of the status on screen, and its pictures.
+    film: Option<Player>,
+    frames: crate::film::Latest,
     /// How fast voice messages are played.
     speed: f64,
     recorder: Option<Recorder>,
@@ -173,6 +193,13 @@ struct State {
     privacy: Vec<model::PrivacyItem>,
     /// A chat just started, opened as soon as it is listed.
     to_open: Option<String>,
+    /// What the next one chosen there is for, as `Bridge.start-for`.
+    start_for: i32,
+    calls: Vec<model::PastCall>,
+    /// At the top of the calls: ids and names.
+    favorites: Vec<(String, String)>,
+    /// In small letters.
+    call_query: String,
     logged_out: bool,
     commands: UnboundedSender<Command>,
     updates: mpsc::Receiver<UiUpdate>,
@@ -195,6 +222,8 @@ struct State {
     mentioned: Vec<Mention>,
     /// The text and cursor being written, for when the members arrive.
     writing: (String, i32),
+    /// The link in it that a card is shown for.
+    linked: String,
     forward: Option<Forward>,
     to_revoke: Option<MessageKey>,
     /// A page was requested, or there is nothing older.
@@ -297,6 +326,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         pictures: pictures.clone(),
         avatars: avatars.clone(),
         stickers: stickers.clone(),
+        shelf: Default::default(),
+        sticker_query: String::new(),
         maker: None,
         camera: None,
         used_emoji: vec![],
@@ -305,11 +336,15 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         release: Default::default(),
         update_asked: false,
         restart: restart.clone(),
-        place: None,
+        map: Default::default(),
+        asked: None,
+        previews: HashMap::new(),
+        info_members: vec![],
         votes_of: None,
         viewing_avatar: None,
         settings: Default::default(),
         hidden: false,
+        zoomed: Cell::new(100),
         marks: Default::default(),
         selecting: false,
         found: vec![],
@@ -331,7 +366,10 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         new_wallpaper: false,
         attachments: vec![],
         filter: Default::default(),
+        starred_in: None,
         player: None,
+        film: None,
+        frames: Default::default(),
         speed: 1.,
         recorder: None,
         viewing: None,
@@ -342,6 +380,10 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         start_first: None,
         privacy: vec![],
         to_open: None,
+        start_for: 0,
+        calls: vec![],
+        favorites: vec![],
+        call_query: String::new(),
         logged_out: false,
         commands,
         updates,
@@ -358,6 +400,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         offered: vec![],
         mentioned: vec![],
         writing: Default::default(),
+        linked: String::new(),
         forward: None,
         to_revoke: None,
         older_blocked: true,
@@ -398,7 +441,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         window.window().on_close_requested(move || {
             let mut state = closing.borrow_mut();
             // Logged out there is nothing to wait for in the background.
-            if state.logged_out || !state.settings.keep_running {
+            let stays = state.settings.keep_running && state.settings.tray;
+            if state.logged_out || !stays {
                 let _ = slint::quit_event_loop();
             }
             state.set_focus(false);
@@ -425,6 +469,17 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
                 let (state, at) = (focus.clone(), pointer);
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                     state.borrow().bridge(|b| right_click(&b, at));
+                });
+            }
+            // Windows sets its own scale again.
+            WindowEvent::Resized(_)
+            | WindowEvent::ScaleFactorChanged { .. }
+            | WindowEvent::Focused(true) => {
+                let state = focus.clone();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    if let Ok(state) = state.try_borrow() {
+                        state.fit_zoom();
+                    }
                 });
             }
             _ => {}
@@ -477,10 +532,12 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     // Before anything that could be seen.
     state.borrow().send(Command::LoadLock);
     state.borrow().send(Command::LoadChats);
+    state.borrow().send(Command::LoadCalls);
     state.borrow().send(Command::LoadAi);
     state.borrow().send(Command::Wallpaper(None));
     state.borrow().send(Command::LoadEmoji);
     state.borrow().send(Command::LoadStickers);
+    state.borrow().send(Command::LoadStatuses);
     Ok(App {
         window,
         tray,

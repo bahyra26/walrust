@@ -2,7 +2,7 @@
 use super::*;
 use crate::ai;
 use crate::lang::t;
-use crate::model::{Secret, Wish};
+use crate::model::{Secret, Span, Wish};
 use crate::say;
 
 impl Engine<'_> {
@@ -19,6 +19,9 @@ impl Engine<'_> {
     }
 
     pub(super) fn ask_ai(&mut self, row: i64, wish: Wish) -> Result<()> {
+        if wish == Wish::Transcribe && self.ai_key.is_some() {
+            return self.with_file(row, Then::Hear);
+        }
         let to = self.store.settings()?.language;
         let message = self.store.message_at(row)?;
         let question = message.filter(|m| !m.revoked).map(|m| {
@@ -29,11 +32,20 @@ impl Engine<'_> {
         Ok(())
     }
 
-    pub(super) fn digest(&mut self, chat: String, count: u32) -> Result<()> {
+    /// Sends a voice message to be written down.
+    pub(super) fn hear(&self, row: i64, path: &Path) {
+        let question = ai::hear(path);
+        if question.is_none() {
+            self.error(t("Pesan suara ini terlalu besar atau tidak bisa dibaca."));
+        }
+        self.consult(question, move |text| UiUpdate::Answer { row, text });
+    }
+
+    pub(super) fn digest(&mut self, chat: String, span: Span) -> Result<()> {
         let to = self.store.settings()?.language;
         let messages = self
             .store
-            .messages(&self.store.canonical(&chat)?, None, count)?;
+            .messages_in(&self.store.canonical(&chat)?, &span)?;
         let question = ai::digest(&messages, to);
         self.consult(question, move |text| UiUpdate::Digest {
             chat: chat.clone(),

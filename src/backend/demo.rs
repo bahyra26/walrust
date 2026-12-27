@@ -2,8 +2,8 @@
 use super::{Backend, Updates, handle_local};
 use crate::model::{
     Audience, Branch, Call, ChatAction, Command, Community, Connection, Frame, Info, Kind, Media,
-    Member, Mention, MessageKey, Moving, NewMessage, Paper, Picture, Place, PrivacyItem, Release,
-    STATUS, Stage, Status, Sticker, UiUpdate, Update, Wish,
+    Member, Mention, MessageKey, Moving, NewMessage, Outcome, Paper, PastCall, Picture, Place,
+    PrivacyItem, Release, STATUS, Spot, Stage, Status, Sticker, UiUpdate, Update, Wish,
 };
 use crate::say;
 use crate::store::Store;
@@ -31,10 +31,25 @@ const LINES: [&str; 6] = [
     "Siap, *makasih* ya! Lokasinya di https://example.com/peta",
 ];
 const PEOPLE: [&str; 4] = ["Rani", "Bagas", "Dina", "Yoga"];
+/// Not in the address book. A number that nobody can have.
+const YOGA: &str = "6280012345678@s.whatsapp.net";
 /// Fixed so that screenshots and benchmarks are repeatable (2026-01-01 UTC).
 const EPOCH: i64 = 1_767_225_600;
 
 /// A made-up landscape, so the demo needs no photos of anyone.
+/// Every other link has a wide picture.
+fn card_of(url: &str) -> crate::model::Preview {
+    let wide = url.len().is_multiple_of(2);
+    crate::model::Preview {
+        title: "Peta kegiatan warga".into(),
+        text: "Lokasi kumpul, parkir, dan jalur kerja bakti minggu ini. Titik kumpul pindah ke balai warga kalau hujan.".into(),
+        url: url.into(),
+        width: if wide { 800 } else { 160 },
+        height: if wide { 420 } else { 160 },
+        ..Default::default()
+    }
+}
+
 fn landscape(row: i64, width: u32, height: u32) -> Picture {
     let mut rgb = Vec::with_capacity((width * height * 3) as usize);
     let (w, h) = (width as f32, height as f32);
@@ -64,6 +79,9 @@ fn landscape(row: i64, width: u32, height: u32) -> Picture {
         full: false,
     }
 }
+
+/// Names the file that is played instead of any other.
+const FILM: &str = "WALRUST_DEMO_FILM";
 
 /// A sticker drawn here: a face that hops if it moves.
 fn face(side: u32, hash: &str, moves: bool) -> Moving {
@@ -102,10 +120,18 @@ fn face(side: u32, hash: &str, moves: bool) -> Moving {
     }
 }
 
+/// Someone in the groups.
+fn member(i: usize) -> String {
+    match i {
+        3 => YOGA.into(),
+        _ => format!("demo-person-{i}"),
+    }
+}
+
 /// Groups have several senders; a direct chat only its peer.
 fn person(chat: usize, is_group: bool, i: i64) -> String {
     if is_group {
-        format!("demo-person-{}", i % 4)
+        member((i % 4) as usize)
     } else {
         format!("demo-peer-{chat}")
     }
@@ -115,15 +141,19 @@ pub struct DemoBackend {
     store: Store,
     clock: i64,
     call: Option<Call>,
+    /// The link whose card is shown while writing.
+    looked: String,
 }
 
 impl DemoBackend {
     pub fn new(messages_per_chat: i64) -> Result<Self> {
         let mut store = Store::in_memory()?;
         store.batch(|s| {
-            for (i, name) in PEOPLE.iter().enumerate() {
-                s.set_person(&format!("demo-person-{i}"), name)?;
+            for (i, name) in PEOPLE.iter().enumerate().take(3) {
+                s.set_person(&member(i), name)?;
             }
+            s.set_push_name(YOGA, PEOPLE[3])?;
+            s.set_me(&["demo-me".into()]);
             for (i, name) in ["Ayu", "Bima", "Citra"].iter().enumerate() {
                 s.set_person(&format!("62800000{i}00@s.whatsapp.net"), name)?;
             }
@@ -216,6 +246,7 @@ impl DemoBackend {
                             moves,
                             sounds,
                             sound: String::new(),
+                            feel: if moves { "😂" } else { "❤" }.into(),
                         },
                         ..sticker.clone()
                     };
@@ -247,7 +278,7 @@ impl DemoBackend {
                     s.add_poll(&poll.key, &options, false, b"demo")?;
                     s.vote(&poll.key, "demo-person-0", &options[1..2], 1)?;
                     s.vote(&poll.key, "demo-person-2", &options[..1], 1)?;
-                    s.vote(&poll.key, "demo-person-3", &options[..1], 1)?;
+                    s.vote(&poll.key, YOGA, &options[..1], 1)?;
                     s.set_pinned_message(&chat, "file-1")?;
                 }
                 s.react(&target, "demo-person-0", "👍")?;
@@ -267,7 +298,7 @@ impl DemoBackend {
                     false,
                     false,
                 ),
-                ("demo-person-2", "Latihan jam 5 ya", 2, 0, true, false),
+                ("demo-person-2", "Latihan jam 5 ya", 2, 0, true, true),
                 ("", "Kopi dulu ☕", 0, 10, true, false),
             ];
             for (i, (sender, text, paper, font, seen, photo)) in updates.into_iter().enumerate() {
@@ -279,7 +310,11 @@ impl DemoBackend {
                 s.insert_message(&NewMessage {
                     key: key.clone(),
                     timestamp: EPOCH - 900 + i as i64,
-                    kind: if photo { Kind::Image } else { Kind::Text },
+                    kind: match photo {
+                        true if sender == "demo-person-2" => Kind::Video,
+                        true => Kind::Image,
+                        false => Kind::Text,
+                    },
                     body: text.into(),
                     quoted_id: None,
                     status: if seen {
@@ -303,7 +338,7 @@ impl DemoBackend {
                     s.set_paper(&key, Paper { font, ..paper })?;
                 }
                 if sender.is_empty() {
-                    for who in ["demo-person-0", "demo-person-3"] {
+                    for who in ["demo-person-0", YOGA] {
                         s.group_receipt(&key.id, who, Status::Read)?;
                     }
                 }
@@ -314,6 +349,43 @@ impl DemoBackend {
             for (chat, community) in [("demo-2", Community::None), ("demo-4", Community::News)] {
                 s.set_community(chat, "demo-warga", community)?;
             }
+            for (i, _) in CHATS.iter().enumerate().filter(|(_, c)| c.1) {
+                // The third one is large, to see what becomes of a long list.
+                let more = if i == 2 { 40 } else { 0 };
+                let others = (0..more).map(|n| format!("62800555{n:04}@s.whatsapp.net"));
+                let known = (0..PEOPLE.len()).map(member);
+                let members = known.chain(["demo-me".into()]).chain(others);
+                let members = members.enumerate().map(|(n, id)| Member {
+                    id,
+                    admin: n == 0 || n == 4,
+                    ..Default::default()
+                });
+                s.set_member_list(&format!("demo-{i}"), &members.collect::<Vec<_>>())?;
+            }
+            let minute = 60;
+            for (n, (who, mine, video, seconds, outcome)) in [
+                (member(0), false, false, 0, Outcome::Missed),
+                (member(1), true, false, 312, Outcome::Answered),
+                (YOGA.into(), false, true, 95, Outcome::Answered),
+                (member(2), true, false, 0, Outcome::Missed),
+                ("demo-2".into(), false, false, 0, Outcome::Declined),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                s.add_call(&PastCall {
+                    id: format!("demo-call-{n}"),
+                    chat: who,
+                    name: String::new(),
+                    mine,
+                    video,
+                    started: EPOCH - (n as i64 * 500 + 20) * minute,
+                    seconds,
+                    outcome,
+                })?;
+            }
+
+            s.set_favorite(&member(1), true)?;
             for (i, emoji) in ["😂", "🙏", "👍", "❤️"].iter().enumerate() {
                 s.use_emoji(emoji, -(i as i64))?;
             }
@@ -321,10 +393,21 @@ impl DemoBackend {
             s.set_muted("demo-6", i64::MAX)?;
             s.set_archived("demo-7", true)
         })?;
+        for m in store.messages("demo-2", None, 9)?.iter().step_by(4) {
+            store.set_starred(&m.key, true)?;
+        }
+        for chat in ["demo-0", "demo-2"] {
+            for m in store.messages(chat, None, 40)? {
+                if let Some(url) = crate::view::first_link(&m.body) {
+                    store.set_preview(&m.key, &card_of(url))?;
+                }
+            }
+        }
         Ok(Self {
             store,
             clock: EPOCH,
             call: None,
+            looked: String::new(),
         })
     }
 
@@ -362,6 +445,7 @@ impl DemoBackend {
         updates(UiUpdate::Stickers {
             saved: self.store.saved_stickers()?,
             used: self.store.used_stickers()?,
+            received: self.store.received_stickers(0)?,
         });
         Ok(())
     }
@@ -374,7 +458,18 @@ impl DemoBackend {
             Command::SendText {
                 chat, text, quoted, ..
             } => {
+                let url = crate::view::first_link(&text)
+                    .unwrap_or_default()
+                    .to_string();
                 self.send(&chat, text, quoted.map(|q| q.id), false, None)?;
+                if !url.is_empty() && std::mem::take(&mut self.looked) == url {
+                    let key = MessageKey {
+                        chat: chat.clone(),
+                        sender: String::new(),
+                        id: format!("sent-{}", self.clock),
+                    };
+                    self.store.set_preview(&key, &card_of(&url))?;
+                }
                 updates(UiUpdate::Typing {
                     chat: chat.clone(),
                     names: vec![],
@@ -395,9 +490,10 @@ impl DemoBackend {
                 return Ok(());
             }
             Command::LoadMembers { chat } => {
-                let members = PEOPLE.iter().enumerate().map(|(i, name)| Mention {
-                    address: format!("demo-person-{i}"),
-                    name: (*name).into(),
+                let members = self.store.member_list(&chat)?.into_iter();
+                let members = members.filter(|m| !m.me).take(4).map(|m| Mention {
+                    address: m.id,
+                    name: m.name,
                 });
                 updates(UiUpdate::Members {
                     chat,
@@ -446,9 +542,27 @@ impl DemoBackend {
                 }
                 chat
             }
+            // Made up here: the demo never uses the network.
+            Command::LookUp { url } => {
+                if !url.is_empty() {
+                    updates(UiUpdate::Card(card_of(&url)));
+                }
+                self.looked = url;
+                return Ok(());
+            }
+            Command::DropCard => {
+                self.looked.clear();
+                return Ok(());
+            }
             Command::LoadPicture { row, side, full } => {
                 let Some(media) = self.store.media(row)? else {
-                    updates(UiUpdate::PictureFailed(row));
+                    let card = self.store.preview(row)?.filter(|c| c.width > 0);
+                    updates(match card {
+                        Some(c) => {
+                            UiUpdate::Picture(landscape(row, side, side * c.height / c.width))
+                        }
+                        None => UiUpdate::PictureFailed(row),
+                    });
                     return Ok(());
                 };
                 if !media.sticker.hash.is_empty() {
@@ -541,20 +655,7 @@ impl DemoBackend {
                     .iter()
                     .enumerate()
                     .any(|(i, c)| c.1 && id == format!("demo-{i}"));
-                let members = PEOPLE.iter().enumerate();
-                let members = members.map(|(i, name)| Member {
-                    id: format!("demo-person-{i}"),
-                    name: (*name).into(),
-                    admin: i == 0,
-                    me: false,
-                });
-                let me = Member {
-                    id: "demo-me".into(),
-                    name: "Kamu".into(),
-                    admin: true,
-                    me: true,
-                };
-                let members = members.chain([me]);
+                let members = self.store.member_list(&id)?;
                 let timer = self.store.expiration(&id)?;
                 let about = "Info kegiatan warga. Tolong tidak kirim iklan.\n\nJadwal: https://example.com/jadwal\n1. Kerja bakti tiap Minggu pagi, kumpul di balai warga jam 6.\n2. Iuran dibayar sebelum tanggal 10.\n3. Rapat bulanan di minggu pertama.\n4. Titip kunci balai ke Rani.\n5. Lapor lampu jalan mati di sini.";
                 updates(UiUpdate::Info(Info {
@@ -565,7 +666,7 @@ impl DemoBackend {
                     } else {
                         "Sibuk, chat dulu ya".into()
                     },
-                    members: members.filter(|_| is_group).collect(),
+                    members,
                     timer,
                     id,
                     blocked: false,
@@ -715,6 +816,9 @@ impl DemoBackend {
                 let text = match wish {
                     Wish::Translate => "Contoh terjemahan. Yang asli dibuat Gemini.",
                     Wish::Shorten => "Contoh rangkuman. Yang asli dibuat Gemini.",
+                    Wish::Transcribe => {
+                        "Contoh transkrip: aku sudah di depan, tolong bukakan pintunya ya."
+                    }
                 };
                 let text = Some(text.into());
                 updates(UiUpdate::Answer { row, text });
@@ -777,6 +881,51 @@ impl DemoBackend {
                 updates(UiUpdate::Found(Some((place, 35))));
                 return Ok(());
             }
+            // Nothing is asked for on the internet here: a grey map with some streets.
+            Command::LoadMap {
+                middle,
+                zoom,
+                width,
+                height,
+            } => {
+                let street = |x: u32, y: u32| (x + y / 3) % 140 < 9 || (y + x / 5) % 110 < 7;
+                let shade = (middle.east as u32 / 1000 + u32::from(zoom)) % 12;
+                let dots = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+                let rgb = dots.flat_map(|(x, y)| match street(x + shade * 20, y) {
+                    true => [250, 250, 246],
+                    false => [214, 224, 210],
+                });
+                updates(UiUpdate::Map(Some(Picture {
+                    row: 0,
+                    width,
+                    height,
+                    rgb: rgb.collect(),
+                    preview: false,
+                    full: false,
+                })));
+                return Ok(());
+            }
+            Command::SearchPlace(_) | Command::Nearby(_) => {
+                let spot = |name: &str, address: &str, north| Spot {
+                    place: Place {
+                        north,
+                        east: 106_827_153,
+                    },
+                    name: name.into(),
+                    address: address.into(),
+                };
+                updates(UiUpdate::Spots(Some(vec![
+                    spot("Monas", "Gambir, Jakarta Pusat", -6_175_392),
+                    spot("Warung Sinar", "Jalan Merdeka 4", -6_176_100),
+                    spot("Taman Kota", "", -6_174_200),
+                ])));
+                return Ok(());
+            }
+            Command::CreateEvent { chat, meeting } => {
+                let words = format!("Acara: {}\n{}", meeting.name, meeting.place);
+                self.send(&chat, words, None, false, None)?;
+                chat
+            }
             Command::SendPlace { chat, place, name } => {
                 self.send(&chat, name, None, false, None)?;
                 let id = format!("sent-{}", self.clock);
@@ -814,6 +963,14 @@ impl DemoBackend {
                 });
                 return Ok(());
             }
+            Command::AddBranch {
+                community, name, ..
+            } => {
+                let id = format!("demo-branch-{}", self.clock);
+                self.store.upsert_chat(&id, &name, true)?;
+                self.store.set_community(&id, &community, Community::None)?;
+                id
+            }
             Command::CreateCommunity { name, .. } => {
                 let id = format!("demo-community-{}", self.clock);
                 self.store.upsert_chat(&id, &name, true)?;
@@ -837,6 +994,12 @@ impl DemoBackend {
                 self.store.start_chat(&id)?;
                 updates(UiUpdate::Started(id.clone()));
                 id
+            }
+            // A real video for the window test, where there is one.
+            Command::PlayFile { row } if std::env::var_os(FILM).is_some() => {
+                let path = std::env::var_os(FILM).unwrap_or_default().into();
+                updates(UiUpdate::Play { row, path });
+                return Ok(());
             }
             Command::PlayFile { .. } | Command::OpenFile { .. } | Command::SaveFile { .. } => {
                 updates(UiUpdate::Error("File di mode demo cuma contoh.".into()));

@@ -3,7 +3,7 @@ use crate::lang::t;
 use crate::say;
 use emojis::{Emoji, Group};
 use slint::fontique_012::{fontique, shared_collection};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// How many are next to each other in the window.
@@ -111,6 +111,29 @@ fn draws_emoji(font: memmap2::Mmap) -> bool {
     });
     let found = fonts.register_fonts(fontique::Blob::new(Arc::new(font)), None);
     !found.is_empty()
+}
+
+/// Apple's emoji font, if the user has it among the fonts or downloads of this PC. Apple
+/// does not let others hand it out, so Walrust cannot bring it.
+pub fn apple_font() -> Option<PathBuf> {
+    let place = |name: &str, below: &str| std::env::var_os(name).map(|v| Path::new(&v).join(below));
+    let places = [
+        place("LOCALAPPDATA", r"Microsoft\Windows\Fonts"),
+        place("WINDIR", "Fonts"),
+        place("USERPROFILE", "Downloads"),
+    ];
+    places.iter().flatten().find_map(|p| apple_font_in(p))
+}
+
+fn apple_font_in(folder: &Path) -> Option<PathBuf> {
+    let files = std::fs::read_dir(folder).ok()?.flatten();
+    files.map(|f| f.path()).find(|path| {
+        let name = crate::media::file_name(path).to_lowercase();
+        let font = ["ttf", "ttc", "otf"].contains(&crate::media::extension(&name).as_str());
+        font && name.contains("apple")
+            && name.contains("emoji")
+            && mapped(path).is_ok_and(draws_emoji)
+    })
 }
 
 /// Copies a font with emoji to `kept`, or tells why not.

@@ -18,10 +18,11 @@ fn vcard(name: &str, number: &str) -> String {
 }
 
 pub(super) fn message(person: &Mention) -> Option<wa::Message> {
-    let number = crate::view::number(&person.address);
+    let number = crate::view::digits(&person.address);
+    let name = person.name.trim_start_matches('~');
     let mut contact = wa::message::ContactMessage::default();
-    contact.display_name = Some(person.name.clone());
-    contact.vcard = Some(vcard(&person.name, number.strip_prefix('+')?));
+    contact.display_name = Some(name.into());
+    contact.vcard = Some(vcard(name, number?));
     let mut message = wa::Message::default();
     message.contact_message = MessageField::some(contact);
     Some(message)

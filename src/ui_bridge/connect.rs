@@ -1,6 +1,6 @@
 //! What every click and key of the window does.
+use super::more::Ask;
 use super::*;
-use crate::lang::t;
 use crate::say;
 
 pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -52,6 +52,18 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             check_updates: new.check_updates,
             own_emoji: new.own_emoji,
             font: new.font,
+            tray: new.tray,
+            blink: new.blink,
+            zoom: new.zoom as u32,
+            cards: new.cards,
+            quality: new.quality,
+            auto_photos: new.auto_photos,
+            auto_audio: new.auto_audio,
+            auto_videos: new.auto_videos,
+            auto_documents: new.auto_documents,
+            camera: new.camera,
+            location: new.location,
+            microphone: new.microphone,
         });
     });
     on!(on_theme_code, |s| crate::look::code(&s.settings).into());
@@ -79,7 +91,21 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         .send(Command::SaveAiKey(model::Secret(String::new()))));
     on!(on_translate, |s, row| s.ask_ai(row, model::Wish::Translate));
     on!(on_shorten, |s, row| s.ask_ai(row, model::Wish::Shorten));
-    on!(on_digest, |s, count| s.digest(count));
+    on!(on_transcribe, |s, row| s
+        .ask_ai(row, model::Wish::Transcribe));
+    on!(on_open_digest, |s| s.open_digest());
+    on!(on_digest, |s, count| {
+        s.digest(count, model::Span::Newest(count as u32));
+    });
+    on!(on_digest_between, |s, from, at, to, until| {
+        s.digest_between([&from, &at, &to, &until]);
+    });
+    on!(on_digest_selected, |s| {
+        let rows: Vec<_> = s.selected().map(|m| m.cursor.row).collect();
+        if s.digest(-1, model::Span::Rows(rows)) {
+            s.stop_select();
+        }
+    });
     on!(on_emoji_query, |s, query, tab| {
         let tab = usize::try_from(tab).unwrap_or(0);
         s.show_emoji(&query, tab);
@@ -87,6 +113,14 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_use_emoji, |s, emoji| s.use_emoji(&emoji));
     on!(on_pick_emoji_font, |s| s.pick_emoji_font());
     on!(on_load_stickers, |s| s.send(Command::LoadStickers));
+    on!(on_find_sticker, |s, text| {
+        s.sticker_query = text.trim().into();
+        s.show_shelf();
+    });
+    on!(on_show_sticker_part, |s, part| {
+        s.bridge(|b| b.set_sticker_part(part));
+        s.show_shelf();
+    });
     on!(on_send_sticker, |s, row| s.send_sticker(row));
     on!(on_keep_sticker, |s, row, on| s.send(Command::KeepSticker {
         row: row.into(),
@@ -111,19 +145,52 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.restart.set(true);
         let _ = slint::quit_event_loop();
     });
-    on!(on_open_camera, |s| s.open_camera());
+    on!(on_open_camera, |s| s.with_permission(Ask::Camera));
+    on!(on_allow, |s, yes| s.answered(yes));
     on!(on_close_camera, |s| s.close_camera());
     on!(on_take_photo, |s| s.take_photo());
-    on!(on_open_place, |s| s.open_place());
+    on!(on_open_place, |s| s.with_permission(Ask::Place));
     on!(on_close_place, |s| s.close_place());
-    on!(on_find_place, |s| {
-        s.bridge(|b| b.set_place_state(1));
-        s.send(Command::FindPlace);
+    on!(on_find_place, |s| match s.settings.location {
+        true => s.find_place(),
+        false => s.with_permission(Ask::Place),
     });
-    on!(on_read_place, |s, text| {
-        let found = crate::place::read(&text);
-        s.show_place(found.map(|place| (place, None)));
+    on!(on_search_place, |s, text| s.search_place(&text));
+    on!(on_near_place, |s| s.near_place());
+    on!(on_pick_spot, |s, i| s.pick_spot(i as usize));
+    on!(on_drag_map, |s, right, down| s.drag_map(right, down));
+    on!(on_zoom_map, |s, delta| s.zoom_map(delta));
+    on!(on_open_event, |s| s.open_event());
+    on!(on_close_event, |s| {
+        s.bridge(|b| b.set_making_event(false));
+        s.focus_back();
     });
+    on!(on_make_event, |s, name, about, place, date, time| {
+        let meeting = model::Meeting {
+            name: name.trim().into(),
+            about: about.trim().into(),
+            place: place.trim().into(),
+            starts: 0,
+        };
+        s.make_event(meeting, &date, &time);
+    });
+    on!(on_viewer_do, |s, action| s.viewer_do(&action));
+    on!(on_open_stars, |s, chat| s.open_stars(&chat));
+    on!(on_open_members, |s| {
+        s.show_members("");
+        s.bridge(|b| b.set_members_open(true));
+    });
+    on!(on_close_members, |s| {
+        s.bridge(|b| b.set_members_open(false));
+        s.focus_back();
+    });
+    on!(on_find_member, |s, query| s.show_members(&query));
+    on!(on_open_community_sheet, |s, id| s.open_community_sheet(&id));
+    on!(on_close_community_sheet, |s| {
+        s.bridge(|b| b.set_community_sheet(false));
+        s.focus_back();
+    });
+    on!(on_open_branch, |s| s.open_branch());
     on!(on_send_place, |s, name| s.send_place(&name));
     on!(on_open_community, |s, id| s.open_community(&id));
     on!(on_close_community, |s| {
@@ -133,7 +200,6 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_join_branch, |s, id| {
         let community = s.window.upgrade();
         let community = community.map(|w| w.global::<Bridge>().get_community_id());
-        s.bridge(|b| b.set_community_open(false));
         s.send(Command::JoinBranch {
             community: community.unwrap_or_default().into(),
             id: id.into(),
@@ -224,7 +290,10 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_story_reply, |s, text| s.reply_story(&text));
     on!(on_story_delete, |s| s.delete_story());
     on!(on_story_retry, |s| s.retry_story());
-    on!(on_story_play, |s| s.play_story());
+    on!(on_story_outside, |s| s.play_story());
+    on!(on_story_start, |s| s.load_film());
+    on!(on_story_hold, |s, held| s.hold_film(held));
+    on!(on_story_tick, |s| s.watch_film());
     on!(on_story_closed, |s| s.focus_back());
     on!(on_post_story, |s, text, paper, font| s
         .post_story(&text, paper, font));
@@ -367,10 +436,10 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         .send(Command::ForgetContact(id.into())));
     on!(on_open_meta, |s| s.send(Command::StartMeta));
     on!(on_start_call, |s, id| s
-        .send(Command::StartCall { chat: id.into() }));
+        .with_permission(Ask::Call(id.into())));
     on!(on_answer_call, |s| {
         if let Some(call) = s.rings.clone() {
-            s.send(Command::AnswerCall(call));
+            s.with_permission(Ask::Answer(call));
         }
     });
     on!(on_end_call, |s| s.end_call());
@@ -415,6 +484,11 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             let ids = || p.picked.iter().map(|m| m.address.clone()).collect();
             s.send(match p.purpose {
                 Purpose::NewGroup => Command::CreateGroup {
+                    name: name.trim().into(),
+                    people: ids(),
+                },
+                Purpose::Branch(community) => Command::AddBranch {
+                    community,
                     name: name.trim().into(),
                     people: ids(),
                 },
@@ -523,9 +597,25 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     bridge.on_is_link(|text| text.contains("whatsapp.com/") || text.contains("wa.me/"));
     on!(on_open_info, |s| s.open_info());
     on!(on_close_info, |s| s.close_info());
-    on!(on_open_start, |s| {
-        s.bridge(|b| b.set_start_open(true));
-        s.find_people("");
+    on!(on_open_start, |s| s.open_start(0));
+    on!(on_open_start_for, |s, what| s.open_start(what));
+    on!(on_find_call, |s, query| {
+        s.call_query = query.to_lowercase();
+        s.show_calls();
+    });
+    on!(on_forget_favorite, |s, id| s.send(Command::Favorite {
+        chat: id.into(),
+        on: false
+    }));
+    on!(on_reconnect, |s| s.send(Command::Reconnect));
+    on!(on_step_zoom, |s, by| s.step_zoom(by));
+    on!(on_quick, |s, name| s.quick(&name));
+    on!(on_fits, |_s, query, text| {
+        let text = text.to_lowercase();
+        query
+            .to_lowercase()
+            .split_whitespace()
+            .all(|word| text.contains(word))
     });
     on!(on_close_start, |s| {
         s.start_first = None;
@@ -558,15 +648,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.show_playing();
     });
     on!(on_tick, |s| s.show_playing());
-    on!(on_record, |s| {
-        // The microphone must not hear what is being played.
-        s.player = None;
-        s.recorder = Recorder::start();
-        if s.recorder.is_none() {
-            s.error("Mikrofon tidak bisa dipakai. Cek izin mikrofon di Pengaturan Windows.");
-        }
-        s.show_playing();
-    });
+    on!(on_record, |s| s.with_permission(Ask::Record));
     on!(on_record_cancel, |s| {
         s.recorder = None;
         s.show_playing();
@@ -579,7 +661,8 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         if s.query.is_empty() {
             s.results.clear();
             if s.filter == view::Filter::Starred {
-                s.send(Command::LoadStarred);
+                let chat = s.starred_in.clone();
+                s.send(Command::LoadStarred { chat });
             }
         } else {
             s.send(Command::Search {
@@ -590,6 +673,11 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.show_chats();
     });
     on!(on_send, |s, text| s.submit(text.as_str()));
+    on!(on_drop_card, |s| {
+        s.send(Command::DropCard);
+        s.bridge(|b| b.set_card_shape(0));
+        s.focus_back();
+    });
     on!(on_draft_changed, |s, text, cursor| s
         .written(text.as_str(), cursor));
     on!(on_pick_mention, |s, index, text, cursor| {
@@ -649,14 +737,22 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.stickers.borrow_mut().failed.remove(&id);
         s.pictures_changed();
     });
-    on!(on_attach, |s, photos| s.pick_files(photos));
+    on!(on_attach, |s, what| s.pick_files(what == 1, what == 2));
     on!(on_attach_files, |s, files| {
         s.picked(files.iter().map(|f| f.as_str().into()).collect(), true);
     });
     on!(on_detach, |s, i| {
-        if (i as usize) < s.attachments.len() {
-            s.attachments.remove(i as usize);
-            s.show_attachments();
+        match usize::try_from(i) {
+            Ok(i) if i < s.attachments.len() => {
+                s.attachments.remove(i);
+            }
+            Ok(_) => {}
+            // All of them.
+            Err(_) => s.attachments.clear(),
+        }
+        s.show_attachments();
+        if s.attachments.is_empty() {
+            s.focus_back();
         }
     });
     on!(on_open_media, |s, row| {
@@ -674,9 +770,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         }
     });
     on!(on_save_viewed, |s| {
-        let viewed = |m: &&Message| Some(m.cursor.row) == s.viewing;
-        let all = s.messages.iter().chain(&s.shared);
-        if let Some(m) = all.into_iter().find(viewed).cloned() {
+        if let Some(m) = s.viewed().cloned() {
             s.save_as(&m);
         }
     });
@@ -698,16 +792,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     }));
     on!(on_reply, |s, row| {
         if let Some(m) = s.at(row).cloned() {
-            let author = if m.key.from_me() {
-                t("Kamu")
-            } else {
-                &m.sender_name
-            };
-            s.set_mode(
-                Compose::Reply(m.key.clone()),
-                &say!("Balas {author}", author),
-                &view::one_line(m.kind, &m.body),
-            );
+            s.reply_to(&m);
         }
     });
     on!(on_edit, |s, row| {
@@ -758,7 +843,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
 
 pub(super) fn person_row(p: Mention) -> ui::PersonRow {
     ui::PersonRow {
-        initials: view::initials(&p.name).into(),
+        initials: view::face(&p.name).into(),
         tint: view::tint(&p.address),
         number: view::number(&p.address).into(),
         name: p.name.into(),

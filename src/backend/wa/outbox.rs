@@ -1,7 +1,7 @@
 //! Everything we send, one at a time so messages keep their order.
-use super::{Client, From, cards, files, status};
+use super::{Client, From, cards, files, ingest, status};
 use crate::lang::t;
-use crate::model::{Kind, Media, MessageKey, Paper, Place, Quote};
+use crate::model::{Kind, Media, MessageKey, Paper, Place, Preview, Quote};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use whatsapp_rust::PinDuration;
@@ -33,6 +33,10 @@ pub enum Job {
         media: Option<Media>,
         /// `body` is then its name and address.
         place: Option<Place>,
+        /// The card of the link in it.
+        card: Option<Box<Preview>>,
+        /// A link whose page has not been asked yet, and where to keep its card.
+        look: Option<Box<(MessageKey, String)>>,
     },
     Change {
         chat: Jid,
@@ -116,7 +120,23 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
             expiration,
             media,
             place,
+            card,
+            look,
         } => {
+            let (card, found) = match look {
+                Some(look) => {
+                    let (key, url) = *look;
+                    let work = tokio::task::spawn_blocking(move || crate::unfurl::look(&url));
+                    // The message must not wait for a slow page.
+                    let card = tokio::time::timeout(Duration::from_secs(6), work).await;
+                    let card = card.ok().and_then(Result::ok).flatten();
+                    (
+                        card.clone().map(Box::new),
+                        card.map(|c| From::Carded(key, c)),
+                    )
+                }
+                None => (card, None),
+            };
             let own = match &quoted {
                 Some(q) if q.author.is_none() => own_address(client, &chat).await,
                 _ => None,
@@ -125,7 +145,13 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
                 None if let Some(place) = place => {
                     cards::place_message(place, &body, context(mentions, quoted, own))
                 }
-                None => text_message(body, mentions, quoted, own),
+                None => {
+                    let mut message = text_message(body.clone(), mentions, quoted, own);
+                    if let Some(card) = card {
+                        files::add_card(client, &mut message, *card, &body).await;
+                    }
+                    message
+                }
                 Some(m) => files::message(&m, body, context(mentions, quoted, own)).ok_or(None)?,
             };
             if forwarded {
@@ -138,7 +164,7 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
             let sent = client
                 .send(SendRequest::new(&chat, message).with_options(options))
                 .await;
-            ok(sent.is_ok(), None)
+            sent.map(|_| found).map_err(|_| None)
         }
         Job::Change {
             chat,
@@ -189,15 +215,9 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
             count,
             by_sender,
         } => {
-            let is_group = jid.server == Server::Group;
             for (sender, ids) in &by_sender {
                 let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-                // A direct receipt goes to the address the messages came from.
-                let (to, participant) = if is_group {
-                    (&jid, Some(sender))
-                } else {
-                    (sender, None)
-                };
+                let (to, participant) = receipt_for(&jid, sender);
                 client
                     .mark_as_read(to, participant, &ids)
                     .await
@@ -234,6 +254,16 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
             ok(sent.is_ok(), None)
         }
         Job::Watch(person) => ok(client.presence().subscribe(person).await.is_ok(), None),
+    }
+}
+
+/// Where to say that something from `sender` was read, and whom to name there. A direct
+/// receipt goes to the address the messages came from.
+pub fn receipt_for<'a>(chat: &'a Jid, sender: &'a Jid) -> (&'a Jid, Option<&'a Jid>) {
+    if chat.server == Server::Group || ingest::is_status(chat) {
+        (chat, Some(sender))
+    } else {
+        (sender, None)
     }
 }
 

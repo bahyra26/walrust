@@ -1,4 +1,5 @@
 //! The page about a person or group, what was shared there, and contacts.
+use super::updates::replace;
 use super::*;
 use model::Kind;
 
@@ -8,6 +9,9 @@ pub(super) struct Page {
     id: String,
     from_group: bool,
 }
+
+/// How many members the page of a group lists by itself.
+const FIRST_MEMBERS: usize = 10;
 
 impl State {
     /// About the open chat.
@@ -30,11 +34,27 @@ impl State {
     fn show_info(&mut self, id: String, name: &str, from_group: bool) {
         self.shared.clear();
         self.show_shared();
+        self.info_members.clear();
+        let chat = self.chats.iter().find(|c| c.id == id).cloned();
+        let parent = chat.as_ref().map_or("", |c| &c.parent);
+        let roof = view::community_name(&self.chats, parent).to_string();
+        let siblings = self.chats.iter().filter(|c| c.parent == parent);
+        let branches = if parent.is_empty() {
+            0
+        } else {
+            siblings.count()
+        };
         self.bridge(|b| {
             b.set_info_id(id.as_str().into());
             b.set_info_name(name.into());
-            b.set_info_initials(view::initials(name).into());
+            b.set_info_initials(match &chat {
+                Some(c) => view::chat_face(c).into(),
+                None => view::face(name).into(),
+            });
             b.set_info_tint(view::tint(&id));
+            b.set_info_community(roof.as_str().into());
+            b.set_info_community_groups(branches as i32);
+            b.set_members_open(false);
             b.set_info_number(view::number(&id).into());
             b.set_info_is_group(id.ends_with("@g.us"));
             b.set_info_from_group(from_group);
@@ -56,13 +76,15 @@ impl State {
         self.send(Command::LoadInfo { id });
     }
 
-    pub(super) fn info_loaded(&self, info: model::Info) {
+    pub(super) fn info_loaded(&mut self, info: model::Info) {
         if info.id != self.page.id {
             return;
         }
         self.bridge(|b| {
             if !info.name.is_empty() {
-                b.set_info_initials(view::initials(&info.name).into());
+                if !info.id.ends_with("@g.us") {
+                    b.set_info_initials(view::face(&info.name).into());
+                }
                 b.set_info_name(info.name.into());
             }
             b.set_info_saved(info.saved);
@@ -72,22 +94,13 @@ impl State {
             b.set_info_timer(info.timer as i32);
             b.set_info_is_group(!info.members.is_empty() || info.id.ends_with("@g.us"));
             b.set_info_admin(info.members.iter().any(|m| m.me && m.admin));
-            let members = info.members.into_iter();
-            let members = members.map(|m| ui::MemberRow {
-                initials: view::initials(&m.name).into(),
-                tint: view::tint(&m.id),
-                // Not twice, when the number stands in for the name.
-                number: Some(view::number(&m.id))
-                    .filter(|n| *n != m.name && !m.me)
-                    .unwrap_or_default()
-                    .into(),
-                name: m.name.into(),
-                id: m.id.into(),
-                admin: m.admin,
-                me: m.me,
-            });
-            b.set_info_members(ModelRc::new(VecModel::from_iter(members)));
+            b.set_info_member_count(info.members.len() as i32);
+            let first = info.members.iter().take(FIRST_MEMBERS);
+            let first = first.map(super::more::member_row).collect();
+            replace(b.get_info_members(), first, |m| b.set_info_members(m));
         });
+        self.info_members = info.members;
+        self.show_members("");
     }
 
     pub(super) fn blocked(&self, id: &str, blocked: bool) {

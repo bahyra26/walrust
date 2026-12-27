@@ -1,6 +1,5 @@
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Theme, Icon, TextButton, Avatar, Field, Sheet } from "theme.slint";
-import { Glyphs } from "menu.slint";
+import { Theme, TextButton, Avatar, Field, Sheet } from "theme.slint";
 import { StickerView } from "emoji.slint";
 import { Bridge } from "bridge.slint";
 
@@ -92,32 +91,6 @@ export component CameraPage inherits Sheet {
     }
 }
 
-export component PlacePage inherits Sheet {
-    title: @tr("Kirim lokasi");
-    closed => { Bridge.close-place(); }
-    VerticalLayout {
-        vertical-stretch: 1;
-        alignment: start;
-        padding: 24px;
-        padding-top: 0px;
-        spacing: 12px;
-        HorizontalLayout { alignment: start; TextButton { label: @tr("Pakai lokasi PC ini"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.find-place(); } } }
-        Text { text: @tr("Atau buka Google Maps, salin link atau koordinat tempatnya, lalu tempel di sini. Link pendek dari HP tidak berisi koordinat."); color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-        Field { hint: @tr("Link atau koordinat, misalnya -6.2, 106.8"); edited(t) => { Bridge.read-place(t); } }
-        name := Field { hint: @tr("Nama tempat, boleh kosong"); accepted => { if Bridge.place-state == 2 { Bridge.send-place(self.text); } } }
-        if Bridge.place-state == 1: Text { text: @tr("Mencari lokasi…"); color: Theme.muted; font-size: 14px; }
-        if Bridge.place-state == 3: Text { text: @tr("Windows tidak memberi lokasi. Nyalakan di Pengaturan Windows, Privasi, Lokasi, atau tempel link."); color: Theme.danger; font-size: 13.5px; wrap: word-wrap; }
-        if Bridge.place-state == 2: Rectangle {
-            height: 52px;
-            border-radius: 12px;
-            background: Theme.field;
-            Icon { x: 14px; commands: Glyphs.place; stroke: Theme.accent; }
-            Text { x: 46px; width: parent.width - 58px; text: Bridge.place-words; color: Theme.ink; font-size: 14px; overflow: elide; }
-        }
-        if Bridge.place-state == 2: HorizontalLayout { alignment: end; TextButton { label: @tr("Kirim lokasi"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.send-place(name.text); } } }
-    }
-}
-
 // Who voted for what.
 export component VotesPage inherits Sheet {
     title: @tr("Detail polling");
@@ -147,45 +120,6 @@ export component VotesPage inherits Sheet {
                     spacing: 12px;
                     VerticalLayout { alignment: center; Avatar { width: 36px; height: 36px; chat: v.id; initials: v.initials; tint: v.tint; } }
                     Text { horizontal-stretch: 1; text: v.name; color: Theme.ink; font-size: 14.5px; overflow: elide; vertical-alignment: center; }
-                }
-            }
-        }
-    }
-}
-
-export component CommunityPage inherits Sheet {
-    title: Bridge.community-name;
-    closed => { Bridge.close-community(); }
-    VerticalLayout {
-        vertical-stretch: 1;
-        padding: 14px;
-        padding-top: 0px;
-        spacing: 8px;
-        if Bridge.community-about != "": HorizontalLayout { padding-left: 10px; padding-right: 10px; Text { text: Bridge.community-about; color: Theme.muted; font-size: 13.5px; wrap: word-wrap; max-height: 120px; overflow: elide; } }
-        if Bridge.community-groups.length == 0: Text { vertical-stretch: 1; text: Bridge.community-loading ? @tr("Memuat grup…") : @tr("Belum ada grup di komunitas ini."); color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
-        if Bridge.community-groups.length > 0: ListView {
-            vertical-stretch: 1;
-            accessible-label: @tr("Grup di komunitas ini");
-            for g in Bridge.community-groups: Rectangle {
-                height: 58px;
-                border-radius: 10px;
-                background: g.joined && hit.has-hover ? Theme.hover : transparent;
-                accessible-role: list-item;
-                accessible-label: g.name;
-                accessible-action-default => { hit.clicked(); }
-                hit := TouchArea { enabled: g.joined; mouse-cursor: pointer; clicked => { Bridge.close-community(); Bridge.open-chat(g.id); } }
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    spacing: 12px;
-                    VerticalLayout { alignment: center; Avatar { width: 40px; height: 40px; chat: g.id; initials: g.initials; tint: g.tint; } }
-                    VerticalLayout {
-                        alignment: center;
-                        horizontal-stretch: 1;
-                        Text { text: g.name; color: Theme.ink; font-size: 14.5px; overflow: elide; }
-                        if g.detail != "": Text { text: g.detail; color: Theme.muted; font-size: 12.5px; }
-                    }
-                    if !g.joined: VerticalLayout { alignment: center; TextButton { height: 32px; label: @tr("Gabung"); clicked => { Bridge.join-branch(g.id); } } }
                 }
             }
         }

@@ -84,6 +84,26 @@ pub fn place_message(place: Place, body: &str, context: Option<wa::ContextInfo>)
     message
 }
 
+/// Something to meet for, in words.
+pub fn event(
+    name: &str,
+    cancelled: bool,
+    starts: Option<i64>,
+    place: &str,
+    about: &str,
+    link: &str,
+) -> String {
+    let title = match cancelled {
+        true => say!("Acara dibatalkan: {name}", name),
+        false => say!("Acara: {name}", name),
+    };
+    let time = starts
+        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+        .map(|t| t.with_timezone(&chrono::Local).format("%d/%m/%Y %H.%M"))
+        .map_or(String::new(), |t| t.to_string());
+    lines(&[&title, &time, place, about, link])
+}
+
 /// The message in words, if it is one of these.
 pub fn card(m: &wa::Message) -> Option<String> {
     if let Some(l) = m.live_location_message.as_option() {
@@ -100,24 +120,15 @@ pub fn card(m: &wa::Message) -> Option<String> {
         return Some(all.join("\n"));
     }
     if let Some(e) = m.event_message.as_option() {
-        let name = e.name.as_deref().unwrap_or_default();
-        let title = match e.is_canceled {
-            Some(true) => say!("Acara dibatalkan: {name}", name),
-            _ => say!("Acara: {name}", name),
-        };
-        let time = e
-            .start_time
-            .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-            .map(|t| t.with_timezone(&chrono::Local).format("%d/%m/%Y %H.%M"))
-            .map_or(String::new(), |t| t.to_string());
         let place = e.location.as_option().and_then(|l| l.name.as_deref());
-        return Some(lines(&[
-            &title,
-            &time,
+        return Some(event(
+            e.name.as_deref().unwrap_or_default(),
+            e.is_canceled == Some(true),
+            e.start_time,
             place.unwrap_or_default(),
             e.description.as_deref().unwrap_or_default(),
             e.join_link.as_deref().unwrap_or_default(),
-        ]));
+        ));
     }
     let g = m.group_invite_message.as_option()?;
     let name = g.group_name.as_deref().unwrap_or_default();

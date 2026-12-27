@@ -1,5 +1,6 @@
 //! Connections other than WhatsApp's own: Google when the user asks for a translation or
-//! summary, and GitHub to look for a newer version.
+//! summary, GitHub to look for a newer version, OpenStreetMap to choose a place, and the
+//! pages of links that the user sends.
 use std::{sync::Arc, time::Duration};
 
 /// `redirects` is how many other addresses the answer may come from.
@@ -16,7 +17,7 @@ pub fn agent(redirects: u32, timeout: Duration) -> ureq::Agent {
         .https_only(true)
         .max_redirects(redirects)
         .http_status_as_error(false)
-        .user_agent("Walrust")
+        .user_agent(concat!("Walrust/", env!("CARGO_PKG_VERSION")))
         .timeout_global(Some(timeout))
         .build()
         .into()

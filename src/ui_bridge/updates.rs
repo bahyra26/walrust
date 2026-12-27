@@ -56,11 +56,16 @@ impl State {
                         b.set_story_files(0);
                         b.set_story_writing(false);
                         b.set_stickers(Default::default());
-                        b.set_used_stickers(Default::default());
+                        b.set_sticker_lines(Default::default());
                         b.set_wallpaper(Image::default());
                     });
                     // Deleted with everything else.
                     self.apply(UiUpdate::Ai(false));
+                    (self.calls, self.favorites) = (vec![], vec![]);
+                    self.show_calls();
+                    self.info_members.clear();
+                    self.show_members("");
+                    self.starred_in = None;
                     self.me.clear();
                     self.attachments.clear();
                     self.show_attachments();
@@ -141,9 +146,12 @@ impl State {
                 self.show_subtitle();
             }
             UiUpdate::Members { chat, members } => {
-                let names: Vec<_> = members.iter().map(|m| m.name.as_str()).collect();
+                let mut names: Vec<_> = members.iter().map(|m| m.name.as_str()).collect();
                 if !names.is_empty() {
-                    let names = names.join(", ") + ", Kamu";
+                    // The line has no room for more anyway.
+                    names.sort_by_cached_key(|n| crate::store::by_name(n));
+                    names.truncate(40);
+                    let names = names.join(", ") + ", " + crate::lang::t("Kamu");
                     self.group_names.insert(chat.clone(), names);
                     self.show_subtitle();
                 }
@@ -184,15 +192,29 @@ impl State {
             UiUpdate::ChatsChanged(chats) => {
                 self.send(Command::LoadChats);
                 if self.filter == view::Filter::Starred {
-                    self.send(Command::LoadStarred);
+                    self.send(Command::LoadStarred {
+                        chat: self.starred_in.clone(),
+                    });
                 }
-                if self.filter == view::Filter::Status && chats.iter().any(|c| c == model::STATUS) {
+                if chats.iter().any(|c| c == model::STATUS) {
                     self.send(Command::LoadStatuses);
                 }
-                if chats.contains(&self.current) {
+                // Also when the name of somebody who wrote here changed.
+                let concerns = |c: &String| {
+                    *c == self.current || self.messages.iter().any(|m| m.key.sender == *c)
+                };
+                if chats.iter().any(concerns) {
                     self.reload();
                 }
             }
+            UiUpdate::Film => {
+                let picture = self.frames.take();
+                // One may still be on its way after the film was closed.
+                if let (Some(picture), Some(_)) = (picture, &self.film) {
+                    self.bridge(|b| b.set_viewer_image(to_image(&picture)));
+                }
+            }
+            UiUpdate::Play { row, path } if self.is_story(row) => self.start_film(&path),
             UiUpdate::Play { row, path } => {
                 let message = self.messages.iter().find(|m| m.cursor.row == row);
                 // Those in the panel are of no message here. Only speech is played faster.
@@ -258,21 +280,48 @@ impl State {
             }
             UiUpdate::Started(id) => {
                 self.bridge(|b| b.set_start_open(false));
-                self.to_open = Some(id);
+                match std::mem::take(&mut self.start_for) {
+                    1 => self.with_permission(super::more::Ask::Call(id)),
+                    2 => self.send(Command::Favorite { chat: id, on: true }),
+                    _ => self.to_open = Some(id),
+                }
                 self.send(Command::LoadChats);
             }
-            UiUpdate::Starred(messages) => {
-                if self.filter == view::Filter::Starred && self.query.is_empty() {
+            UiUpdate::Starred {
+                chat,
+                messages,
+                elsewhere,
+            } => {
+                let shown = self.filter == view::Filter::Starred && self.query.is_empty();
+                if shown && chat == self.starred_in {
                     self.results = messages;
+                    self.bridge(|b| b.set_stars_elsewhere(elsewhere as i32));
                     self.show_chats();
                 }
             }
+            UiUpdate::Calls {
+                calls,
+                favorites,
+                missed,
+            } => {
+                (self.calls, self.favorites) = (calls, favorites);
+                self.bridge(|b| b.set_missed_calls(missed as i32));
+                self.show_calls();
+            }
+            UiUpdate::CallsChanged => self.send(match self.filter {
+                view::Filter::Calls => Command::CallsSeen,
+                _ => Command::LoadCalls,
+            }),
+            UiUpdate::Map(map) => self.map_loaded(map.as_ref()),
+            UiUpdate::Spots(spots) => self.spots_found(spots),
+            UiUpdate::Preview(file, picture) => self.preview_loaded(file, &picture),
             UiUpdate::Settings(settings) => {
                 self.settings = settings;
-                self.speak();
-                self.show_settings();
-                self.apply_theme();
-                self.draw_emoji();
+                self.follow_settings();
+                // Without the icon there would be no way to the window.
+                if !settings.tray && std::mem::take(&mut self.hidden) {
+                    self.show_window();
+                }
             }
             UiUpdate::Me { id, name } => {
                 self.me = id.clone();
@@ -305,6 +354,9 @@ impl State {
                 }
             }
             UiUpdate::Picture(p) if p.full => {
+                if self.pictures.borrow_mut().sharpen(p.row as i32) {
+                    self.pictures_changed();
+                }
                 if self.viewing == Some(p.row) {
                     self.bridge(|b| b.set_viewer_image(to_image(&p)));
                 }
@@ -389,7 +441,11 @@ impl State {
             } => self.ring(call, chat, &name, &what, can_answer),
             UiUpdate::Call(call) => self.call_changed(call),
             UiUpdate::RingingOver(call) => self.stop_ringing(&call),
-            UiUpdate::Stickers { saved, used } => self.show_stickers(saved, used),
+            UiUpdate::Stickers {
+                saved,
+                used,
+                received,
+            } => self.show_stickers(saved, used, received),
             UiUpdate::Sticker { row, side, moving } => {
                 self.stickers.borrow_mut().add(row as i32, side, moving);
                 self.pictures_changed();
@@ -401,7 +457,7 @@ impl State {
             UiUpdate::Update(update) => self.update_told(update),
             UiUpdate::Emoji(used) => self.used_emoji = used,
             UiUpdate::EmojiFont(font, picked) => self.emoji_font_there(font, picked),
-            UiUpdate::Found(Some((place, within))) => self.show_place(Some((place, Some(within)))),
+            UiUpdate::Found(Some((place, within))) => self.go_to(place, "", Some(within)),
             UiUpdate::Found(None) => self.bridge(|b| b.set_place_state(3)),
             UiUpdate::Community {
                 id,
@@ -439,7 +495,12 @@ impl State {
                 b.set_digest_text(text.unwrap_or_default().into());
             }),
             UiUpdate::Digest { .. } => {}
-            UiUpdate::Error(e) => self.error(&e),
+            UiUpdate::Card(card) => self.show_card(card),
+            UiUpdate::Error(e) => {
+                // The file of the status may be what is missing.
+                self.film_missing();
+                self.error(&e);
+            }
         }
     }
 
@@ -475,12 +536,14 @@ impl State {
         if before.is_some() {
             self.older_blocked = !more;
             self.complete = !more;
+            self.marks.from_start = !more && !view::is_channel(&self.current);
             let mut page = page;
             page.append(&mut self.messages);
             self.messages = page;
         } else if focus.is_some() || self.messages.is_empty() {
             self.older_blocked = !more;
             self.complete = !more;
+            self.marks.from_start = !more && !view::is_channel(&self.current);
             self.messages = page;
         } else {
             merge_newest(&mut self.messages, since, page);
@@ -513,10 +576,12 @@ impl State {
         }
         match self.chat() {
             Some(chat) => {
-                let (name, initials) = (chat.name.clone(), view::initials(&chat.name));
+                let (name, initials) = (chat.name.clone(), view::chat_face(chat));
+                let parent = chat.parent.clone();
                 self.bridge(|b| {
                     b.set_current_name(name.into());
                     b.set_current_initials(initials.into());
+                    b.set_current_community(parent.into());
                 });
             }
             None => self.close_chat(),
@@ -528,9 +593,31 @@ impl State {
         let chats = view::chat_rows(&self.chats, &self.typing, &self.query, self.filter, &now);
         let results = view::result_rows(&self.results, &self.chats, &now);
         let waiting = |c: &&Chat| (c.unread > 0 || c.marked) && !c.archived && !view::is_apart(c);
+        let groups = self.chats.iter().filter(|c| waiting(c) && c.is_group);
+        let groups = groups.count() as i32;
+        let archived = |c: &&Chat| c.unread > 0 && c.archived && !view::is_apart(c);
+        let archived = self.chats.iter().filter(archived).count() as i32;
         let waiting = self.chats.iter().filter(waiting).count();
         self.bridge(|b| {
+            let community = b.get_community_id();
+            let ours = view::branch_rows(&self.chats, &self.typing, &community, &now);
+            replace(b.get_community_chats(), ours, |m| b.set_community_chats(m));
+            // One that was just joined moves up.
+            let others = b.get_community_groups();
+            let others: Vec<_> = others
+                .iter()
+                .filter(|g| self.chats.iter().all(|c| c.id != g.id.as_str()))
+                .collect();
+            replace(b.get_community_groups(), others, |m| {
+                b.set_community_groups(m)
+            });
+            b.set_unread_groups(groups);
+            b.set_unread_archived(archived);
             b.set_unread_chats(waiting as i32);
+            // As tall as `ChatItem`: beside messages that were found, the list takes only
+            // the room it needs.
+            let tall = |c: &ui::ChatRow| if c.parent.is_empty() { 76. } else { 92. };
+            b.set_chats_height(chats.iter().map(tall).sum());
             replace(b.get_chats(), chats, |m| b.set_chats(m));
             replace(b.get_results(), results, |m| b.set_results(m));
         });
@@ -552,13 +639,7 @@ impl State {
 
     /// Whether the panel lists this one.
     fn has_sticker(&self, row: i64) -> bool {
-        self.window.upgrade().is_some_and(|w| {
-            let b = w.global::<Bridge>();
-            let lists = [b.get_stickers(), b.get_used_stickers()];
-            lists
-                .iter()
-                .any(|l| l.iter().any(|s| i64::from(s.id) == row))
-        })
+        self.shelf.has(row)
     }
 }
 

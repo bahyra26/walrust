@@ -1,6 +1,6 @@
 [package]
 name = "walrust"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-only"
@@ -10,6 +10,8 @@ publish = false
 [dependencies]
 # Slint uses it already; here also for pictures and files on the clipboard.
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+# Encrypts the databases. The WhatsApp library uses it already.
+aes = "0.9"
 # All emoji with their groups and English names.
 emojis = "0.9"
 # Hashes of stickers, as WhatsApp writes them. It uses the same version.
@@ -51,9 +53,11 @@ slint = { version = "=1.19.1", default-features = false, features = [
     "unstable-fontique-012",
 ] }
 windows = { version = "0.62", features = [
-    "Data_Xml_Dom", "Devices_Geolocation", "Foundation", "Graphics_Imaging", "UI_Notifications",
+    "Data_Xml_Dom", "Devices_Geolocation", "Foundation", "Graphics_DirectX_Direct3D11", "Graphics_Imaging", "UI_Notifications",
     "Media_Capture", "Media_Capture_Frames", "Media_Core", "Media_Editing", "Media_MediaProperties", "Media_Playback", "Media_Transcoding", "Storage", "Storage_FileProperties", "Storage_Streams",
     "Win32_Foundation", "Win32_Media_Audio", "Win32_Security_Cryptography",
+    # Videos shown in the window.
+    "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT_Direct3D11",
 ] }
 windows-collections = "0.3"
 windows-registry = "0.6"
@@ -81,6 +85,7 @@ lto = "fat"
 codegen-units = 1
 strip = true
 [profile.release.package]
+aes.opt-level = 3
 i-slint-core.opt-level = 3
 i-slint-renderer-software.opt-level = 3
 image.opt-level = 3
