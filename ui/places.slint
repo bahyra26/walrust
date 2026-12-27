@@ -30,12 +30,13 @@ export component AskPage inherits Rectangle {
                         height: 60px;
                         border-radius: 30px;
                         background: Theme.accent.with-alpha(0.14);
-                        Icon { width: 28px; height: 28px; stroke: Theme.accent; commands: Bridge.asking == 1 ? Glyphs.camera : Bridge.asking == 2 ? Glyphs.place : "M 12 3.5 A 2.8 2.8 0 0 0 9.2 6.3 V 11 A 2.8 2.8 0 0 0 14.8 11 V 6.3 A 2.8 2.8 0 0 0 12 3.5 M 6 11 A 6 6 0 0 0 18 11 M 12 17 V 20.5"; }
+                        Icon { width: 28px; height: 28px; stroke: Theme.accent; commands: Bridge.asking == 1 ? Glyphs.camera : Bridge.asking == 4 ? Glyphs.film : Bridge.asking == 2 ? Glyphs.place : "M 12 3.5 A 2.8 2.8 0 0 0 9.2 6.3 V 11 A 2.8 2.8 0 0 0 14.8 11 V 6.3 A 2.8 2.8 0 0 0 12 3.5 M 6 11 A 6 6 0 0 0 18 11 M 12 17 V 20.5"; }
                     }
                 }
-                words := Text { text: Bridge.asking == 1 ? @tr("Boleh pakai kamera?") : Bridge.asking == 2 ? @tr("Boleh pakai lokasi PC ini?") : @tr("Boleh pakai mikrofon?"); color: Theme.ink; font-size: 19px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+                words := Text { text: Bridge.asking == 1 || Bridge.asking == 4 ? @tr("Boleh pakai kamera?") : Bridge.asking == 2 ? @tr("Boleh pakai lokasi PC ini?") : @tr("Boleh pakai mikrofon?"); color: Theme.ink; font-size: 19px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
                 Text {
-                    text: Bridge.asking == 1 ? @tr("Kamera hanya menyala selama halaman kamera terbuka. Foto tetap di PC ini sampai kamu menekan kirim.")
+                    text: Bridge.asking == 4 ? @tr("Kamera hanya menyala selama panggilan video, dan bisa kamu matikan kapan saja. Gambarnya terenkripsi end-to-end untuk lawan bicaramu, dan tidak pernah direkam.")
+                        : Bridge.asking == 1 ? @tr("Kamera hanya menyala selama halaman kamera terbuka. Foto tetap di PC ini sampai kamu menekan kirim.")
                         : Bridge.asking == 2 ? @tr("Lokasi dipakai untuk menaruh pin di peta. Gambar peta dan tempat terdekat diminta ke OpenStreetMap, jadi mereka melihat daerah yang kamu buka. Lokasi baru terkirim ke chat setelah kamu menekan kirim.")
                         : @tr("Mikrofon hanya menyala saat kamu merekam pesan suara atau menelepon.");
                     color: Theme.muted;

@@ -3,6 +3,7 @@ use super::ui::PictureView;
 use super::*;
 use crate::lang::t;
 use crate::model::{Cut, Frame, Kept, Moving, Recipe};
+use crate::voice::Clock;
 use slint::{Rgba8Pixel, Timer, TimerMode};
 use std::time::{Duration, Instant};
 
@@ -10,78 +11,98 @@ use std::time::{Duration, Instant};
 const TRIED: i32 = -1;
 /// Of all decoded pictures together, in bytes.
 const MOST: usize = 32 << 20;
-/// How often the pictures change, on a computer that can keep up, and on one that cannot.
-const BEAT: Duration = Duration::from_millis(40);
-const SLOW_BEAT: Duration = Duration::from_millis(140);
+/// The least time between two drawings, on a computer that can keep up, and on one that
+/// cannot.
+const PACE: Duration = Duration::from_millis(25);
+const SLOW_PACE: Duration = Duration::from_millis(140);
+/// How many stickers are read in full at once. The first picture of each comes before.
+const READ_AT_ONCE: usize = 2;
+/// A sticker follows its sound again once it is off by more than this.
+const OFF: Duration = Duration::from_millis(70);
 
 struct Reel {
     size: (u32, u32),
     frames: Vec<Frame>,
+    /// Only the first picture is here, and the others are still to be asked for.
+    more: bool,
     /// The one on screen, and its place in the list.
     drawn: Option<(usize, Image)>,
     bytes: usize,
     used: u64,
+    /// When it began, on the clock that all share.
+    start: Duration,
 }
 
 impl Reel {
     fn new(moving: Moving, used: u64) -> Self {
-        let Moving {
-            width,
-            height,
-            frames,
-        } = moving;
         Self {
-            size: (width, height),
-            bytes: frames.iter().map(|f| f.packed.len()).sum(),
-            frames,
+            size: (moving.width, moving.height),
+            bytes: moving.frames.iter().map(|f| f.packed.len()).sum(),
+            frames: moving.frames,
+            more: moving.more,
             drawn: None,
             used,
+            start: Duration::ZERO,
         }
     }
 
-    fn at(&mut self, now: Duration) -> Image {
+    /// The picture for this moment, and how long it stays.
+    fn at(&mut self, now: Duration) -> (Image, Duration) {
         let length = self.frames.last().map_or(0, |f| f.until).max(1);
+        let now = now.saturating_sub(self.start);
         let now = (now.as_millis() % u128::from(length)) as u32;
         let at = self.frames.iter().position(|f| f.until > now).unwrap_or(0);
+        let frame = self.frames.get(at);
+        let stays = frame.map_or(0, |f| f.until.saturating_sub(now));
+        let stays = Duration::from_millis(stays.into());
         if let Some((_, image)) = self.drawn.as_ref().filter(|d| d.0 == at) {
-            return image.clone();
+            return (image.clone(), stays);
         }
         let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(self.size.0, self.size.1);
-        let frame = self.frames.get(at);
         if !frame.is_some_and(|f| f.unpack(pixels.make_mut_bytes())) {
-            return Image::default();
+            return (Image::default(), stays);
         }
         let image = Image::from_rgba8_premultiplied(pixels);
         self.drawn = Some((at, image.clone()));
-        image
+        (image, stays)
     }
 
     /// Only its first picture stays.
     fn freeze(&mut self) {
         self.bytes /= self.frames.len().max(1);
         self.frames.truncate(1);
+        self.more = false;
         self.drawn = None;
     }
 }
 
-/// Separate from [`State`] for the same reason as [`Pictures`]. The key is the message and
-/// the size.
+/// What a sticker is kept under: the same one has a different id in every message.
+type Name = Rc<str>;
+
+/// Separate from [`State`] for the same reason as [`Pictures`]. The key is the sticker and
+/// its size.
 pub(super) struct Stickers {
     pub(super) commands: UnboundedSender<Command>,
     pub(super) window: slint::Weak<AppWindow>,
-    shown: HashMap<(i32, u32), Reel>,
-    waiting: HashSet<(i32, u32)>,
+    /// The hash of the sticker in each message.
+    names: HashMap<i32, Name>,
+    shown: HashMap<(Name, u32), Reel>,
+    /// Asked for, for this message.
+    waiting: HashMap<(Name, u32), i32>,
+    reading: HashMap<(Name, u32), i32>,
     pub(super) failed: HashSet<i32>,
     clock: u64,
     /// The clock at the last beat: what was asked for since is on screen.
     last_beat: u64,
     began: Instant,
     timer: Timer,
-    /// How often it beats now, and when it last did.
+    /// The least time between two beats, and when the next one was due.
     pace: Duration,
-    beaten: Instant,
-    /// Something that moves was asked for since the last beat.
-    alive: bool,
+    due: Instant,
+    /// When the next picture of anything on screen follows.
+    next: Option<Duration>,
+    /// The one that is heard, and how far its sound is.
+    heard: Option<(i32, Clock)>,
     /// Nothing moves while the window is not in use.
     pub(super) resting: bool,
 }
@@ -97,18 +118,33 @@ impl Stickers {
         Self {
             commands,
             window,
+            names: HashMap::new(),
             shown: HashMap::new(),
-            waiting: HashSet::new(),
+            waiting: HashMap::new(),
+            reading: HashMap::new(),
             failed: HashSet::new(),
             clock: 0,
             last_beat: 0,
             began: Instant::now(),
             timer: Timer::default(),
-            pace: BEAT,
-            beaten: Instant::now(),
-            alive: false,
+            pace: PACE,
+            due: Instant::now(),
+            next: None,
+            heard: None,
             resting: false,
         }
+    }
+
+    /// Which sticker a message holds, so that one that is here already is not read again.
+    pub(super) fn name(&mut self, id: i32, hash: &str) {
+        if !hash.is_empty() && self.names.get(&id).is_none_or(|n| **n != *hash) {
+            self.names.insert(id, hash.into());
+        }
+    }
+
+    fn name_of(&self, id: i32) -> Name {
+        let known = self.names.get(&id).cloned();
+        known.unwrap_or_else(|| id.to_string().into())
     }
 
     pub(super) fn get(this: &Rc<RefCell<Self>>, id: i32, side: i32) -> PictureView {
@@ -118,45 +154,83 @@ impl Stickers {
             TRIED => 0,
             _ => (side as f32 * scale) as u32,
         };
-        let key = (id, side);
-        s.clock += 1;
-        let clock = s.clock;
-        let resting = s.resting;
-        let now = s.began.elapsed();
-        if let Some(reel) = s.shown.get_mut(&key) {
-            reel.used = clock;
-            let moves = reel.frames.len() > 1;
-            let image = reel.at(if resting { Duration::ZERO } else { now });
-            if moves && !resting {
-                s.alive = true;
-                if !s.timer.running() {
-                    let stickers = this.clone();
-                    let beat = move || Self::beat(&stickers);
-                    s.beaten = Instant::now();
-                    s.timer.start(TimerMode::Repeated, s.pace, beat);
-                }
+        let found = s.look(id, side);
+        if found.moves && !s.resting {
+            let wait = s.next.unwrap_or_default().max(s.pace);
+            // Another one on screen may be due sooner.
+            if !s.timer.running() || Instant::now() + wait < s.due {
+                Self::wait(this, &mut s, wait);
             }
+        }
+        found
+    }
+
+    fn look(&mut self, id: i32, side: u32) -> PictureView {
+        let key = (self.name_of(id), side);
+        self.clock += 1;
+        let (clock, resting, now) = (self.clock, self.resting, self.began.elapsed());
+        let ask = |s: &Self, full| {
+            let row = id.into();
+            let _ = s.commands.send(Command::LoadPicture { row, side, full });
+        };
+        let failed = self.failed.contains(&id);
+        if !self.shown.contains_key(&key) {
+            if !failed && id != TRIED && !self.waiting.contains_key(&key) {
+                self.waiting.insert(key.clone(), id);
+                ask(self, false);
+            }
+            // Better than nothing until then: the same one in another size.
+            let other = self.shown.iter_mut().find(|(k, _)| k.0 == key.0);
+            let image = other.map(|(_, reel)| reel.at(Duration::ZERO).0);
             return PictureView {
                 rough: false,
-                state: 1,
-                image,
-                moves,
+                state: if image.is_some() {
+                    1
+                } else {
+                    i32::from(failed) * 2
+                },
+                image: image.unwrap_or_default(),
+                moves: false,
             };
         }
-        let failed = s.failed.contains(&id);
-        if !failed && id != TRIED && s.waiting.insert(key) {
-            let _ = s.commands.send(Command::LoadPicture {
-                row: id.into(),
-                side,
-                full: false,
-            });
+        let more = self.shown.get(&key).is_some_and(|r| r.more);
+        if more && !resting && self.reading.len() < READ_AT_ONCE && !self.reading.contains_key(&key)
+        {
+            self.reading.insert(key.clone(), id);
+            ask(self, true);
+        }
+        let sound = self.heard.as_ref().filter(|(of, _)| *of == id);
+        let sound = sound.map(|(_, clock)| clock.position());
+        let Some(reel) = self.shown.get_mut(&key) else {
+            return PictureView::default();
+        };
+        reel.used = clock;
+        let moves = reel.frames.len() > 1;
+        if let Some(sound) = sound {
+            let start = now.saturating_sub(sound);
+            // Windows tells the position in small steps: not every one is worth a jump.
+            if sound.is_zero() || start.abs_diff(reel.start) > OFF {
+                reel.start = start;
+            }
+        }
+        let (image, stays) = reel.at(if resting { reel.start } else { now });
+        if moves && !resting {
+            self.next = Some(self.next.map_or(stays, |n| n.min(stays)));
         }
         PictureView {
             rough: false,
-            state: if failed { 2 } else { 0 },
-            image: Image::default(),
-            moves: false,
+            state: 1,
+            image,
+            moves,
         }
+    }
+
+    fn wait(this: &Rc<RefCell<Self>>, s: &mut Self, wait: Duration) {
+        let stickers = this.clone();
+        s.due = Instant::now() + wait;
+        s.timer.start(TimerMode::SingleShot, wait, move || {
+            Self::beat(&stickers);
+        });
     }
 
     /// Goes on only while the window keeps asking, so nothing runs for stickers that are
@@ -164,34 +238,39 @@ impl Stickers {
     fn beat(this: &Rc<RefCell<Self>>) {
         let mut s = this.borrow_mut();
         s.last_beat = s.clock;
-        if !std::mem::take(&mut s.alive) || s.resting {
-            s.timer.stop();
-        }
-        let pace = next_pace(s.pace, s.beaten.elapsed());
-        s.beaten = Instant::now();
-        if pace != s.pace {
-            s.pace = pace;
-            s.timer.set_interval(pace);
-        }
+        s.pace = next_pace(s.pace, s.due.elapsed());
+        s.next = None;
         let window = s.window.clone();
         drop(s);
+        // What can be seen asks for its picture again, and that starts the next wait.
         if let Some(w) = window.upgrade() {
             let b = w.global::<Bridge>();
             b.set_sticker_beat(b.get_sticker_beat().wrapping_add(1));
         }
     }
 
+    /// The sound of this message starts, or is over: its sticker moves along with it.
+    pub(super) fn hear(&mut self, heard: Option<(i32, Clock)>) {
+        self.heard = heard;
+    }
+
     pub(super) fn add(&mut self, id: i32, side: u32, moving: Moving) {
-        let key = (id, side);
+        let key = (self.name_of(id), side);
         self.waiting.remove(&key);
         self.failed.remove(&id);
+        if !moving.more {
+            self.reading.remove(&key);
+        }
         self.clock += 1;
-        self.shown.insert(key, Reel::new(moving, self.clock));
+        let mut reel = Reel::new(moving, self.clock);
+        // From its first picture, which is what was on screen until now.
+        reel.start = self.began.elapsed();
+        self.shown.insert(key.clone(), reel);
         while self.shown.values().map(|r| r.bytes).sum::<usize>() > MOST {
             let others = self.shown.iter().filter(|(k, _)| **k != key);
             let oldest = others
                 .min_by_key(|(_, r)| r.used)
-                .map(|(k, r)| (*k, r.used));
+                .map(|(k, r)| (k.clone(), r.used));
             match oldest {
                 Some((oldest, used)) if used <= self.last_beat => {
                     self.shown.remove(&oldest);
@@ -208,32 +287,38 @@ impl Stickers {
     }
 
     pub(super) fn fail(&mut self, id: i32) {
-        self.waiting.retain(|k| k.0 != id);
+        self.waiting.retain(|_, of| *of != id);
+        // Its first picture stays.
+        for (key, _) in self.reading.extract_if(|_, of| *of == id) {
+            if let Some(reel) = self.shown.get_mut(&key) {
+                reel.more = false;
+            }
+        }
         self.failed.insert(id);
     }
 
     pub(super) fn forget_tried(&mut self) {
-        self.shown.remove(&(TRIED, 0));
+        self.shown.remove(&(self.name_of(TRIED), 0));
     }
 
     pub(super) fn clear(&mut self) {
+        self.names.clear();
         self.shown.clear();
         self.waiting.clear();
+        self.reading.clear();
         self.failed.clear();
     }
 }
 
 /// Beats that come late mean that drawing takes all the time there is: then there are fewer,
 /// so that the window still answers.
-fn next_pace(pace: Duration, took: Duration) -> Duration {
-    let next = if took > pace * 3 / 2 {
+fn next_pace(pace: Duration, late: Duration) -> Duration {
+    let next = if late > pace / 2 {
         pace * 5 / 4
-    } else if took < pace * 6 / 5 {
-        pace * 19 / 20
     } else {
-        pace
+        pace * 19 / 20
     };
-    next.clamp(BEAT, SLOW_BEAT)
+    next.clamp(PACE, SLOW_PACE)
 }
 
 /// Side by side in the panel.
@@ -245,7 +330,7 @@ const fn shelf(title: &'static str) -> &'static str {
 }
 
 /// Saved, sent and received stickers, each the latest first.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub(super) struct Shelf {
     saved: Vec<Kept>,
     used: Vec<Kept>,
@@ -299,13 +384,23 @@ const CREATE: i32 = -2;
 impl State {
     pub(super) fn show_stickers(&mut self, saved: Vec<Kept>, used: Vec<Kept>, received: Vec<Kept>) {
         self.marks.kept = saved.iter().map(|k| k.hash.clone()).collect();
+        let mut stickers = self.stickers.borrow_mut();
+        for k in saved.iter().chain(&used).chain(&received) {
+            stickers.name(k.row as i32, &k.hash);
+        }
+        drop(stickers);
         let rows = saved.iter().map(|k| self.sticker_row(k)).collect();
         self.bridge(|b| replace(b.get_stickers(), rows, |m| b.set_stickers(m)));
-        self.shelf = Shelf {
+        let shelf = Shelf {
             saved,
             used,
             received,
         };
+        // Building the panel again would only make it blink.
+        if shelf == self.shelf {
+            return;
+        }
+        self.shelf = shelf;
         self.show_shelf();
         self.show_messages();
     }
@@ -549,14 +644,16 @@ mod tests {
     use super::*;
 
     fn moving(count: u32, bytes: usize) -> Moving {
-        let frame = |i| Frame {
-            packed: vec![0; bytes],
-            until: (i + 1) * 100,
+        let frame = |i| {
+            let mut frame = Frame::new(&[0; 4], 1, (i + 1) * 100);
+            frame.packed = vec![0; bytes];
+            frame
         };
         Moving {
             width: 1,
             height: bytes as u32 / 4,
             frames: (0..count).map(frame).collect(),
+            more: false,
         }
     }
 
@@ -569,14 +666,14 @@ mod tests {
             s.add(id, 80, moving(3, 4 << 20));
             s.last_beat = s.clock;
         }
-        let mut kept: Vec<_> = s.shown.keys().map(|k| k.0).collect();
+        let mut kept: Vec<_> = s.shown.keys().map(|k| k.0.to_string()).collect();
         kept.sort();
-        assert_eq!(kept, [2, 3]);
+        assert_eq!(kept, ["2", "3"]);
         // Those on screen do not: the new one stands still instead.
         s.last_beat = 0;
         s.add(9, 80, moving(3, 4 << 20));
         assert_eq!(s.shown.len(), 3);
-        assert_eq!(s.shown[&(9, 80)].frames.len(), 1);
+        assert_eq!(s.shown[&("9".into(), 80)].frames.len(), 1);
         let all: usize = s.shown.values().map(|r| r.bytes).sum();
         assert!(all <= MOST, "{all}");
     }
@@ -614,31 +711,74 @@ mod tests {
 
     #[test]
     fn pictures_follow_the_clock_and_start_again() {
-        let frame = |i: u8| Frame::new(&[i, i, i, 255], (u32::from(i) + 1) * 100);
+        let frame = |i: u8| Frame::new(&[i, i, i, 255], 1, (u32::from(i) + 1) * 100);
         let moving = Moving {
             width: 1,
             height: 1,
             frames: (0..3).map(frame).collect(),
+            more: false,
         };
         let mut reel = Reel::new(moving, 0);
         let mut shown = |ms| {
-            let image = reel.at(Duration::from_millis(ms)).to_rgba8_premultiplied();
-            image.unwrap().as_slice()[0].r
+            let (image, stays) = reel.at(Duration::from_millis(ms));
+            let image = image.to_rgba8_premultiplied().unwrap();
+            (image.as_slice()[0].r, stays.as_millis())
         };
-        assert_eq!([0, 150, 160, 299, 300].map(&mut shown), [0, 1, 1, 2, 0]);
+        let at = [0, 150, 160, 299, 300].map(&mut shown);
+        assert_eq!(at, [(0, 100), (1, 50), (1, 40), (2, 1), (0, 100)]);
     }
 
     #[test]
     fn a_slow_computer_draws_less_often() {
         let ms = Duration::from_millis;
-        let mut pace = BEAT;
+        let mut pace = PACE;
         for _ in 0..20 {
             pace = next_pace(pace, ms(400));
         }
-        assert_eq!(pace, SLOW_BEAT);
+        assert_eq!(pace, SLOW_PACE);
         for _ in 0..60 {
-            pace = next_pace(pace, pace);
+            pace = next_pace(pace, ms(3));
         }
-        assert_eq!(pace, BEAT);
+        assert_eq!(pace, PACE);
+    }
+
+    #[test]
+    fn the_same_sticker_is_read_once_and_in_full_only_when_seen() {
+        let (commands, mut asked) = unbounded_channel();
+        let mut s = Stickers::new(commands, slint::Weak::default());
+        let mut next = || match asked.try_recv() {
+            Ok(Command::LoadPicture { row, full, .. }) => Some((row, full)),
+            _ => None,
+        };
+        for id in [1, 2] {
+            s.name(id, "a");
+            assert_eq!(s.look(id, 80).state, 0);
+        }
+        assert_eq!((next(), next()), (Some((1, false)), None));
+        let first = Moving {
+            more: true,
+            ..moving(1, 4)
+        };
+        s.add(1, 80, first);
+        assert_eq!(next(), None, "nobody has looked yet");
+        assert!(s.look(2, 80).state == 1 && !s.look(1, 80).moves);
+        assert_eq!((next(), next()), (Some((2, true)), None));
+        // In another size there is something to show at once.
+        assert_eq!((s.look(2, 150).state, next()), (1, Some((2, false))));
+        s.add(2, 80, moving(3, 4));
+        assert!(s.look(1, 80).moves && next().is_none());
+        // One that cannot be read in full keeps its first picture.
+        s.add(
+            2,
+            150,
+            Moving {
+                more: true,
+                ..moving(1, 4)
+            },
+        );
+        s.look(2, 150);
+        assert_eq!(next(), Some((2, true)));
+        s.fail(2);
+        assert!(s.look(2, 150).state == 1 && next().is_none());
     }
 }

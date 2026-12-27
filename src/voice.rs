@@ -531,6 +531,11 @@ impl Player {
         self.ended.load(Ordering::Relaxed)
     }
 
+    /// Tells how far it is, also to those that do not have the player.
+    pub fn clock(&self) -> Option<Clock> {
+        self.player.PlaybackSession().ok().map(Clock)
+    }
+
     /// Seconds played, and in total; the latter is 0 until known.
     pub fn progress(&self) -> (f64, f64) {
         let Ok(session) = self.player.PlaybackSession() else {
@@ -548,6 +553,16 @@ impl Player {
             Duration: (seconds * 1e7) as i64,
         };
         self.player.PlaybackSession()?.SetPosition(to)
+    }
+}
+
+pub struct Clock(windows::Media::Playback::MediaPlaybackSession);
+
+impl Clock {
+    /// Zero until something is heard.
+    pub fn position(&self) -> Duration {
+        let played = self.0.Position().map_or(0, |t| t.Duration);
+        Duration::from_nanos(u64::try_from(played).unwrap_or(0) * 100)
     }
 }
 

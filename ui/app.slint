@@ -3,7 +3,7 @@ import { Theme, TextButton, IconButton, Logo, Check, Icon } from "theme.slint";
 import { Glyphs } from "menu.slint";
 import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, AlbumTile, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
 import { StatusList, StatusHome, StatusWriter, StatusFiles, StatusViewer } from "status.slint";
-import { CallCard, CallList } from "call.slint";
+import { CallCard, CallPage, CallList, CallTime } from "call.slint";
 import { LockScreen } from "lock.slint";
 import { ChatList, CommunityPanel, CommunitySheet } from "chat_list.slint";
 import { Conversation } from "conversation.slint";
@@ -161,6 +161,11 @@ export component AppWindow inherits Window {
     public function focus-window() { if !Bridge.locked && Bridge.lock-known { keys.focus(); } }
     public function focus-composer() { if !Bridge.locked && Bridge.lock-known { conversation.focus-composer(); } }
 
+    // A call with video is on screen.
+    property <bool> filmed: Bridge.calling && Bridge.call.video && Bridge.call.stage > 0 && !Bridge.call-small;
+    property <bool> talking: Bridge.calling && Bridge.call.stage == 4;
+    changed talking => { CallTime.seconds = 0; }
+    Timer { interval: 1s; running: root.talking; triggered => { CallTime.seconds += 1; } }
     Timer { interval: 200ms; running: Bridge.recording || (Bridge.playing-id >= 0 && !Bridge.paused); triggered => { Bridge.tick(); } }
     clipboard := TextInput { x: -100px; width: 1px; height: 1px; opacity: 0; single-line: false; accessible-role: none; }
 
@@ -238,7 +243,7 @@ export component AppWindow inherits Window {
             x: root.narrow ? 0px : chats.x + chats.width + 1px;
             width: root.width - self.x - (Bridge.info-open && root.beside ? root.side-width : 0px);
             show-back: root.narrow;
-            covered: Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.making-event || Bridge.asking > 0 || Bridge.attachments.length > 0;
+            covered: root.filmed || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.making-event || Bridge.asking > 0 || Bridge.attachments.length > 0;
             ask-revoke(r) => { root.revoke-all = Bridge.rows[r].mine; Bridge.ask-revoke(r); root.confirm-revoke = true; }
             copy-text(t) => { root.copy(t); }
             ask-delete-selected => { root.confirm-selected = true; }
@@ -350,9 +355,11 @@ export component AppWindow inherits Window {
             background: Theme.canvas.with-alpha(0.9);
             Text { text: @tr("Lepas untuk dikirim ke ") + Bridge.current-name; color: Theme.ink; font-size: 18px; font-weight: 600; }
         }
-        if Bridge.asking > 0: AskPage { }
         if Bridge.digest-open: DigestPage { copy-text(t) => { root.copy(t); } }
-        if Bridge.calling: CallCard { y: 12px; width: min(420px, root.width - 32px); }
+        if root.filmed: CallPage { }
+        if Bridge.calling && !root.filmed: CallCard { y: 12px; width: min(420px, root.width - 32px); }
+        // Above a call: it can ask for the camera.
+        if Bridge.asking > 0: AskPage { }
         if Bridge.error != "": Rectangle {
             y: Bridge.calling ? 96px : 12px;
             width: min(480px, root.width - 32px);

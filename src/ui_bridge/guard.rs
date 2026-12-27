@@ -74,6 +74,10 @@ impl State {
             if self.camera.is_some() {
                 self.close_camera();
             }
+            // The call goes on, but nobody is filmed without seeing it.
+            if self.seen {
+                self.send(Command::Film(false));
+            }
             self.player = None;
             self.show_playing();
             self.peek.stays = false;
@@ -98,7 +102,8 @@ impl State {
 
     pub(super) fn lock_if_unused(&mut self) {
         let after = u64::from(self.settings.lock_after) * 60;
-        let busy = self.recorder.is_some() || self.player.is_some() || self.film.is_some();
+        let plays = self.player.is_some() || self.film.is_some();
+        let busy = plays || self.recorder.is_some() || self.talking;
         if after > 0 && !busy && self.guard.used.elapsed().as_secs() >= after {
             self.lock();
         }

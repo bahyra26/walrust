@@ -185,7 +185,7 @@ component Sticker inherits StickerView {
     id: m.media-id;
     sounds: m.sounds;
     accessible-role: button;
-    accessible-label: m.sounds ? @tr("Stiker bersuara, putar") : @tr("Stiker");
+    accessible-label: !m.sounds ? @tr("Stiker") : root.heard ? @tr("Stiker bersuara, bisukan") : @tr("Stiker bersuara, putar");
     accessible-action-default => { hit.clicked(); }
     if self.view.state == 2: Text { text: @tr("Stiker belum\nbisa dimuat"); color: Theme.muted; font-size: 12.5px; horizontal-alignment: center; }
     hit := TouchArea {
@@ -970,7 +970,8 @@ export component Conversation inherits Rectangle {
                         Icon { x: 32px; width: 14px; height: 14px; stroke: Theme.ink; stroke-width: 1.5px; commands: "M 5 9 L 12 16 L 19 9"; }
                     }
                 }
-                if Bridge.can-call: VerticalLayout { alignment: center; IconButton { label: @tr("Telepon"); tint: Theme.ink; icon: Glyphs.phone; clicked => { Bridge.start-call(Bridge.current-id); } } }
+                if Bridge.can-call: VerticalLayout { alignment: center; IconButton { label: @tr("Telepon"); tint: Theme.ink; icon: Glyphs.phone; clicked => { Bridge.start-call(Bridge.current-id, false); } } }
+                if Bridge.can-call: VerticalLayout { alignment: center; IconButton { label: @tr("Panggilan video"); tint: Theme.ink; icon: Glyphs.film; clicked => { Bridge.start-call(Bridge.current-id, true); } } }
                 VerticalLayout { alignment: center; IconButton { label: @tr("Cari di chat ini"); tint: Theme.ink; icon: "M 11 4 A 7 7 0 1 0 11 18 A 7 7 0 1 0 11 4 M 16 16 L 20.5 20.5"; clicked => { Bridge.open-find(); } } }
                 VerticalLayout {
                     alignment: center;

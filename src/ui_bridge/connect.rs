@@ -441,12 +441,21 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_forget_contact, |s, id| s
         .send(Command::ForgetContact(id.into())));
     on!(on_open_meta, |s| s.send(Command::StartMeta));
-    on!(on_start_call, |s, id| s
-        .with_permission(Ask::Call(id.into())));
-    on!(on_answer_call, |s| {
+    on!(on_start_call, |s, id, video| s
+        .with_permission(Ask::Call(id.into(), video)));
+    on!(on_answer_call, |s, camera| {
         if let Some(call) = s.rings.clone() {
-            s.with_permission(Ask::Answer(call));
+            s.with_permission(Ask::Answer(call, camera));
         }
+    });
+    on!(on_film, |s, on| match on {
+        true => s.with_permission(Ask::Film(false)),
+        false => s.send(Command::Film(false)),
+    });
+    on!(on_answer_video, |s, how| match how {
+        2 => s.with_permission(Ask::Film(true)),
+        1 => s.send(Command::AnswerVideo(Some(false))),
+        _ => s.send(Command::AnswerVideo(None)),
     });
     on!(on_end_call, |s| s.end_call());
     on!(on_mute_call, |s, on| s.send(Command::MuteCall(on)));

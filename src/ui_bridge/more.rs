@@ -14,8 +14,12 @@ pub(super) enum Ask {
     Camera,
     Place,
     Record,
-    Call(String),
-    Answer(String),
+    /// Whom, and whether with video.
+    Call(String, bool),
+    /// Which call, and whether with our camera.
+    Answer(String, bool),
+    /// Our camera in the call that goes on; `true` if they asked for video.
+    Film(bool),
 }
 
 /// The map on the page for places. What lies in its middle is sent.
@@ -32,24 +36,24 @@ pub(super) struct Map {
 const MAP: (f32, f32) = (412., 250.);
 
 impl State {
-    fn may(&self, what: &Ask) -> bool {
+    /// What still has to be allowed for this, as the number of its question; 0 for nothing.
+    fn missing(&self, what: &Ask) -> i32 {
+        let hears = !matches!(what, Ask::Camera | Ask::Place | Ask::Film(_));
         match what {
-            Ask::Camera => self.settings.camera,
-            Ask::Place => self.settings.location,
-            Ask::Record | Ask::Call(_) | Ask::Answer(_) => self.settings.microphone,
+            Ask::Camera if !self.settings.camera => 1,
+            Ask::Place if !self.settings.location => 2,
+            _ if hears && !self.settings.microphone => 3,
+            Ask::Call(_, true) | Ask::Answer(_, true) | Ask::Film(_) if !self.settings.camera => 4,
+            _ => 0,
         }
     }
 
     /// Does it, after asking the first time.
     pub(super) fn with_permission(&mut self, what: Ask) {
-        if self.may(&what) {
+        let kind = self.missing(&what);
+        if kind == 0 {
             return self.permitted(what);
         }
-        let kind = match what {
-            Ask::Camera => 1,
-            Ask::Place => 2,
-            _ => 3,
-        };
         self.asked = Some(what);
         self.bridge(|b| {
             b.set_emoji_open(false);
@@ -71,13 +75,14 @@ impl State {
             return;
         }
         let mut new = self.settings;
-        match what {
-            Ask::Camera => new.camera = true,
-            Ask::Place => new.location = true,
-            Ask::Record | Ask::Call(_) | Ask::Answer(_) => new.microphone = true,
+        match self.missing(&what) {
+            1 | 4 => new.camera = true,
+            2 => new.location = true,
+            _ => new.microphone = true,
         }
         self.use_settings(new);
-        self.permitted(what);
+        // A video call needs two things, and each is asked for on its own.
+        self.with_permission(what);
     }
 
     fn permitted(&mut self, what: Ask) {
@@ -85,8 +90,10 @@ impl State {
             Ask::Camera => self.open_camera(),
             Ask::Place => self.open_place(true),
             Ask::Record => self.start_recording(),
-            Ask::Call(chat) => self.send(Command::StartCall { chat }),
-            Ask::Answer(call) => self.send(Command::AnswerCall(call)),
+            Ask::Call(chat, video) => self.send(Command::StartCall { chat, video }),
+            Ask::Answer(call, camera) => self.send(Command::AnswerCall { call, camera }),
+            Ask::Film(true) => self.send(Command::AnswerVideo(Some(true))),
+            Ask::Film(false) => self.send(Command::Film(true)),
         }
     }
 

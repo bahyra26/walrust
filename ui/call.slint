@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, Icon, IconButton, Avatar, Field } from "theme.slint";
+import { Theme, Icon, IconButton, TextButton, Avatar, Field } from "theme.slint";
 import { Bridge, CallView, Connection } from "bridge.slint";
 import { Offline } from "chat_list.slint";
 import { Glyphs } from "menu.slint";
@@ -30,11 +30,52 @@ component Round inherits Rectangle {
     Icon { width: 20px; height: 20px; commands: root.icon; stroke: root.ink; }
 }
 
+component Mute inherits Round {
+    property <bool> muted: Bridge.call.muted;
+    label: root.muted ? @tr("Nyalakan mikrofon") : @tr("Matikan mikrofon");
+    icon: root.muted ? "M 12 4 A 3 3 0 0 1 15 7 V 11.5 M 9 9 V 11.5 A 3 3 0 0 0 13 14.3 M 6 11.5 A 6 6 0 0 0 15.8 16.2 M 18 11.5 A 6 6 0 0 1 17.6 13.6 M 12 17.5 V 20.5 M 4 4 L 20 20" : "M 12 4 A 3 3 0 0 1 15 7 V 11.5 A 3 3 0 0 1 9 11.5 V 7 A 3 3 0 0 1 12 4 M 6 11.5 A 6 6 0 0 0 18 11.5 M 12 17.5 V 20.5";
+    clicked => { Bridge.mute-call(!root.muted); }
+}
+
+component Film inherits Round {
+    property <bool> on: Bridge.call.camera;
+    label: root.on ? @tr("Matikan kamera") : @tr("Nyalakan kamera");
+    icon: root.on ? Glyphs.film : Glyphs.film + " M 2.5 3.5 L 21 20.5";
+    clicked => { Bridge.film(!root.on); }
+}
+
+component HangUp inherits Round {
+    label: Bridge.call.stage == 0 ? @tr("Tolak") : @tr("Akhiri panggilan");
+    fill: #c4314b;
+    icon: "M 3.5 14 C 8 9.5 16 9.5 20.5 14 L 18.5 17 L 15 15.3 V 12.8 C 13 12.2 11 12.2 9 12.8 V 15.3 L 5.5 17 Z";
+    clicked => { Bridge.end-call(); }
+}
+
+// They ask for video. Nobody is filmed without choosing that here.
+component Question inherits HorizontalLayout {
+    in property <color> ink: Theme.ink;
+    in property <color> fill: Theme.field;
+    spacing: 8px;
+    Text { horizontal-stretch: 1; min-width: 60px; text: @tr("Mengajak panggilan video"); color: root.ink; font-size: 13.5px; vertical-alignment: center; overflow: elide; }
+    TextButton { label: @tr("Nanti saja"); fill: root.fill; ink: root.ink; clicked => { Bridge.answer-video(0); } }
+    TextButton { label: @tr("Lihat saja"); fill: root.fill; ink: root.ink; clicked => { Bridge.answer-video(1); } }
+    TextButton { label: @tr("Nyalakan kamera"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.answer-video(2); } }
+}
+
+// How a call goes, in words. It counts on wherever the call is shown.
+export global CallTime {
+    in-out property <int> seconds;
+    out property <string> state: Bridge.call.stage == 0 ? Bridge.call.what
+        : Bridge.call.stage == 1 ? @tr("Menelepon…")
+        : Bridge.call.stage == 2 ? @tr("Berdering…")
+        : Bridge.call.stage == 3 ? @tr("Menyambungkan…")
+        : floor(root.seconds / 60) + "." + (mod(root.seconds, 60) < 10 ? "0" : "") + mod(root.seconds, 60);
+}
+
 // A call that rings or goes on. Chatting is still possible below it.
 export component CallCard inherits Rectangle {
     property <CallView> call: Bridge.call;
-    property <int> seconds;
-    height: 72px;
+    height: root.call.asks ? 116px : 72px;
     border-radius: 18px;
     background: Theme.panel;
     border-width: 1px;
@@ -42,40 +83,121 @@ export component CallCard inherits Rectangle {
     drop-shadow-blur: 24px;
     drop-shadow-color: #00000050;
     accessible-role: groupbox;
-    accessible-label: root.call.name + ", " + root.state-name;
-    property <string> state-name: root.call.stage == 0 ? root.call.what
-        : root.call.stage == 1 ? @tr("Menelepon…")
-        : root.call.stage == 2 ? @tr("Berdering…")
-        : root.call.stage == 3 ? @tr("Menyambungkan…")
-        : floor(root.seconds / 60) + "." + (mod(root.seconds, 60) < 10 ? "0" : "") + mod(root.seconds, 60);
-    TouchArea { }
-    Timer { interval: 1s; running: root.call.stage == 4; triggered => { root.seconds += 1; } }
-    HorizontalLayout {
+    accessible-label: root.call.name + ", " + CallTime.state;
+    TouchArea {
+        enabled: root.call.video && root.call.stage > 0;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { Bridge.call-small = false; }
+    }
+    VerticalLayout {
         padding: 14px;
-        spacing: 12px;
-        Avatar { width: 44px; height: 44px; chat: root.call.chat; initials: root.call.initials; tint: root.call.tint; }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Text { text: root.call.name; color: Theme.ink; font-size: 15px; font-weight: 600; overflow: elide; }
-            Text { text: root.call.stage == 0 && !root.call.can-answer ? root.state-name + @tr(". Angkat di HP.") : root.state-name; color: Theme.muted; font-size: 13px; overflow: elide; }
-        }
-        VerticalLayout {
-            alignment: center;
-            HorizontalLayout {
-                spacing: 8px;
-                if root.call.stage == 4: Round {
-                    label: root.call.muted ? @tr("Nyalakan mikrofon") : @tr("Matikan mikrofon");
-                    fill: root.call.muted ? Theme.ink : Theme.field;
-                    ink: root.call.muted ? Theme.panel : Theme.ink;
-                    icon: root.call.muted ? "M 12 4 A 3 3 0 0 1 15 7 V 11.5 M 9 9 V 11.5 A 3 3 0 0 0 13 14.3 M 6 11.5 A 6 6 0 0 0 15.8 16.2 M 18 11.5 A 6 6 0 0 1 17.6 13.6 M 12 17.5 V 20.5 M 4 4 L 20 20" : "M 12 4 A 3 3 0 0 1 15 7 V 11.5 A 3 3 0 0 1 9 11.5 V 7 A 3 3 0 0 1 12 4 M 6 11.5 A 6 6 0 0 0 18 11.5 M 12 17.5 V 20.5";
-                    clicked => { Bridge.mute-call(!root.call.muted); }
+        spacing: 8px;
+        HorizontalLayout {
+            height: 44px;
+            spacing: 12px;
+            if !root.call.sees: Avatar { width: 44px; height: 44px; chat: root.call.chat; initials: root.call.initials; tint: root.call.tint; }
+            if root.call.sees: Rectangle {
+                width: 66px;
+                border-radius: 8px;
+                clip: true;
+                background: #101214;
+                Image { width: 100%; height: 100%; source: Bridge.call-theirs; image-fit: cover; accessible-role: none; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text { text: root.call.name; color: Theme.ink; font-size: 15px; font-weight: 600; overflow: elide; }
+                Text { text: root.call.stage == 0 && !root.call.can-answer ? CallTime.state + @tr(". Angkat di HP.") : root.call.stage == 4 ? CallTime.state + @tr(" · Terenkripsi end-to-end") : CallTime.state; color: Theme.muted; font-size: 13px; overflow: elide; }
+            }
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 8px;
+                    if root.call.stage == 4: Mute { fill: root.call.muted ? Theme.ink : Theme.field; ink: root.call.muted ? Theme.panel : Theme.ink; }
+                    if root.call.stage == 4 || root.call.camera: Film { fill: Theme.field; ink: Theme.ink; }
+                    if root.call.stage == 0 && root.call.can-answer: Round { label: root.call.video ? @tr("Angkat tanpa kamera") : @tr("Angkat"); fill: #14804a; icon: Glyphs.phone; clicked => { Bridge.answer-call(false); } }
+                    if root.call.stage == 0 && root.call.can-answer && root.call.video: Round { label: @tr("Angkat dengan kamera"); fill: #14804a; icon: Glyphs.film; clicked => { Bridge.answer-call(true); } }
+                    HangUp { }
                 }
-                if root.call.stage == 0 && root.call.can-answer: Round { label: @tr("Angkat"); fill: #14804a; icon: Glyphs.phone; clicked => { Bridge.answer-call(); } }
-                Round { label: root.call.stage == 0 ? @tr("Tolak") : @tr("Akhiri panggilan"); fill: #c4314b; icon: "M 3.5 14 C 8 9.5 16 9.5 20.5 14 L 18.5 17 L 15 15.3 V 12.8 C 13 12.2 11 12.2 9 12.8 V 15.3 L 5.5 17 Z"; clicked => { Bridge.end-call(); } }
             }
         }
+        if root.call.asks: Question { height: 36px; }
+    }
+}
+
+// A call with video. It covers everything until it is made small.
+export component CallPage inherits Rectangle {
+    property <CallView> call: Bridge.call;
+    background: #101214;
+    accessible-role: groupbox;
+    accessible-label: @tr("Panggilan video") + ", " + root.call.name;
+    init => { keys.focus(); }
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { Bridge.call-small = true; return accept; }
+            if e.text == "m" { Bridge.mute-call(!root.call.muted); return accept; }
+            if e.text == "v" { Bridge.film(!root.call.camera); return accept; }
+            return reject;
+        }
+    }
+    if root.call.sees: Image { width: 100%; height: 100%; source: Bridge.call-theirs; image-fit: contain; accessible-role: none; }
+    if !root.call.sees: VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        HorizontalLayout { alignment: center; Avatar { width: 128px; height: 128px; chat: root.call.chat; initials: root.call.initials; tint: root.call.tint; } }
+        if root.call.stage == 4: Text { text: @tr("Kameranya mati"); color: #ffffffb0; font-size: 14px; horizontal-alignment: center; }
+    }
+    Rectangle {
+        y: 0px;
+        height: 64px;
+        background: #101214b0;
+        HorizontalLayout {
+            padding: 12px;
+            padding-left: 20px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 2px;
+                Text { text: root.call.name; color: white; font-size: 15px; font-weight: 600; overflow: elide; }
+                Text { text: root.call.stage == 4 ? CallTime.state + @tr(" · Terenkripsi end-to-end") : CallTime.state; color: #ffffffb0; font-size: 12.5px; overflow: elide; }
+            }
+            IconButton { label: @tr("Perkecil, sambil chat"); tint: white; icon: "M 10 4 V 10 H 4 M 14 20 V 14 H 20 M 10 10 L 4 4 M 14 14 L 20 20"; clicked => { Bridge.call-small = true; } }
+        }
+    }
+    if root.call.camera: Rectangle {
+        property <length> across: min(200px, root.width * 0.3);
+        x: root.width - self.width - 16px;
+        y: root.height - self.height - 96px;
+        width: self.across;
+        height: self.across * 0.75;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: #ffffff40;
+        clip: true;
+        background: #24282c;
+        accessible-role: image;
+        accessible-label: @tr("Kamera kamu");
+        Image { width: 100%; height: 100%; source: Bridge.call-mine; image-fit: cover; accessible-role: none; }
+    }
+    if root.call.asks: Rectangle {
+        y: root.height - 142px;
+        width: min(580px, root.width - 32px);
+        height: 52px;
+        border-radius: 14px;
+        background: #24282c;
+        Question { padding: 8px; padding-left: 16px; ink: white; fill: #3a4046; }
+    }
+    HorizontalLayout {
+        y: root.height - 74px;
+        height: 50px;
+        alignment: center;
+        spacing: 14px;
+        Mute { width: 50px; height: 50px; border-radius: 25px; fill: root.call.muted ? white : #3a4046; ink: root.call.muted ? #101214 : white; }
+        Film { width: 50px; height: 50px; border-radius: 25px; fill: root.call.camera ? #3a4046 : white; ink: root.call.camera ? white : #101214; }
+        HangUp { width: 50px; height: 50px; border-radius: 25px; }
     }
 }
 
@@ -125,7 +247,7 @@ export component CallList inherits Rectangle {
                     background: hit.has-hover ? Theme.hover : transparent;
                     hit := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { if c.kind == 2 { Bridge.open-start-for(2); } else if c.kind == 3 { Bridge.start-call(c.chat); } else if c.kind == 0 { Bridge.open-chat(c.chat); } }
+                        clicked => { if c.kind == 2 { Bridge.open-start-for(2); } else if c.kind == 3 { Bridge.start-call(c.chat, false); } else if c.kind == 0 { Bridge.open-chat(c.chat); } }
                     }
                     if c.kind == 2: Rectangle { x: 12px; width: 48px; height: 48px; border-radius: 24px; background: Theme.accent; Icon { width: 22px; height: 22px; stroke: Theme.on-accent; commands: "M 12 5 V 19 M 5 12 H 19"; } }
                     if c.kind == 0 || c.kind == 3: Avatar { x: 12px; width: 48px; height: 48px; chat: c.chat; initials: c.initials; tint: c.tint; }
@@ -135,7 +257,7 @@ export component CallList inherits Rectangle {
                     if c.kind == 0: Icon { x: 88px; y: 35px; width: 11px; height: 11px; stroke: c.missed ? Theme.danger : Theme.muted; stroke-width: 1.4px; commands: c.mine ? "M 6 18 L 18 6 M 9 6 H 18 V 15" : "M 18 6 L 6 18 M 15 18 H 6 V 9"; }
                     if c.kind == 0: Text { x: 105px; y: 36px; width: parent.width - self.x - 60px; text: c.what; color: c.missed ? Theme.danger : Theme.muted; font-size: 13.5px; overflow: elide; accessible-role: none; }
                     if c.kind == 0: Text { x: parent.width - 94px; y: 14px; width: 80px; text: c.time; color: Theme.muted; font-size: 12.5px; horizontal-alignment: right; overflow: elide; accessible-role: none; }
-                    if (c.kind == 0 && !c.group) || c.kind == 3: IconButton { x: parent.width - 48px; y: c.kind == 0 ? 30px : (parent.height - self.height) / 2; opacity: hit.has-hover || self.over || c.kind == 3 ? 1 : 0; label: @tr("Telepon ") + c.name; tint: Theme.ink; icon: Glyphs.phone; clicked => { Bridge.start-call(c.chat); } }
+                    if (c.kind == 0 && !c.group) || c.kind == 3: IconButton { x: parent.width - 48px; y: c.kind == 0 ? 30px : (parent.height - self.height) / 2; opacity: hit.has-hover || self.over || c.kind == 3 ? 1 : 0; label: @tr("Telepon ") + c.name; tint: Theme.ink; icon: Glyphs.phone; clicked => { Bridge.start-call(c.chat, false); } }
                     if c.kind == 3: IconButton { x: parent.width - 86px; label: @tr("Hapus dari favorit: ") + c.name; icon: Glyphs.close; clicked => { Bridge.forget-favorite(c.chat); } }
                 }
             }

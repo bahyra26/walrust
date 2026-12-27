@@ -15,13 +15,11 @@ use std::time::{Duration, Instant};
 pub const SIDE: u32 = 512;
 /// Largest file read as a sticker or made into one.
 const MAX_FILE: u64 = 64 << 20;
-/// Pictures of one sticker while it is read; of a longer one some are left out.
-const BUDGET: usize = 32 << 20;
-/// The same for the panel, where many are read at once.
-const SMALL: u32 = 160;
-const SMALL_BUDGET: usize = 16 << 20;
-/// What is kept of one, compressed, for as long as it is shown.
+/// What is kept of one, compressed, for as long as it is shown; of a longer one some
+/// pictures are left out.
 const KEPT: usize = 5 << 20;
+/// The same for the panel, where there are many.
+const SMALL: u32 = 160;
 const SMALL_KEPT: usize = 2 << 20;
 /// Decoding a hostile file must end some day.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -37,21 +35,58 @@ pub fn name_of(sha256: &[u8]) -> String {
     BASE64_STANDARD.encode(sha256)
 }
 
+/// A picture in a [`Reel`], and when the next one follows.
+trait Still {
+    fn new(image: RgbaImage, until: u32) -> Self;
+    fn size(&self) -> usize;
+    fn until(&mut self) -> &mut u32;
+}
+
+/// To be worked on.
+impl Still for (RgbaImage, u32) {
+    fn new(image: RgbaImage, until: u32) -> Self {
+        (image, until)
+    }
+    fn size(&self) -> usize {
+        self.0.len()
+    }
+    fn until(&mut self) -> &mut u32 {
+        &mut self.1
+    }
+}
+
+/// To be shown.
+impl Still for Frame {
+    fn new(mut image: RgbaImage, until: u32) -> Self {
+        premultiply(&mut image);
+        Self::new(&image, image.width(), until)
+    }
+    fn size(&self) -> usize {
+        self.packed.len()
+    }
+    fn until(&mut self) -> &mut u32 {
+        &mut self.until
+    }
+}
+
 /// Collects pictures within a budget: when it is full, every other one goes.
-struct Reel {
+struct Reel<T> {
     side: u32,
     budget: usize,
-    frames: Vec<(RgbaImage, u32)>,
+    /// Of the pictures, once they were made smaller.
+    size: (u32, u32),
+    frames: Vec<T>,
     now: u32,
     seen: usize,
     step: usize,
 }
 
-impl Reel {
+impl<T: Still> Reel<T> {
     fn new(side: u32, budget: usize) -> Self {
         Self {
             side,
             budget,
+            size: (0, 0),
             frames: vec![],
             now: 0,
             seen: 0,
@@ -63,14 +98,15 @@ impl Reel {
         // Browsers slow down what claims to be faster than anybody can see.
         self.now += if shown < 11 { 100 } else { shown };
         if self.seen.is_multiple_of(self.step) {
-            self.frames.push((smaller(image, self.side), self.now));
+            let image = smaller(image, self.side);
+            self.size = image.dimensions();
+            self.frames.push(T::new(image, self.now));
         } else if let Some(last) = self.frames.last_mut() {
-            last.1 = self.now;
+            *last.until() = self.now;
         }
         self.seen += 1;
-        let one = self.frames.first().map_or(0, |f| f.0.len());
-        if self.frames.len() > 1 && self.frames.len() * one > self.budget {
-            halve(&mut self.frames, |f| &mut f.1);
+        if self.frames.len() > 1 && self.frames.iter().map(T::size).sum::<usize>() > self.budget {
+            halve(&mut self.frames);
             self.step *= 2;
         }
     }
@@ -107,32 +143,8 @@ fn premultiply(image: &mut RgbaImage) {
     }
 }
 
-fn shown(frames: Vec<(RgbaImage, u32)>) -> Option<Moving> {
-    let (width, height) = frames.first()?.0.dimensions();
-    let frame = |(mut image, until): (RgbaImage, u32)| {
-        premultiply(&mut image);
-        Frame::new(&image, until)
-    };
-    Some(kept(Moving {
-        width,
-        height,
-        frames: frames.into_iter().map(frame).collect(),
-    }))
-}
-
-/// Leaves pictures out until the rest is small enough. Drawings never need it.
-fn kept(mut moving: Moving) -> Moving {
-    let small = moving.width.max(moving.height) <= SMALL;
-    let most = if small { SMALL_KEPT } else { KEPT };
-    let frames = &mut moving.frames;
-    while frames.len() > 1 && frames.iter().map(|f| f.packed.len()).sum::<usize>() > most {
-        halve(frames, |f| &mut f.until);
-    }
-    moving
-}
-
-/// All pictures of an animation, or the single one of anything else.
-fn pictures(bytes: &[u8], side: u32, budget: usize, longest: u32) -> Option<Reel> {
+/// The pictures of an animation until `longest`, or the single one of anything else.
+fn pictures<T: Still>(bytes: &[u8], side: u32, budget: usize, longest: u32) -> Option<Reel<T>> {
     let mut reel = Reel::new(side, budget);
     let frames = if bytes.starts_with(b"GIF8") {
         let decoder = GifDecoder::new(Cursor::new(bytes)).ok()?;
@@ -174,11 +186,22 @@ fn read(path: &Path) -> Option<Vec<u8>> {
 
 /// A received sticker with sides of at most `side`.
 pub fn load(path: &Path, side: u32) -> Option<Moving> {
+    open(path, side, false)
+}
+
+/// Only its first picture, which is there many times sooner.
+pub fn first(path: &Path, side: u32) -> Option<Moving> {
+    open(path, side, true)
+}
+
+fn open(path: &Path, side: u32, first: bool) -> Option<Moving> {
     let bytes = read(path)?;
     if bytes.starts_with(b"PK") {
-        return drawn(&bytes, side);
+        return drawn(&bytes, side, first);
     }
-    show(&bytes, side)
+    let mut moving = shown(&bytes, side, if first { 1 } else { u32::MAX })?;
+    moving.more = first && (moves(path) || bytes.starts_with(b"GIF8"));
+    Some(moving)
 }
 
 /// The emoji that the file says it stands for, or nothing. They are in a part at its end.
@@ -245,15 +268,26 @@ pub fn moves(path: &Path) -> bool {
 }
 
 pub fn show(bytes: &[u8], side: u32) -> Option<Moving> {
-    shown(pictures(bytes, side, budget(side), u32::MAX)?.frames)
+    shown(bytes, side, u32::MAX)
+}
+
+fn shown(bytes: &[u8], side: u32, longest: u32) -> Option<Moving> {
+    let reel = pictures(bytes, side, budget(side), longest)?;
+    let (width, height) = reel.size;
+    Some(Moving {
+        width,
+        height,
+        frames: reel.frames,
+        more: false,
+    })
 }
 
 fn budget(side: u32) -> usize {
-    if side <= SMALL { SMALL_BUDGET } else { BUDGET }
+    if side <= SMALL { SMALL_KEPT } else { KEPT }
 }
 
 /// WhatsApp's own moving stickers are drawings (Lottie) in a zip archive.
-fn drawn(archive: &[u8], side: u32) -> Option<Moving> {
+fn drawn(archive: &[u8], side: u32, first: bool) -> Option<Moving> {
     use rasterlottie::{Animation, RenderConfig, Renderer, Rgba8};
     let mut archive = zip::ZipArchive::new(Cursor::new(archive)).ok()?;
     let mut json = String::new();
@@ -268,31 +302,36 @@ fn drawn(archive: &[u8], side: u32) -> Option<Moving> {
     let ready = Renderer::default().prepare(&animation).ok()?;
     let config = RenderConfig::new(Rgba8::TRANSPARENT, side as f32 / largest);
     let started = Instant::now();
-    let first = ready.render_frame(animation.in_point, config).ok()?;
-    let each = first.pixels.len().max(1);
-    // As many as there is room and time for, 25 per second at most.
+    let start = ready.render_frame(animation.in_point, config).ok()?;
+    // As many as there is time for, 25 per second at most.
     let time = PATIENCE.as_secs_f32() / 2. / started.elapsed().as_secs_f32().max(0.001);
-    let most = ((budget(side) / each) as f32).min(time).max(1.);
-    let count = (seconds * 25.).clamp(1., most) as u32;
+    let count = (seconds * 25.).clamp(1., time.max(1.)) as u32;
     let mut moving = Moving {
-        width: first.width,
-        height: first.height,
+        width: start.width,
+        height: start.height,
         frames: vec![],
+        more: first && count > 1,
     };
+    let count = if first { 1 } else { count };
     for i in 0..count {
         let part = i as f32 / count as f32;
         let at = animation.in_point + animation.duration_frames() * part;
         let pixels = match i {
-            0 => first.pixels.clone(),
+            0 => start.pixels.clone(),
             _ => ready.render_frame(at, config).ok()?.pixels,
         };
         let until = (seconds * 1000. * (i + 1) as f32 / count as f32) as u32;
-        moving.frames.push(Frame::new(&pixels, until));
+        moving.frames.push(Frame::new(&pixels, start.width, until));
         if started.elapsed() > PATIENCE {
             break;
         }
     }
-    Some(kept(moving))
+    // Drawings pack well, so this is seldom needed.
+    let frames = &mut moving.frames;
+    while frames.len() > 1 && frames.iter().map(Still::size).sum::<usize>() > budget(side) {
+        halve(frames);
+    }
+    Some(moving)
 }
 
 /// Longest moving sticker we make, and longest sound, in seconds.
@@ -363,21 +402,29 @@ fn cut(image: RgbaImage, how: Cut, side: u32) -> RgbaImage {
 
 /// What a recipe would give, small enough to be shown.
 pub fn preview(recipe: &Recipe, side: u32) -> Result<Moving, String> {
-    let mut frames = prepare(recipe, side)?;
-    while frames.len() > 1 && frames.len() * frames[0].0.len() > BUDGET {
-        halve(&mut frames, |f| &mut f.1);
+    let frames = prepare(recipe, side)?.into_iter();
+    let mut frames: Vec<Frame> = frames
+        .map(|(image, until)| Still::new(image, until))
+        .collect();
+    while frames.len() > 1 && frames.iter().map(Still::size).sum::<usize>() > KEPT {
+        halve(&mut frames);
     }
-    shown(frames).ok_or_else(|| t("Stiker tidak bisa dibuat.").into())
+    Ok(Moving {
+        width: side,
+        height: side,
+        frames,
+        more: false,
+    })
 }
 
 /// Every other picture goes, and the one before it is shown for as long as both.
-fn halve<T>(frames: &mut Vec<T>, end: impl Fn(&mut T) -> &mut u32) {
-    let ends: Vec<u32> = frames.iter_mut().map(|f| *end(f)).collect();
+fn halve<T: Still>(frames: &mut Vec<T>) {
+    let ends: Vec<u32> = frames.iter_mut().map(|f| *f.until()).collect();
     let mut at = 0;
     frames.retain_mut(|f| {
         at += 1;
         if let Some(later) = ends.get(at) {
-            *end(f) = *later;
+            *f.until() = *later;
         }
         at % 2 == 1
     });
@@ -407,7 +454,7 @@ pub fn make(recipe: &Recipe) -> Result<Made, String> {
             let over = limit as f32 / webp.len() as f32;
             quality = (quality * over.clamp(0.5, 0.85)).max(30.);
         } else if frames.len() > 8 {
-            halve(&mut frames, |f| &mut f.1);
+            halve(&mut frames);
         } else if quality > 5. {
             quality /= 2.;
         } else {
@@ -541,8 +588,43 @@ mod tests {
     }
 
     #[test]
+    fn the_first_picture_comes_alone_and_photos_are_packed_small() {
+        let folder = folder("first");
+        let from = folder.join("gerak.webp");
+        // Soft colours, as in a film, and a hole in the middle.
+        let picture = |i: u32| {
+            RgbaImage::from_fn(SIDE, SIDE, |x, y| {
+                let wave = |v: u32| ((v as f32 / 37.).sin() * 100. + 120.) as u8;
+                let inside = (200..300).contains(&x) && (200..300).contains(&y);
+                let grain = (x * 7 + y * 13 + i * 5) % 9;
+                let alpha = if inside { 0 } else { 255 };
+                Rgba([wave(x + i * 9) + grain as u8, wave(y), wave(x + y), alpha])
+            })
+        };
+        let frames: Vec<_> = (0..8).map(|i| (picture(i), (i + 1) * 66)).collect();
+        std::fs::write(&from, encode(&frames, 80.).unwrap()).unwrap();
+        let still = first(&from, 188).unwrap();
+        assert!(still.more && still.frames.len() == 1);
+        let whole = load(&from, 188).unwrap();
+        assert!(!whole.more && whole.frames.len() >= 7);
+        let size: usize = whole.frames.iter().map(Still::size).sum();
+        assert!(size / whole.frames.len() < 188 * 188 * 4 / 8, "{size}");
+        let mut rgba = vec![0; 188 * 188 * 4];
+        assert!(whole.frames[3].unpack(&mut rgba));
+        assert_eq!(rgba[(92 * 188 + 92) * 4..][..4], [0; 4]);
+        assert!(
+            rgba.as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| p[..3].iter().all(|c| *c <= p[3]))
+        );
+        assert!(!whole.frames[3].unpack(&mut rgba[..100]));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn long_animations_lose_pictures_but_not_time() {
-        let mut reel = Reel::new(100, 100 * 100 * 4 * 10);
+        let mut reel = Reel::<(RgbaImage, u32)>::new(100, 100 * 100 * 4 * 10);
         for _ in 0..200 {
             reel.push(RgbaImage::new(100, 100), 50);
         }
@@ -566,7 +648,9 @@ mod tests {
             .unwrap();
         archive.write_all(circle.as_bytes()).unwrap();
         let bytes = archive.finish().unwrap().into_inner();
-        let found = drawn(&bytes, 50).unwrap();
+        let still = drawn(&bytes, 50, true).unwrap();
+        assert!(still.more && still.frames.len() == 1);
+        let found = drawn(&bytes, 50, false).unwrap();
         assert_eq!((found.width, found.height), (50, 50));
         assert!(found.frames.len() > 1);
         assert_eq!(found.frames.last().unwrap().until, 1000);
@@ -574,7 +658,7 @@ mod tests {
         let mut rgba = vec![0; 50 * 50 * 4];
         found.frames[0].unpack(&mut rgba);
         assert_eq!(rgba[middle..middle + 4], [255, 0, 0, 255]);
-        assert!(drawn(&bytes[..40], 50).is_none());
+        assert!(!found.more && drawn(&bytes[..40], 50, false).is_none());
     }
 
     #[test]

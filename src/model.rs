@@ -171,28 +171,75 @@ pub struct Frame {
     /// Four bytes per pixel, with the transparency already applied, compressed: a sticker
     /// can have a hundred of these.
     pub packed: Vec<u8>,
+    /// Packed as a photo, because it looks like one: ten times smaller, nearly the same.
+    photo: bool,
     /// When the next one follows, in milliseconds since the first.
     pub until: u32,
 }
 
 impl Frame {
-    pub fn new(rgba: &[u8], until: u32) -> Self {
+    pub fn new(rgba: &[u8], width: u32, until: u32) -> Self {
         use std::io::Write;
         let level = flate2::Compression::fast();
         let mut packer = flate2::write::DeflateEncoder::new(vec![], level);
         let packed = packer.write_all(rgba).and_then(|()| packer.finish());
-        Self {
-            packed: packed.unwrap_or_default(),
-            until,
+        let packed = packed.unwrap_or_default();
+        // Drawings are small already, and stay exact.
+        let photo = (packed.len() > rgba.len() / 8).then(|| as_photo(rgba, width));
+        match photo.flatten() {
+            Some(photo) => Self {
+                packed: photo,
+                photo: true,
+                until,
+            },
+            None => Self {
+                packed,
+                photo: false,
+                until,
+            },
         }
     }
 
     /// Fills `rgba`; false if this was not a picture of that size.
     pub fn unpack(&self, rgba: &mut [u8]) -> bool {
         use std::io::Read;
+        if self.photo {
+            return from_photo(&self.packed, rgba).is_some();
+        }
         let mut packed = flate2::read::DeflateDecoder::new(self.packed.as_slice());
         packed.read_exact(rgba).is_ok()
     }
+}
+
+fn as_photo(rgba: &[u8], width: u32) -> Option<Vec<u8>> {
+    let height = (rgba.len() / 4) as u32 / width.max(1);
+    let mut config = webp::WebPConfig::new().ok()?;
+    config.quality = 85.;
+    // The quickest: this happens for every picture of a sticker.
+    config.method = 0;
+    let packed = webp::Encoder::from_rgba(rgba, width, height).encode_advanced(&config);
+    Some(packed.ok()?.to_vec())
+}
+
+fn from_photo(packed: &[u8], rgba: &mut [u8]) -> Option<()> {
+    let photo = webp::Decoder::new(packed).decode()?;
+    if photo.is_alpha() {
+        let pixels = photo.as_chunks::<4>().0;
+        let to = rgba.as_chunks_mut::<4>().0;
+        (pixels.len() == to.len()).then_some(())?;
+        for (to, &[r, g, b, a]) in to.iter_mut().zip(pixels) {
+            // Packing changed the colours a little, but none may be brighter than this.
+            *to = [r.min(a), g.min(a), b.min(a), a];
+        }
+    } else {
+        let pixels = photo.as_chunks::<3>().0;
+        let to = rgba.as_chunks_mut::<4>().0;
+        (pixels.len() == to.len()).then_some(())?;
+        for (to, &[r, g, b]) in to.iter_mut().zip(pixels) {
+            *to = [r, g, b, 255];
+        }
+    }
+    Some(())
 }
 
 /// A decoded sticker. One that does not move has a single frame.
@@ -201,6 +248,8 @@ pub struct Moving {
     pub width: u32,
     pub height: u32,
     pub frames: Vec<Frame>,
+    /// Only its first picture was read yet, and there are more.
+    pub more: bool,
 }
 
 impl std::fmt::Debug for Moving {
@@ -566,16 +615,25 @@ pub struct Member {
 }
 
 /// A call we take part in.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Call {
     pub chat: String,
     pub name: String,
     pub stage: Stage,
     pub muted: bool,
+    /// Somebody is or was seen in it.
+    pub video: bool,
+    /// The other side gets the picture of our camera.
+    pub camera: bool,
+    /// We get theirs.
+    pub sees: bool,
+    /// They turned their camera on and ask whether we want to see it.
+    pub asks: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Stage {
+    #[default]
     Calling = 1,
     Ringing = 2,
     Connecting = 3,
@@ -814,7 +872,8 @@ pub enum Command {
         quoted: Option<MessageKey>,
         mentions: Vec<Mention>,
     },
-    /// Shows a photo, no side longer than `side` pixels, downloading it if needed.
+    /// Shows a photo, no side longer than `side` pixels, downloading it if needed. Of a
+    /// sticker `full` means all its pictures, not only the first.
     LoadPicture {
         row: i64,
         side: u32,
@@ -892,11 +951,21 @@ pub enum Command {
     ForgetContact(String),
     StartCall {
         chat: String,
+        /// With our camera.
+        video: bool,
     },
-    AnswerCall(String),
+    AnswerCall {
+        call: String,
+        /// With our camera, if they called with theirs.
+        camera: bool,
+    },
     DeclineCall(String),
     HangUp,
     MuteCall(bool),
+    /// Turns our camera on or off in the call that goes on.
+    Film(bool),
+    /// They ask for video: look at it with or without our own camera, or `None` for neither.
+    AnswerVideo(Option<bool>),
     /// Opens the chat with Meta AI.
     StartMeta,
     LoadLock,
@@ -1303,8 +1372,9 @@ pub enum UiUpdate {
     },
     /// Someone calls.
     Ringing {
-        /// Voice calls from one person; others only on the phone.
+        /// Calls from one person; others only on the phone.
         can_answer: bool,
+        video: bool,
         call: String,
         chat: String,
         name: String,
@@ -1315,6 +1385,10 @@ pub enum UiUpdate {
     RingingOver(String),
     /// Our own call, or one we answered; `None` once it is over.
     Call(Option<Call>),
+    /// Where the pictures of the call will be.
+    Faces(crate::faces::Faces),
+    /// There is a new one.
+    Seen,
     /// Bring the window to the front, and open this chat if there is one.
     Show(Option<String>),
     /// Picked in a file dialog.

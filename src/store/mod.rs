@@ -1090,8 +1090,10 @@ impl Store {
     }
 
     /// Gives saved stickers the sound that the same one has in a newer message.
-    pub fn complete_stickers(&self) -> Result<()> {
-        self.db
+    /// Returns whether there were any.
+    pub fn complete_stickers(&self) -> Result<bool> {
+        let changed = self
+            .db
             .prepare_cached(
                 "UPDATE media SET (source, seconds, sounds) =
                  (SELECT b.source, b.seconds, 1 FROM media b JOIN messages n ON n.row = b.message
@@ -1105,7 +1107,7 @@ impl Store {
                            AND n.chat <> ?1 AND n.timestamp >= m.timestamp))",
             )?
             .execute([STICKERS])?;
-        Ok(())
+        Ok(changed > 0)
     }
 
     /// Saves a sticker, or moves it to the front. `None` if it was saved before.
@@ -1161,16 +1163,25 @@ impl Store {
             .collect()
     }
 
-    /// Stickers of which nobody has looked yet what they stand for: hash, file and source.
-    pub fn unfelt(&self) -> Result<Vec<(String, String, Vec<u8>)>> {
+    /// Stickers of which nobody has looked yet what they stand for: hash and file.
+    pub fn unfelt(&self) -> Result<Vec<(String, String)>> {
         self.db
             .prepare_cached(
-                "SELECT hash, max(file), max(source) FROM media
+                "SELECT hash, max(file) FROM media
              WHERE hash <> '' AND feel = '' AND (file <> '' OR source <> x'')
              GROUP BY hash LIMIT 2000",
             )?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect()
+    }
+
+    /// What a message says about this sticker; empty if none does.
+    pub fn source_of(&self, hash: &str) -> Result<Vec<u8>> {
+        self.db
+            .prepare_cached(
+                "SELECT coalesce(max(source), x'') FROM media WHERE hash = ?1 AND hash <> ''",
+            )?
+            .query_row([hash], |r| r.get(0))
     }
 
     pub fn set_feel(&self, hash: &str, feel: &str) -> Result<()> {

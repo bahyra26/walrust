@@ -721,17 +721,97 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             118 => {
                 assert!(!b.get_locked(), "{}", b.get_lock_problem());
                 b.invoke_open_chat("demo-0".into());
-                b.invoke_start_call("demo-1".into());
+                let mut new = b.get_settings();
+                (new.microphone, new.camera) = (true, false);
+                b.invoke_change_settings(new);
+                b.invoke_start_call("demo-1".into(), false);
                 step = 139;
             }
             140 => {
-                assert!(b.get_calling() && b.get_call().stage == 4);
+                assert!(
+                    b.get_calling() && b.get_call().stage == 4,
+                    "{} {}",
+                    b.get_error(),
+                    b.get_asking()
+                );
                 b.invoke_mute_call(true);
             }
             141 => {
                 assert!(b.get_call().muted);
                 save(&w, dir.join("52-call.ppm"));
                 b.invoke_end_call();
+                step = 299;
+            }
+            300 => {
+                assert!(!b.get_calling());
+                b.invoke_start_call("demo-1".into(), true);
+                assert!(b.get_asking() == 4 && !b.get_calling());
+                b.invoke_allow(true);
+            }
+            301 => {
+                let call = b.get_call();
+                assert!(call.video && call.camera && call.sees);
+                assert_eq!(b.get_call_theirs().size().width, 640);
+                assert_eq!(b.get_call_mine().size().width, 480);
+                save(&w, dir.join("52-video-call.ppm"));
+                // Escape makes it small, and does not end it.
+                type_text(&w, "\u{1b}");
+                assert!(b.get_call_small() && b.get_calling());
+            }
+            302 => {
+                save(&w, dir.join("52-video-small.ppm"));
+                b.invoke_film(false);
+                let mut call = b.get_call();
+                call.asks = true;
+                b.set_call(call);
+            }
+            303 => {
+                assert!(!b.get_call().camera);
+                assert_eq!(b.get_call_mine().size().width, 0, "nothing stays behind");
+                b.set_call_small(false);
+                let mut call = b.get_call();
+                (call.sees, call.asks) = (false, true);
+                b.set_call(call);
+            }
+            304 => {
+                save(&w, dir.join("52-video-asked.ppm"));
+                let mut new = b.get_settings();
+                new.camera = false;
+                b.invoke_change_settings(new);
+                b.invoke_answer_video(2);
+                step = 308;
+            }
+            309 => {
+                // The question is not hidden by the page of the call.
+                assert_eq!(b.get_asking(), 4);
+                save(&w, dir.join("52-video-may-i.ppm"));
+                b.invoke_allow(false);
+                assert!(b.get_asking() == 0 && !b.get_call().camera);
+                b.invoke_end_call();
+                step = 304;
+            }
+            305 => {
+                assert!(!b.get_calling() && !b.get_call_small());
+                w.invoke_focus_composer();
+                type_text(&w, "satu");
+                let shift: slint::SharedString = slint::platform::Key::Shift.into();
+                let press = WindowEvent::KeyPressed {
+                    text: shift.clone(),
+                };
+                w.window().dispatch_event(press);
+                type_text(&w, "\n\ndua");
+                w.window()
+                    .dispatch_event(WindowEvent::KeyReleased { text: shift });
+            }
+            306 => {
+                save(&w, dir.join("52-lines.ppm"));
+                type_text(&w, "\n");
+            }
+            307 => {
+                let last = b.get_rows().iter().last().unwrap();
+                assert!(last.mine && !last.single_line);
+                save(&w, dir.join("52-lines-sent.ppm"));
+                step = 141;
             }
             142 => {
                 assert!(!b.get_calling());

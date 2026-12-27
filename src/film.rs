@@ -31,6 +31,21 @@ pub struct Latest {
     room: Arc<Mutex<Option<(u32, u32)>>>,
 }
 
+/// Two are equal if they are the same place.
+impl PartialEq for Latest {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.picture, &other.picture)
+    }
+}
+
+impl Eq for Latest {}
+
+impl std::fmt::Debug for Latest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Latest")
+    }
+}
+
 impl Latest {
     pub fn take(&self) -> Option<Picture> {
         let mut latest = self.picture.lock().unwrap_or_else(PoisonError::into_inner);
@@ -45,7 +60,7 @@ impl Latest {
     }
 
     /// Returns whether the one before was taken, so the window has to be told.
-    fn put(&self, picture: Picture) -> bool {
+    pub fn put(&self, picture: Picture) -> bool {
         let mut latest = self.picture.lock().unwrap_or_else(PoisonError::into_inner);
         latest.replace(picture).is_none()
     }

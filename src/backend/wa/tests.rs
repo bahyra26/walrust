@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use whatsapp_rust::wacore::types::message::{MessageInfo, MessageSource};
 use whatsapp_rust::waproto::protobuf::MessageField;
@@ -72,7 +73,7 @@ fn reaction(key: wa::MessageKey, emoji: &str) -> wa::Message {
 fn with_engine(test: impl FnOnce(&mut Engine, &Receiver<UiUpdate>)) {
     let mut store = Store::in_memory().unwrap();
     let (out, updates) = std::sync::mpsc::channel();
-    let send: Updates = Box::new(move |u| out.send(u).unwrap());
+    let send: Updates = Arc::new(move |u| out.send(u).unwrap());
     let mut engine = Engine::new(&mut store, &send);
     engine.me = vec![ME.into(), ME_LID.into()];
     test(&mut engine, &updates);

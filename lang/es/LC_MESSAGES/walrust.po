@@ -2709,3 +2709,51 @@ msgstr "{} grupos en común"
 
 msgid "{} pesan berbintang lain belum ada di PC ini. Buka di HP untuk melihatnya."
 msgstr "Otros {} mensajes destacados aún no están en este PC. Ábrelos en el teléfono."
+
+msgid " · Terenkripsi end-to-end"
+msgstr " · Cifrado de extremo a extremo"
+
+msgid "Angkat dengan kamera"
+msgstr "Contestar con cámara"
+
+msgid "Angkat tanpa kamera"
+msgstr "Contestar sin cámara"
+
+msgid "Kamera kamu"
+msgstr "Tu cámara"
+
+msgid "Kameranya mati"
+msgstr "Su cámara está apagada"
+
+msgid "Lihat saja"
+msgstr "Solo ver"
+
+msgid "Matikan kamera"
+msgstr "Apagar la cámara"
+
+msgid "Mengajak panggilan video"
+msgstr "Pide una videollamada"
+
+msgid "Nyalakan kamera"
+msgstr "Encender la cámara"
+
+msgid "Panggilan video"
+msgstr "Videollamada"
+
+msgid "Perkecil, sambil chat"
+msgstr "Reducir, para chatear"
+
+msgid "Stiker bersuara, bisukan"
+msgstr "Sticker con sonido, silenciar"
+
+msgid "Kamera hanya menyala selama panggilan video, dan bisa kamu matikan kapan saja. Gambarnya terenkripsi end-to-end untuk lawan bicaramu, dan tidak pernah direkam."
+msgstr "La cámara solo está encendida durante una videollamada y puedes apagarla cuando quieras. La imagen va cifrada de extremo a extremo a la persona que llamas y nunca se graba."
+
+msgid "Kamera belum bisa dinyalakan. Coba lagi."
+msgstr "No se pudo encender la cámara. Inténtalo de nuevo."
+
+msgid "Videonya belum bisa dibuka. Coba lagi."
+msgstr "No se pudo abrir el video. Inténtalo de nuevo."
+
+msgid "Video tidak diterima. Panggilannya tetap jalan."
+msgstr "No se aceptó el video. La llamada continúa."

@@ -1,5 +1,6 @@
-//! Calls: tells about them, and takes part in voice calls with one person.
+//! Calls: tells about them, and takes part in those with one person.
 use super::{Engine, From, Result, Server, UiUpdate, ingest};
+use crate::faces::{Eye, Faces, screen};
 use crate::lang::t;
 use crate::model::{Call, Kind, MessageKey, NewMessage, Outcome, PastCall, Stage, Status};
 use crate::say;
@@ -7,13 +8,19 @@ use crate::voice::Line;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use whatsapp_rust::Jid;
-use whatsapp_rust::async_channel::{Receiver, Sender};
+use whatsapp_rust::async_channel::{Receiver, Sender, bounded};
 use whatsapp_rust::types::call::{CallAction, IncomingCall};
-use whatsapp_rust::voip::CallHandle;
+use whatsapp_rust::voip::{
+    CallEvent, CallHandle, KeyframeUrgency, VideoFrame, VideoState, VideoUpgradeToken,
+};
 use whatsapp_rust::wacore::voip_control::signaling::CallPhase;
 
 /// How long the other side may take to answer.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// The library gives a question for video up after five seconds, which is little for somebody
+/// who has to find the button. So it is asked again a few times.
+const ASK_AGAIN: Duration = Duration::from_secs(4);
+const ASKED: u32 = 6;
 
 /// A call that rings right now.
 pub struct Ringing {
@@ -26,7 +33,23 @@ pub struct Ringing {
 /// What the microphone hears, and what is to be played.
 type Ends = (Receiver<Vec<i16>>, Sender<Vec<i16>>);
 
-/// The call we take part in. Dropping it turns the microphone off.
+/// Our camera, and where the pictures of the other side go.
+type Sights = (Receiver<Vec<u8>>, Sender<VideoFrame>);
+
+/// The pictures of a call.
+#[derive(Default)]
+struct Sight {
+    faces: Faces,
+    /// Our camera, while it is on.
+    eye: Option<Eye>,
+    /// Takes the place of the camera while it is off.
+    dark: Option<Sender<Vec<u8>>>,
+    screen: Option<Sender<VideoFrame>>,
+    /// What an answer to their question refers to.
+    asked: Option<VideoUpgradeToken>,
+}
+
+/// The call we take part in. Dropping it turns the microphone and the camera off.
 pub struct Talk {
     number: u64,
     shown: Call,
@@ -35,6 +58,7 @@ pub struct Talk {
     mine: bool,
     /// When both could hear each other.
     began: Option<Instant>,
+    sight: Sight,
     _line: Line,
 }
 
@@ -48,8 +72,39 @@ fn end(handle: CallHandle) {
     tokio::spawn(async move { handle.terminate().await });
 }
 
+/// Whether they are seen from now on; `None` if this changes nothing.
+fn seen(state: VideoState) -> Option<bool> {
+    match state {
+        VideoState::Enabled | VideoState::UpgradeAccept => Some(true),
+        VideoState::Disabled | VideoState::Paused | VideoState::Stopped => Some(false),
+        _ => None,
+    }
+}
+
+/// They do not want to see us, or did not answer that.
+fn refused(state: VideoState) -> bool {
+    use VideoState::{Error, UpgradeReject, UpgradeRejectByTimeout};
+    matches!(state, UpgradeReject | UpgradeRejectByTimeout | Error)
+}
+
+/// They ask no longer.
+fn gave_up(state: VideoState) -> bool {
+    use VideoState::{UpgradeCancel, UpgradeCancelByTimeout};
+    matches!(state, UpgradeCancel | UpgradeCancelByTimeout)
+}
+
 /// Tells how a call goes on until it is over.
 async fn watch(handle: CallHandle, number: u64, inbox: mpsc::UnboundedSender<From>) {
+    if let Some(mut events) = handle.take_events() {
+        let inbox = inbox.clone();
+        tokio::spawn(async move {
+            while let Ok(event) = events.recv().await {
+                if inbox.send(From::CallTold(number, event)).is_err() {
+                    break;
+                }
+            }
+        });
+    }
     let began = Instant::now();
     let mut told = None;
     loop {
@@ -140,7 +195,8 @@ impl Engine<'_> {
             None => (person, who, what.to_string()),
         };
         (self.updates)(UiUpdate::Ringing {
-            can_answer: offer.is_some() && !video,
+            can_answer: offer.is_some(),
+            video,
             call: id.into(),
             chat: chat.clone(),
             name,
@@ -220,7 +276,7 @@ impl Engine<'_> {
             chat: talk.shown.chat.clone(),
             name: String::new(),
             mine: talk.mine,
-            video: false,
+            video: talk.shown.video,
             started: self.server_now() - i64::from(seconds),
             seconds,
             outcome: match talk.began {
@@ -254,7 +310,7 @@ impl Engine<'_> {
     }
 
     /// Turns microphone and speaker on, or says why there is no call.
-    fn pick_up(&mut self, chat: String, stage: Stage) -> Result<Option<(u64, Ends)>> {
+    fn pick_up(&mut self, chat: String, stage: Stage, video: bool) -> Result<Option<(u64, Ends)>> {
         if self.talk.is_some() {
             self.error("Akhiri dulu panggilan yang sedang berjalan.");
             return Ok(None);
@@ -273,7 +329,8 @@ impl Engine<'_> {
             name: self.store.person_name(&chat)?,
             chat,
             stage,
-            muted: false,
+            video,
+            ..Call::default()
         };
         let ends = (line.heard.clone(), line.said.clone());
         self.talk = Some(Talk {
@@ -282,6 +339,7 @@ impl Engine<'_> {
             handle: None,
             mine: stage == Stage::Calling,
             began: None,
+            sight: Sight::default(),
             _line: line,
         });
         self.tell_call();
@@ -292,7 +350,47 @@ impl Engine<'_> {
         let call = self.talk.as_ref().map(|t| t.shown.clone());
         (self.updates)(UiUpdate::Call(call));
     }
-    pub fn start_call(&mut self, chat: &str) -> Result<()> {
+
+    /// Prepares the pictures of the call. The camera turns on only for `camera`.
+    fn look(&mut self, camera: bool) -> Option<Sights> {
+        let inbox = self.network.as_ref()?.inbox.clone();
+        let talk = self.talk.as_mut()?;
+        let (number, sight) = (talk.number, &mut talk.sight);
+        let updates = self.updates.clone();
+        let tell = move || updates(UiUpdate::Seen);
+        let screen = sight.screen.get_or_insert_with(|| {
+            (self.updates)(UiUpdate::Faces(sight.faces.clone()));
+            // Nobody announces the video of a call that began with one: it is just there.
+            let (tell, met) = (tell.clone(), std::sync::Once::new());
+            let first = inbox.clone();
+            let tell = move || {
+                met.call_once(|| drop(first.send(From::CallSees(number))));
+                tell();
+            };
+            let inbox = inbox.clone();
+            let lost = move || drop(inbox.send(From::CallLost(number)));
+            screen(sight.faces.theirs.clone(), tell, lost)
+        });
+        let screen = screen.clone();
+        let (out, coded) = bounded(1);
+        // The one from before is off before the new one starts: only one of them can have it.
+        (sight.eye, sight.dark) = (None, Some(out));
+        talk.shown.camera = camera;
+        if !camera {
+            return Some((coded, screen));
+        }
+        let failed = move || {
+            let why = t(
+                "Kamera tidak bisa dipakai. Cek kabelnya, lalu izinkan aplikasi desktop di Pengaturan Windows, Privasi, Kamera.",
+            );
+            let _ = inbox.send(From::CallBlind(number, why));
+        };
+        let (eye, coded) = Eye::open(sight.faces.mine.clone(), tell, failed);
+        (sight.eye, sight.dark) = (Some(eye), None);
+        Some((coded, screen))
+    }
+
+    pub fn start_call(&mut self, chat: &str, video: bool) -> Result<()> {
         let chat = self.store.canonical(chat)?;
         let jid = match chat.parse::<Jid>() {
             Ok(jid) if matches!(jid.server, Server::Pn | Server::Lid) => jid,
@@ -301,38 +399,43 @@ impl Engine<'_> {
                 return Ok(());
             }
         };
-        let Some((talk, (heard, said))) = self.pick_up(chat, Stage::Calling)? else {
+        let Some((talk, (heard, said))) = self.pick_up(chat, Stage::Calling, video)? else {
             return Ok(());
         };
+        let sights = if video { self.look(true) } else { None };
+        self.tell_call();
         self.ask(move |client| async move {
             let voip = client.voip();
-            let call = voip.call(&jid).audio(heard, said).start().await;
-            Some(From::CallUp(talk, call.ok().map(Box::new)))
+            let mut call = voip.call(&jid).audio(heard, said);
+            if let Some((source, sink)) = sights {
+                call = call.video(source, sink);
+            }
+            Some(From::CallUp(talk, call.start().await.ok().map(Box::new)))
         });
         Ok(())
     }
 
-    pub fn answer_call(&mut self, id: &str) -> Result<()> {
-        let answerable = |r: &&Ringing| r.offer.is_some() && !r.video;
-        let Some(chat) = self
-            .ringing
-            .get(id)
-            .filter(answerable)
-            .map(|r| r.chat.clone())
-        else {
+    pub fn answer_call(&mut self, id: &str, camera: bool) -> Result<()> {
+        let answerable = self.ringing.get(id).filter(|r| r.offer.is_some());
+        let Some((chat, video)) = answerable.map(|r| (r.chat.clone(), r.video)) else {
             return Ok(());
         };
-        let Some((talk, (heard, said))) = self.pick_up(chat, Stage::Connecting)? else {
+        let Some((talk, (heard, said))) = self.pick_up(chat, Stage::Connecting, video)? else {
             return Ok(());
         };
+        let sights = if video { self.look(camera) } else { None };
+        self.tell_call();
         let Some(offer) = self.ringing.remove(id).and_then(|r| r.offer) else {
             return Ok(());
         };
         (self.updates)(UiUpdate::RingingOver(id.into()));
         self.ask(move |client| async move {
             let voip = client.voip();
-            let call = voip.accept(&offer).audio(heard, said).start().await;
-            Some(From::CallUp(talk, call.ok().map(Box::new)))
+            let mut call = voip.accept(&offer).audio(heard, said);
+            if let Some((source, sink)) = sights {
+                call = call.video(source, sink);
+            }
+            Some(From::CallUp(talk, call.start().await.ok().map(Box::new)))
         });
         Ok(())
     }
@@ -365,6 +468,11 @@ impl Engine<'_> {
             return self.error("Panggilan tidak tersambung. Coba lagi, atau pakai HP kamu.");
         };
         talk.handle = Some(handle.clone());
+        if talk.shown.video && !talk.shown.camera {
+            // Answered without a camera: otherwise they would wait for a picture.
+            let handle = handle.clone();
+            tokio::spawn(async move { handle.stop_video().await });
+        }
         if let Some(n) = &self.network {
             tokio::spawn(watch(handle, number, n.inbox.clone()));
         }
@@ -398,6 +506,139 @@ impl Engine<'_> {
                 end(handle);
             }
         }
+    }
+
+    /// Turns our camera on or off.
+    pub fn film(&mut self, on: bool) {
+        let Some(talk) = self.talk.as_mut().filter(|t| t.shown.camera != on) else {
+            return;
+        };
+        let handle = talk.handle.clone();
+        if !on {
+            // The light goes out at once, whatever happens to the message about it. Before
+            // WhatsApp took the call on, `call_up` sends that message.
+            (talk.sight.eye, talk.shown.camera) = (None, false);
+            self.tell_call();
+            if let Some(handle) = handle {
+                tokio::spawn(async move { handle.stop_video().await });
+            }
+            return;
+        }
+        let Some(handle) = handle else { return };
+        if talk.sight.asked.is_some() {
+            return self.answer_video(Some(true));
+        }
+        let running = std::mem::replace(&mut talk.shown.video, true);
+        let number = talk.number;
+        let Some((source, sink)) = self.look(true) else {
+            return;
+        };
+        self.tell_call();
+        self.ask(move |_| async move {
+            let on = match running {
+                true => handle.resume_video(source, sink).await,
+                false => handle.start_video(source, sink).await,
+            };
+            let failed = From::CallBlind(number, t("Kamera belum bisa dinyalakan. Coba lagi."));
+            if on.is_err() {
+                return Some(failed);
+            }
+            for _ in 0..if running { 0 } else { ASKED } {
+                tokio::time::sleep(ASK_AGAIN).await;
+                // An error means that they answered.
+                if handle.re_request_video_upgrade().await.is_err() {
+                    break;
+                }
+            }
+            None
+        });
+    }
+
+    /// Answers their question for video. They ask no more either way.
+    pub fn answer_video(&mut self, camera: Option<bool>) {
+        let Some(talk) = &mut self.talk else { return };
+        talk.shown.asks = false;
+        let request = talk.sight.asked.take().zip(talk.handle.clone());
+        let number = talk.number;
+        let (Some((token, handle)), Some(camera)) = (request, camera) else {
+            return self.tell_call();
+        };
+        (talk.shown.video, talk.shown.sees) = (true, true);
+        let Some((source, sink)) = self.look(camera) else {
+            return;
+        };
+        self.tell_call();
+        self.ask(move |_| async move {
+            if handle.accept_video(token, source, sink).await.is_err() {
+                return Some(From::CallBlind(
+                    number,
+                    t("Videonya belum bisa dibuka. Coba lagi."),
+                ));
+            }
+            if !camera {
+                let _ = handle.stop_video().await;
+            }
+            None
+        });
+    }
+
+    pub(super) fn call_told(&mut self, number: u64, event: CallEvent) {
+        let Some(talk) = self.talk.as_mut().filter(|t| t.number == number) else {
+            return;
+        };
+        let (state, token) = match event {
+            CallEvent::VideoKeyframeNeeded => {
+                if let Some(eye) = &talk.sight.eye {
+                    eye.whole_picture();
+                }
+                return;
+            }
+            CallEvent::PeerVideoStateChanged {
+                state,
+                upgrade_token,
+                ..
+            } => (state, upgrade_token),
+            _ => return,
+        };
+        if refused(state) && talk.shown.camera && !talk.shown.sees {
+            return self.call_blind(number, t("Video tidak diterima. Panggilannya tetap jalan."));
+        }
+        if let Some(sees) = seen(state) {
+            talk.shown.sees = sees;
+            talk.shown.video |= sees;
+        }
+        if token.is_some() || gave_up(state) || seen(state).is_some() {
+            talk.shown.asks = token.is_some();
+            talk.sight.asked = token;
+        }
+        self.tell_call();
+    }
+
+    /// Their first picture has come.
+    pub(super) fn call_sees(&mut self, number: u64) {
+        if let Some(talk) = self.talk.as_mut().filter(|t| t.number == number) {
+            talk.shown.sees = true;
+            self.tell_call();
+        }
+    }
+
+    pub(super) fn call_lost(&self, number: u64) {
+        let talk = self.talk.as_ref().filter(|t| t.number == number);
+        if let Some(handle) = talk.and_then(|t| t.handle.as_ref()) {
+            handle.request_peer_keyframe(KeyframeUrgency::Immediate);
+        }
+    }
+
+    pub(super) fn call_blind(&mut self, number: u64, why: &str) {
+        let Some(talk) = self.talk.as_mut().filter(|t| t.number == number) else {
+            return;
+        };
+        (talk.sight.eye, talk.shown.camera) = (None, false);
+        if let Some(handle) = talk.handle.clone() {
+            tokio::spawn(async move { handle.stop_video().await });
+        }
+        self.tell_call();
+        self.error(why);
     }
 
     pub fn mute_call(&mut self, on: bool) {
@@ -471,5 +712,31 @@ impl Engine<'_> {
             });
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_answer_about_video_means_one_thing() {
+        use VideoState::*;
+        for (state, sees, no, over) in [
+            (Enabled, Some(true), false, false),
+            (UpgradeAccept, Some(true), false, false),
+            (Stopped, Some(false), false, false),
+            (Paused, Some(false), false, false),
+            (UpgradeReject, None, true, false),
+            (UpgradeRejectByTimeout, None, true, false),
+            (UpgradeCancel, None, false, true),
+            (UpgradeRequestV2, None, false, false),
+            (Unknown(77), None, false, false),
+        ] {
+            assert_eq!(
+                (seen(state), refused(state), gave_up(state)),
+                (sees, no, over)
+            );
+        }
     }
 }

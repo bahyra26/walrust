@@ -195,6 +195,10 @@ struct State {
     /// The video or sound of the status on screen, and its pictures.
     film: Option<Player>,
     frames: crate::film::Latest,
+    /// Of the video call that goes on.
+    call_faces: crate::faces::Faces,
+    /// Our camera is part of a call.
+    seen: bool,
     /// How fast voice messages are played.
     speed: f64,
     recorder: Option<Recorder>,
@@ -414,6 +418,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         player: None,
         film: None,
         frames: Default::default(),
+        call_faces: Default::default(),
+        seen: false,
         speed: 1.,
         recorder: None,
         viewing: None,
@@ -511,6 +517,10 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
             if state.camera.is_some() {
                 state.close_camera();
             }
+            // Whoever closes the window does not expect to be filmed. The call goes on.
+            if state.seen {
+                state.send(Command::Film(false));
+            }
             // Nor goes a video on that nobody sees.
             state.close_film();
             if state.story.is_some() {
@@ -605,7 +615,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     let thread = std::thread::Builder::new()
         .name("backend".into())
         .spawn(move || {
-            backend.run(receiver, Box::new(move |update| queue.send(update)));
+            backend.run(receiver, Arc::new(move |update| queue.send(update)));
         })?;
     state.borrow().show_settings();
     state.borrow().send(Command::LoadSettings);

@@ -11,7 +11,7 @@ fn main() {
     let start = Instant::now();
     let backend = std::thread::spawn(move || {
         let send = move |u| drop(out.send(u));
-        Box::new(WaBackend::new(folder)).run(receiver, Box::new(send));
+        Box::new(WaBackend::new(folder)).run(receiver, std::sync::Arc::new(send));
     });
     commands.send(Command::LoadChats).expect("backend runs");
     let mut codes = 0;

@@ -270,6 +270,13 @@ pub(crate) enum From {
     CallUp(u64, Option<Box<whatsapp_rust::voip::CallHandle>>),
     CallStage(u64, crate::model::Stage),
     CallDown(u64),
+    /// The first picture of the other side is there.
+    CallSees(u64),
+    CallTold(u64, whatsapp_rust::voip::CallEvent),
+    /// The other side is to send a whole picture, as those that build on others are no use.
+    CallLost(u64),
+    /// Our camera is off again: it does not work, or nobody wanted to see it.
+    CallBlind(u64, &'static str),
     Meta(Jid),
     Linked(Jid, Jid),
     PollMade(polls::Made),
@@ -450,7 +457,8 @@ async fn session(
     engine.forget_status_files().map_err(|e| e.to_string())?;
     engine.network = Some(Network {
         client,
-        decoding: Arc::new(Semaphore::new(2)),
+        decoding: Arc::new(Semaphore::new(3)),
+        unrolling: Arc::new(Semaphore::new(2)),
         jobs,
         avatars: wanted,
         inbox,
@@ -507,6 +515,8 @@ struct Network {
     history: std::sync::mpsc::Sender<Arc<Event>>,
     /// A decoded photo can take 100 MB for a moment, so only a few at a time.
     decoding: Arc<Semaphore>,
+    /// The same for stickers that move.
+    unrolling: Arc<Semaphore>,
 }
 
 /// Decides what every command and event does. `network` is absent in tests.
@@ -554,6 +564,8 @@ struct Engine<'a> {
     unmapped: HashSet<String>,
     /// Cards whose sharper picture was asked for.
     sharpened: HashSet<i64>,
+    /// Stickers without a file whose message was asked already what they stand for.
+    felt: HashSet<String>,
     uploading: HashSet<i64>,
     /// The chat on screen.
     open: String,
@@ -619,6 +631,7 @@ impl<'a> Engine<'a> {
             unlooked: HashMap::new(),
             unmapped: HashSet::new(),
             sharpened: HashSet::new(),
+            felt: HashSet::new(),
             uploading: HashSet::new(),
             open: String::new(),
             faces: BTreeSet::new(),
@@ -1020,6 +1033,10 @@ impl<'a> Engine<'a> {
             From::CallUp(talk, handle) => self.call_up(talk, handle.map(|h| *h)),
             From::CallStage(talk, stage) => self.call_stage(talk, stage),
             From::CallDown(talk) => self.call_down(talk),
+            From::CallTold(talk, event) => self.call_told(talk, event),
+            From::CallSees(talk) => self.call_sees(talk),
+            From::CallLost(talk) => self.call_lost(talk),
+            From::CallBlind(talk, why) => self.call_blind(talk, why),
             From::ContactKept(id, name) => {
                 self.store.set_person(&id, &name)?;
                 self.changed.insert(id);
@@ -1050,7 +1067,7 @@ impl<'a> Engine<'a> {
             From::Made(chat, id, body) => {
                 self.made(chat, id, Kind::Card, body)?;
             }
-            From::Told(updates) => updates.into_iter().for_each(self.updates),
+            From::Told(updates) => updates.into_iter().for_each(&**self.updates),
             From::Invite(link) => (self.updates)(UiUpdate::Invite(link)),
             From::Joined(chat, name) => {
                 self.store.upsert_chat(&chat, &name, true)?;
@@ -1909,11 +1926,13 @@ impl<'a> Engine<'a> {
             } => self.save_contact(&who, name, on_phone)?,
             Command::ForgetContact(id) => self.forget_contact(&id)?,
             Command::StartMeta => self.start_meta(),
-            Command::StartCall { chat } => self.start_call(&chat)?,
-            Command::AnswerCall(call) => self.answer_call(&call)?,
+            Command::StartCall { chat, video } => self.start_call(&chat, video)?,
+            Command::AnswerCall { call, camera } => self.answer_call(&call, camera)?,
             Command::DeclineCall(call) => self.decline_call(&call)?,
             Command::HangUp => self.hang_up(),
             Command::MuteCall(on) => self.mute_call(on),
+            Command::Film(on) => self.film(on),
+            Command::AnswerVideo(how) => self.answer_video(how),
             Command::PostStatus { text, paper } => self.post_status(text, paper)?,
             Command::SeeStatus { target } => self.see_status(target)?,
             Command::SendText {

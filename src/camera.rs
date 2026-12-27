@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Capture::Frames::{
-    MediaFrameReader, MediaFrameReaderStartStatus, MediaFrameSourceKind,
+    MediaFrameReader, MediaFrameReaderStartStatus, MediaFrameSource, MediaFrameSourceKind,
 };
 use windows::Media::Capture::{
     MediaCapture, MediaCaptureInitializationSettings, MediaCaptureMemoryPreference,
@@ -20,6 +20,8 @@ use windows::core::{Error, Result};
 /// Width of what is shown until a photo is taken.
 const SHOWN: u32 = 480;
 const PAUSE: Duration = Duration::from_millis(70);
+/// The same in a call, which sends 15 pictures per second.
+const CALL_PAUSE: Duration = Duration::from_millis(30);
 /// Cameras need a moment to start.
 const PATIENCE: Duration = Duration::from_secs(8);
 
@@ -36,12 +38,21 @@ impl Camera {
     /// `show` gets one picture after the other, or `None` if there is no camera or Windows
     /// does not let apps use it.
     pub fn open(show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
+        Self::start(PAUSE, show)
+    }
+
+    /// The same, with small pictures that follow each other quickly.
+    pub fn for_call(show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
+        Self::start(CALL_PAUSE, show)
+    }
+
+    fn start(pause: Duration, show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
         let shared = Arc::new(Shared::default());
         let own = shared.clone();
         let started = std::thread::Builder::new()
             .name("camera".into())
             .spawn(move || {
-                let ended = watch(&own, &show);
+                let ended = watch(&own, pause, &show);
                 if ended.is_err() && !own.stop.load(Ordering::Relaxed) {
                     show(None);
                 }
@@ -64,7 +75,7 @@ impl Drop for Camera {
     }
 }
 
-fn watch(shared: &Shared, show: &impl Fn(Option<Picture>)) -> Result<()> {
+fn watch(shared: &Shared, pause: Duration, show: &impl Fn(Option<Picture>)) -> Result<()> {
     let settings = MediaCaptureInitializationSettings::new()?;
     // Without the microphone.
     settings.SetStreamingCaptureMode(StreamingCaptureMode::Video)?;
@@ -74,12 +85,17 @@ fn watch(shared: &Shared, show: &impl Fn(Option<Picture>)) -> Result<()> {
     let ended = capture
         .InitializeWithSettingsAsync(&settings)
         .and_then(|started| started.join())
-        .and_then(|()| read(&capture, shared, show));
+        .and_then(|()| read(&capture, shared, pause, show));
     capture.Close()?;
     ended
 }
 
-fn read(capture: &MediaCapture, shared: &Shared, show: &impl Fn(Option<Picture>)) -> Result<()> {
+fn read(
+    capture: &MediaCapture,
+    shared: &Shared,
+    pause: Duration,
+    show: &impl Fn(Option<Picture>),
+) -> Result<()> {
     // Some cameras also have one that sees warmth, for signing in.
     let source = capture.FrameSources()?.into_iter().find_map(|pair| {
         let source = pair.Value().ok()?;
@@ -87,12 +103,16 @@ fn read(capture: &MediaCapture, shared: &Shared, show: &impl Fn(Option<Picture>)
         (kind == MediaFrameSourceKind::Color).then_some(source)
     });
     let source = source.ok_or_else(Error::empty)?;
+    if pause == CALL_PAUSE {
+        // Only slower if the camera refuses.
+        let _ = choose_small(&source);
+    }
     let format = MediaEncodingSubtypes::Bgra8()?;
     let reader = capture
         .CreateFrameReaderWithSubtypeAsync(&source, &format)?
         .join()?;
     let ended = match reader.StartAsync()?.join()? {
-        MediaFrameReaderStartStatus::Success => pictures(&reader, shared, show),
+        MediaFrameReaderStartStatus::Success => pictures(&reader, shared, pause, show),
         _ => Err(Error::empty()),
     };
     let _ = reader.StopAsync().and_then(|stopped| stopped.join());
@@ -100,9 +120,25 @@ fn read(capture: &MediaCapture, shared: &Shared, show: &impl Fn(Option<Picture>)
     ended
 }
 
+/// Has the camera make pictures that are just large and quick enough for a call.
+fn choose_small(source: &MediaFrameSource) -> Result<()> {
+    let known = source.SupportedFormats()?.into_iter().filter_map(|format| {
+        let size = format.VideoFormat().ok()?;
+        let (width, height) = (size.Width().ok()?, size.Height().ok()?);
+        let rate = format.FrameRate().ok()?;
+        let enough = rate.Numerator().ok()? >= 15 * rate.Denominator().ok()?.max(1);
+        (width >= 640 && enough).then_some((width * height, format))
+    });
+    let smallest = known
+        .min_by_key(|(area, _)| *area)
+        .ok_or_else(Error::empty)?;
+    source.SetFormatAsync(&smallest.1)?.join()
+}
+
 fn pictures(
     reader: &MediaFrameReader,
     shared: &Shared,
+    pause: Duration,
     show: &impl Fn(Option<Picture>),
 ) -> Result<()> {
     let mut seen = Instant::now();
@@ -128,7 +164,7 @@ fn pictures(
         } else if seen.elapsed() > PATIENCE {
             return Err(Error::empty());
         }
-        std::thread::sleep(PAUSE);
+        std::thread::sleep(pause);
     }
     Ok(())
 }

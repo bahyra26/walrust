@@ -178,9 +178,139 @@ fn strip<const N: usize>(from: &[u8], sw: usize, across: &[Taps], down: &[Taps],
     }
 }
 
+/// One picture of a video as codecs have it: the brightness of each pixel, then colours that
+/// four pixels share.
+pub struct Nv12<'a> {
+    pub bytes: &'a [u8],
+    /// Bytes from one line to the next, and lines until the colours begin.
+    pub stride: usize,
+    pub lines: usize,
+    /// The part of it that is the picture.
+    pub size: (u32, u32),
+}
+
+/// A picture with three bytes per pixel as [`Nv12`] without gaps. Both sides are even.
+pub fn nv12_of_rgb(rgb: &[u8], (width, height): (u32, u32)) -> Vec<u8> {
+    let (w, h) = (width as usize & !1, height as usize & !1);
+    let across = width as usize * 3;
+    let mut out = vec![0; w * h * 3 / 2];
+    if out.is_empty() || rgb.len() < across * h {
+        return out;
+    }
+    let (bright, colours) = out.split_at_mut(w * h);
+    for (line, to) in rgb.chunks_exact(across).zip(bright.chunks_exact_mut(w)) {
+        for (&[r, g, b], y) in line.as_chunks::<3>().0.iter().zip(to) {
+            let sum = 66 * i32::from(r) + 129 * i32::from(g) + 25 * i32::from(b);
+            *y = (((sum + 128) >> 8) + 16) as u8;
+        }
+    }
+    let pairs = rgb.chunks_exact(across * 2);
+    for (two, to) in pairs.zip(colours.chunks_exact_mut(w)) {
+        let (first, second) = two.split_at(across);
+        let first = first.as_chunks::<6>().0.iter();
+        let four = first.zip(second.as_chunks::<6>().0);
+        for ((a, c), uv) in four.zip(to.as_chunks_mut::<2>().0) {
+            let mean = |i: usize| {
+                (i32::from(a[i]) + i32::from(a[i + 3]) + i32::from(c[i]) + i32::from(c[i + 3])) / 4
+            };
+            let (r, g, b) = (mean(0), mean(1), mean(2));
+            *uv = [
+                (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128) as u8,
+                (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128) as u8,
+            ];
+        }
+    }
+    out
+}
+
+/// The other way around, turned clockwise by `turns` quarters. `None` if bytes are missing.
+pub fn rgb_of_nv12(from: &Nv12, turns: u8) -> Option<((u32, u32), Vec<u8>)> {
+    let (w, h) = (from.size.0 as usize, from.size.1 as usize);
+    let stride = from.stride;
+    let needed = stride * from.lines + stride * h.div_ceil(2);
+    if w == 0 || h == 0 || w > stride || h > from.lines || from.bytes.len() < needed {
+        return None;
+    }
+    let (bright, colours) = from.bytes.split_at(stride * from.lines);
+    let mut out = vec![0; w * h * 3];
+    // Where a pixel goes: the first one, and the steps to the next one across and down.
+    let (first, right, down) = match turns % 4 {
+        0 => (0, 1, w as isize),
+        1 => (h as isize - 1, h as isize, -1),
+        2 => ((w * h) as isize - 1, -1, -(w as isize)),
+        _ => ((h * (w - 1)) as isize, -(h as isize), 1),
+    };
+    let to = out.as_chunks_mut::<3>().0;
+    for y in 0..h {
+        let line = &bright[y * stride..][..w];
+        let colours = &colours[y / 2 * stride..][..stride];
+        let mut at = first + down * y as isize;
+        for (x, &bright) in line.iter().enumerate() {
+            let pair = x & !1;
+            let u = i32::from(colours[pair]) - 128;
+            let v = i32::from(colours.get(pair + 1).copied().unwrap_or(128)) - 128;
+            let c = 298 * (i32::from(bright) - 16) + 128;
+            let part = |sum: i32| (sum >> 8).clamp(0, 255) as u8;
+            to[at as usize] = [
+                part(c + 409 * v),
+                part(c - 100 * u - 208 * v),
+                part(c + 516 * u),
+            ];
+            at += right;
+        }
+    }
+    let size = match turns % 2 {
+        0 => from.size,
+        _ => (from.size.1, from.size.0),
+    };
+    Some((size, out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_video_picture_keeps_its_colours_and_can_be_turned() {
+        // Four fields of 2 by 2: red and green above, blue and grey below.
+        let colour = |x: usize, y: usize| match (x / 2, y / 2) {
+            (0, 0) => [220u8, 30, 40],
+            (1, 0) => [30, 200, 60],
+            (0, _) => [20, 40, 210],
+            _ => [128, 128, 128],
+        };
+        let rgb: Vec<u8> = (0..16).flat_map(|i| colour(i % 4, i / 4)).collect();
+        let bytes = nv12_of_rgb(&rgb, (4, 4));
+        let from = |size| Nv12 {
+            bytes: &bytes,
+            stride: 4,
+            lines: 4,
+            size,
+        };
+        let near = |a: &[u8], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) < 6);
+        let corners = |turns| {
+            let ((w, h), out) = rgb_of_nv12(&from((4, 4)), turns).unwrap();
+            assert_eq!((w, h), (4, 4));
+            [0, 3, 12, 15].map(|i| <[u8; 3]>::try_from(&out[i * 3..][..3]).unwrap())
+        };
+        let (red, green, blue, grey) = (colour(0, 0), colour(3, 0), colour(0, 3), colour(3, 3));
+        for (turns, wanted) in [
+            (0, [red, green, blue, grey]),
+            (1, [blue, red, grey, green]),
+            (2, [grey, blue, green, red]),
+            (3, [green, grey, red, blue]),
+        ] {
+            let found = corners(turns);
+            assert!(
+                found.iter().zip(wanted).all(|(a, b)| near(a, b)),
+                "{turns} {found:?}"
+            );
+        }
+        // Only a part of it, on its side.
+        let (size, out) = rgb_of_nv12(&from((4, 2)), 1).unwrap();
+        assert!(size == (2, 4) && out.len() == 24 && near(&out[..3], red));
+        assert!(rgb_of_nv12(&from((4, 6)), 0).is_none() && rgb_of_nv12(&from((0, 0)), 0).is_none());
+    }
 
     const fn whole(w: f32, h: f32) -> Part {
         Part {

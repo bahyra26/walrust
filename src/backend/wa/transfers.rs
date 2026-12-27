@@ -96,6 +96,7 @@ impl Engine<'_> {
             self.store.forget_file(row)?;
         }
         if let (Then::Show { full: false, .. }, false) = (&then, media.thumbnail.is_empty())
+            && media.sticker.hash.is_empty()
             && let Some(preview) = media::load_thumbnail(row, &media.thumbnail)
         {
             (self.updates)(UiUpdate::Picture(preview));
@@ -211,7 +212,12 @@ impl Engine<'_> {
 
     pub(super) fn use_file(&self, row: i64, path: PathBuf, media: &Media, then: Then) {
         let Some(n) = &self.network else { return };
-        let (inbox, decoding) = (n.inbox.clone(), n.decoding.clone());
+        let inbox = n.inbox.clone();
+        // What moves takes long, and must not hold up everything else.
+        let decoding = match (&then, media.sticker.hash.is_empty()) {
+            (Then::Show { full: true, .. }, false) => n.unrolling.clone(),
+            _ => n.decoding.clone(),
+        };
         let size = (media.width, media.height);
         let untrusted = !media.name.is_empty();
         // What to show of a sticker that cannot be drawn.
@@ -228,15 +234,18 @@ impl Engine<'_> {
             };
             let work = tokio::task::spawn_blocking(move || match then {
                 Then::Show { side, full } => {
-                    let side = if full { side } else { covering(side, size) };
                     if let Some(instead) = sticker {
-                        let moving = crate::sticker::load(&path, side)
-                            .or_else(|| crate::sticker::show(&instead, side));
+                        let moving = match full {
+                            true => crate::sticker::load(&path, side),
+                            false => crate::sticker::first(&path, side)
+                                .or_else(|| crate::sticker::show(&instead, side)),
+                        };
                         return Some(From::Told(vec![match moving {
                             Some(moving) => UiUpdate::Sticker { row, side, moving },
                             None => UiUpdate::PictureFailed(row),
                         }]));
                     }
+                    let side = if full { side } else { covering(side, size) };
                     let picture = media::load(row, &path, side);
                     Some(From::Decoded(row, picture.map(|p| Picture { full, ..p })))
                 }

@@ -8,9 +8,17 @@ use whatsapp_rust::schemas;
 const TRIED: u32 = 240;
 
 impl Engine<'_> {
+    /// What is known is told at once; looking at new ones can take a while.
     pub(super) fn show_stickers(&mut self) -> Result<()> {
-        self.store.complete_stickers()?;
-        self.feel_stickers()?;
+        self.tell_stickers()?;
+        let completed = self.store.complete_stickers()?;
+        if self.feel_stickers()? || completed {
+            self.tell_stickers()?;
+        }
+        Ok(())
+    }
+
+    fn tell_stickers(&self) -> Result<()> {
         (self.updates)(UiUpdate::Stickers {
             saved: self.store.saved_stickers()?,
             used: self.store.used_stickers()?,
@@ -22,18 +30,27 @@ impl Engine<'_> {
 
     /// Reads what new stickers stand for. It is written in the message or in the file; one
     /// that is not downloaded yet is looked at again later.
-    fn feel_stickers(&mut self) -> Result<()> {
+    /// Returns whether there was something new.
+    fn feel_stickers(&mut self) -> Result<bool> {
         let folder = self.folder.clone();
+        let mut new = self.store.unfelt()?;
+        // The message of one without a file says the same as last time.
+        new.retain(|(hash, file)| !file.is_empty() || self.felt.insert(hash.clone()));
+        if new.is_empty() {
+            return Ok(false);
+        }
         self.store.batch(|s| {
-            for (hash, file, source) in s.unfelt()? {
-                let told = files::sticker(&source).map(|s| s.feel);
+            let mut found = false;
+            for (hash, file) in new {
+                let told = files::sticker(&s.source_of(&hash)?).map(|s| s.feel);
                 let told = told.filter(|f| !f.is_empty());
-                let read = || (!file.is_empty()).then(|| crate::sticker::feel(&folder.join(&file)));
+                let read = || (!file.is_empty()).then(|| sticker::feel(&folder.join(&file)));
                 if let Some(feel) = told.or_else(read) {
                     s.set_feel(&hash, if feel.is_empty() { "-" } else { &feel })?;
+                    found = true;
                 }
             }
-            Ok(())
+            Ok(found)
         })
     }
 
@@ -189,7 +206,7 @@ impl Engine<'_> {
             media: Some(media),
         })?;
         self.send_pending()?;
-        self.show_stickers()
+        self.tell_stickers()
     }
 
     pub(super) fn try_sticker(&self, recipe: Recipe) {

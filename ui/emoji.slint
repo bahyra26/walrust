@@ -46,6 +46,8 @@ export component StickerView inherits Rectangle {
     property <PictureView> still: Bridge.sticker(root.id, root.side, Bridge.picture-version, 0);
     out property <PictureView> view: root.still.moves ? Bridge.sticker(root.id, root.side, Bridge.picture-version, Bridge.sticker-beat) : root.still;
     Image { width: 100%; height: 100%; source: root.view.image; image-fit: contain; image-rendering: smooth; accessible-role: none; }
+    // Crossed out until its sound is played.
+    out property <bool> heard: root.sounds && Bridge.playing-id == root.id && !Bridge.paused;
     if root.sounds: Rectangle {
         x: parent.width - self.width;
         y: parent.height - self.height;
@@ -53,7 +55,7 @@ export component StickerView inherits Rectangle {
         height: self.width;
         border-radius: self.width / 2;
         background: Theme.panel.with-alpha(0.9);
-        Icon { width: parent.width * 0.65; height: self.width; stroke: Theme.ink; commands: Glyphs.sound; }
+        Icon { width: parent.width * 0.65; height: self.width; stroke: root.heard ? Theme.accent : Theme.ink; commands: root.heard ? Glyphs.sound : Glyphs.silent; }
     }
 }
 

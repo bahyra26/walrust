@@ -373,6 +373,9 @@ impl State {
         if self.player.as_ref().is_some_and(|(_, p)| p.ended()) {
             self.player = None;
         }
+        if self.player.is_none() {
+            self.stickers.borrow_mut().hear(None);
+        }
         let playing = self
             .player
             .as_ref()
@@ -544,6 +547,20 @@ impl State {
             self.player = None;
             self.show_playing();
         }
+        self.seen = call.as_ref().is_some_and(|c| c.camera);
+        if call.is_none() {
+            self.call_faces = Default::default();
+            self.bridge(|b| b.set_call_small(false));
+        }
+        // Nothing that was seen stays behind.
+        self.bridge(|b| {
+            if !self.seen {
+                b.set_call_mine(slint::Image::default());
+            }
+            if !call.as_ref().is_some_and(|c| c.sees) {
+                b.set_call_theirs(slint::Image::default());
+            }
+        });
         self.show_call(call.map(|c| ui::CallView {
             initials: view::face(&c.name).into(),
             tint: view::tint(&c.chat),
@@ -553,7 +570,24 @@ impl State {
             stage: c.stage as i32,
             can_answer: false,
             muted: c.muted,
+            video: c.video,
+            camera: c.camera,
+            sees: c.sees,
+            asks: c.asks,
         }));
+    }
+
+    /// New pictures of the call. Late ones of a camera that is off are not shown.
+    pub(super) fn show_faces(&self) {
+        let (mine, theirs) = (self.call_faces.mine.take(), self.call_faces.theirs.take());
+        self.bridge(|b| {
+            if let Some(picture) = mine.filter(|_| self.seen) {
+                b.set_call_mine(super::pictures::to_image(&picture));
+            }
+            if let Some(picture) = theirs.filter(|_| b.get_call().sees) {
+                b.set_call_theirs(super::pictures::to_image(&picture));
+            }
+        });
     }
 
     pub(super) fn end_call(&mut self) {
@@ -573,6 +607,7 @@ impl State {
         name: &str,
         what: &str,
         can_answer: bool,
+        video: bool,
     ) {
         if !self.talking {
             self.rings = Some(call.clone());
@@ -583,6 +618,7 @@ impl State {
                 tint: view::tint(&chat),
                 what: what.into(),
                 can_answer,
+                video,
                 ..Default::default()
             }));
         }

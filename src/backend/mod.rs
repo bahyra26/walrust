@@ -6,10 +6,11 @@ use crate::lang::t;
 use crate::model::{Command, STATUS, UiUpdate};
 use crate::say;
 use crate::store::{MOST, PAGE, Store};
+use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// Delivers an update to the UI; must be callable from the backend's thread.
-pub type Updates = Box<dyn Fn(UiUpdate) + Send>;
+/// Delivers an update to the UI; must be callable from any thread.
+pub type Updates = Arc<dyn Fn(UiUpdate) + Send + Sync>;
 
 /// Owns the store and, for the real one, the network. Runs on its own thread
 /// until the command channel closes.

@@ -127,12 +127,13 @@ fn face(side: u32, hash: &str, moves: bool) -> Moving {
             rgba.extend(shown.map(|c| (f32::from(c) * cover) as u8));
             rgba.push((255. * cover) as u8);
         }
-        Frame::new(&rgba, (i + 1) * 80)
+        Frame::new(&rgba, side, (i + 1) * 80)
     };
     Moving {
         width: side,
         height: side,
         frames: (0..count).map(frame).collect(),
+        more: false,
     }
 }
 
@@ -150,6 +151,32 @@ fn person(chat: usize, is_group: bool, i: i64) -> String {
         member((i % 4) as usize)
     } else {
         format!("demo-peer-{chat}")
+    }
+}
+
+/// Somebody in front of a wall, as a camera would see them.
+fn portrait((width, height): (u32, u32), wall: [u8; 3]) -> Picture {
+    let (w, h) = (width as f32, height as f32);
+    let round = |x: f32, y: f32, at: (f32, f32), size: (f32, f32)| {
+        ((x - at.0) / size.0).powi(2) + ((y - at.1) / size.1).powi(2) < 1.
+    };
+    let pixels = (0..height).flat_map(|y| (0..width).map(move |x| (x as f32 / w, y as f32 / h)));
+    let rgb = pixels.flat_map(|(x, y)| {
+        let light = 0.75 + 0.25 * (1. - y);
+        match (x, y) {
+            _ if round(x, y, (0.5, 0.42), (0.13, 0.22)) => [232, 190, 160],
+            _ if round(x, y, (0.5, 0.36), (0.16, 0.24)) => [60, 44, 40],
+            _ if round(x, y, (0.5, 1.05), (0.32, 0.4)) => [52, 92, 120],
+            _ => wall.map(|c| (f32::from(c) * light) as u8),
+        }
+    });
+    Picture {
+        row: 0,
+        width,
+        height,
+        rgb: rgb.collect(),
+        preview: false,
+        full: true,
     }
 }
 
@@ -782,20 +809,38 @@ impl DemoBackend {
                 updates(UiUpdate::ContactSaved);
                 return Ok(());
             }
-            Command::StartCall { chat } => {
+            Command::StartCall { chat, video } => {
                 let known = self.store.chats()?.into_iter().find(|c| c.id == chat);
                 self.call = Some(Call {
                     name: known.map_or_else(String::new, |c| c.name),
                     chat,
                     stage: Stage::Active,
-                    muted: false,
+                    video,
+                    camera: video,
+                    sees: video,
+                    ..Call::default()
                 });
                 updates(UiUpdate::Call(self.call.clone()));
+                if video {
+                    let faces = crate::faces::Faces::default();
+                    faces.theirs.put(portrait((640, 480), [196, 160, 120]));
+                    faces.mine.put(portrait((480, 360), [110, 150, 190]));
+                    updates(UiUpdate::Faces(faces));
+                    updates(UiUpdate::Seen);
+                }
                 return Ok(());
             }
             Command::MuteCall(on) => {
                 if let Some(call) = &mut self.call {
                     call.muted = on;
+                }
+                updates(UiUpdate::Call(self.call.clone()));
+                return Ok(());
+            }
+            Command::Film(on) => {
+                if let Some(call) = &mut self.call {
+                    call.camera = on;
+                    call.video |= on;
                 }
                 updates(UiUpdate::Call(self.call.clone()));
                 return Ok(());
@@ -1123,7 +1168,7 @@ mod tests {
         let (out, updates) = mpsc::channel();
         let backend = Box::new(DemoBackend::new(250).unwrap());
         let thread = std::thread::spawn(move || {
-            backend.run(rx, Box::new(move |u| out.send(u).unwrap()));
+            backend.run(rx, std::sync::Arc::new(move |u| out.send(u).unwrap()));
         });
         for c in commands {
             tx.send(c).unwrap();

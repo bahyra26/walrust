@@ -27,7 +27,7 @@ export struct StoryView {
 export struct PersonRow { id: string, name: string, number: string, initials: string, tint: int }
 // A line of three photos and videos, or the name of a month.
 // stage: 0 rings here, 1 calling, 2 rings there, 3 connecting, 4 talking
-export struct CallView { chat: string, name: string, initials: string, tint: int, what: string, stage: int, can-answer: bool, muted: bool }
+export struct CallView { chat: string, name: string, initials: string, tint: int, what: string, stage: int, can-answer: bool, muted: bool, video: bool, camera: bool, sees: bool, asks: bool }
 export struct ShelfItem { id: int, index: int, length: string }
 export struct ShelfRow { month: string, items: [ShelfItem] }
 export struct SharedItem { name: string, detail: string, index: int }
@@ -122,7 +122,7 @@ export global Bridge {
     in property <[ChatRow]> chats;
     in property <float> chats-height;
     in property <[CallRow]> calls;
-    // What the user is asked to allow: 0 nothing, 1 camera, 2 location, 3 microphone
+    // What the user is asked to allow: 0 nothing, 1 camera, 2 location, 3 microphone, 4 camera for a call
     in property <int> asking;
     callback allow(yes: bool);
     // Groups and chats in the archive with something new.
@@ -520,11 +520,19 @@ export global Bridge {
     callback save-contact(who: string, name: string, on-phone: bool);
     callback forget-contact(id: string);
     callback open-meta();
-    callback start-call(id: string);
-    callback answer-call();
+    callback start-call(id: string, video: bool);
+    callback answer-call(camera: bool);
     // Also declines one that rings.
     callback end-call();
     callback mute-call(on: bool);
+    // Our camera in the call.
+    callback film(on: bool);
+    // They ask for video: 0 no, 1 only look, 2 with our own camera
+    callback answer-video(how: int);
+    in property <image> call-mine;
+    in property <image> call-theirs;
+    // The video lies in a corner, so that one can chat.
+    in-out property <bool> call-small;
     in property <bool> calling;
     in property <CallView> call;
     // The open chat is with one person.

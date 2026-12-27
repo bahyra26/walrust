@@ -268,7 +268,12 @@ impl State {
                     // The one before must be silent first.
                     self.player = None;
                     match Player::play(&path, speed) {
-                        Ok(player) => self.player = Some((row, player)),
+                        Ok(player) => {
+                            let clock = player.clock().filter(|_| sticker);
+                            let heard = clock.map(|c| (row as i32, c));
+                            self.stickers.borrow_mut().hear(heard);
+                            self.player = Some((row, player));
+                        }
                         Err(e) => self.error(&say!("Suara tidak bisa diputar: {e}", e)),
                     }
                     self.show_playing();
@@ -324,7 +329,7 @@ impl State {
             UiUpdate::Started(id) => {
                 self.bridge(|b| b.set_start_open(false));
                 match std::mem::take(&mut self.start_for) {
-                    1 => self.with_permission(super::more::Ask::Call(id)),
+                    1 => self.with_permission(super::more::Ask::Call(id, false)),
                     2 => self.send(Command::Favorite { chat: id, on: true }),
                     _ => self.to_open = Some(id),
                 }
@@ -503,7 +508,10 @@ impl State {
                 name,
                 what,
                 can_answer,
-            } => self.ring(call, chat, &name, &what, can_answer),
+                video,
+            } => self.ring(call, chat, &name, &what, can_answer, video),
+            UiUpdate::Faces(faces) => self.call_faces = faces,
+            UiUpdate::Seen => self.show_faces(),
             UiUpdate::Call(call) => self.call_changed(call),
             UiUpdate::RingingOver(call) => self.stop_ringing(&call),
             UiUpdate::Stickers {
@@ -698,6 +706,13 @@ impl State {
         let now = chrono::Local::now();
         let (mut rows, index) = view::message_rows(&self.messages, group, &self.marks, &now);
         self.index = index;
+        let mut stickers = self.stickers.borrow_mut();
+        for m in &self.messages {
+            if let Some(media) = &m.media {
+                stickers.name(m.cursor.row as i32, &media.hash);
+            }
+        }
+        drop(stickers);
         self.bridge(|b| {
             keep_lists(&b.get_rows(), &mut rows);
             replace(b.get_rows(), rows, |m| b.set_rows(m));
