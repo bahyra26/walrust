@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, TextButton, IconButton, Logo, Check, Icon } from "theme.slint";
 import { Glyphs } from "menu.slint";
-import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
+import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, AlbumTile, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
 import { StatusList, StatusHome, StatusWriter, StatusFiles, StatusViewer } from "status.slint";
 import { CallCard, CallList } from "call.slint";
 import { LockScreen } from "lock.slint";
@@ -10,10 +10,13 @@ import { Conversation } from "conversation.slint";
 import { Login } from "login.slint";
 import { Forward } from "forward.slint";
 import { Viewer } from "viewer.slint";
-import { SettingsPage } from "settings.slint";
+import { SettingsPage, ShortcutsPage } from "settings.slint";
 import { Rail } from "rail.slint";
 import { InfoPage, SharedPage, ContactPage, MembersPage } from "info.slint";
 import { StartPage, PickPage, PollPage, DigestPage } from "pages.slint";
+import { PeekHint, PeekPage } from "peek.slint";
+import { FilmPage } from "film.slint";
+import { PaperPage } from "paper.slint";
 import { MakerPage, CameraPage, VotesPage, NewCommunityPage } from "extras.slint";
 import { AskPage, PlacePage, EventPage } from "places.slint";
 
@@ -143,6 +146,11 @@ export component AppWindow inherits Window {
     property <bool> dragging;
     property <Settings> now;
     property <bool> confirm-log-out;
+    // What the page about a chat may take of the space beside the list.
+    property <length> side-room: root.width - (root.narrow ? 0px : root.rail-width + root.list-width + 1px);
+    property <bool> beside: !root.narrow && root.side-room >= 680px;
+    property <length> side-width: root.beside ? clamp(root.side-room * 0.4, 330px, 430px) : root.side-room;
+    property <string> confirm-clear;
     out property <bool> at-bottom: conversation.at-bottom;
 
     public function scroll-to-end() { conversation.scroll-to-end(); }
@@ -156,12 +164,18 @@ export component AppWindow inherits Window {
     Timer { interval: 200ms; running: Bridge.recording || (Bridge.playing-id >= 0 && !Bridge.paused); triggered => { Bridge.tick(); } }
     clipboard := TextInput { x: -100px; width: 1px; height: 1px; opacity: 0; single-line: false; accessible-role: none; }
 
+    function search() { if Bridge.filter == 6 || Bridge.filter == 8 { Bridge.set-filter(0); } Bridge.close-settings(); Bridge.close-community(); chats.focus-search(); }
+    function panel(stickers: bool) { Bridge.sticker-tab = stickers; Bridge.emoji-open = !Bridge.emoji-open; }
+
     public function copy(t: string) { clipboard.text = t; clipboard.select-all(); clipboard.copy(); }
 
     keys := FocusScope {
         visible: !Bridge.locked && Bridge.lock-known;
         // Whatever is open on top, or being written, takes Escape first.
         key-pressed(e) => {
+            // Only while nothing is being written.
+            if Bridge.playing-id >= 0 && (e.text == ">" || e.text == "<") { Bridge.step-speed(e.text == ">"); return accept; }
+            if e.text == Key.Escape && Bridge.info-open { Bridge.close-info(); return accept; }
             if e.text == Key.Escape && Bridge.selecting { Bridge.stop-select(); return accept; }
             if e.text == Key.Escape && Bridge.finding { Bridge.close-find(); return accept; }
             if e.text == Key.Escape && root.chat-open { Bridge.close-chat(); return accept; }
@@ -170,18 +184,27 @@ export component AppWindow inherits Window {
             return reject;
         }
         capture-key-pressed(e) => {
+            Theme.heard += 1;
             if e.modifiers.control && e.text == "," && Bridge.connection != Connection.logged-out { Bridge.open-settings(); return accept; }
             if e.modifiers.control && (e.text == "l" || e.text == "L") && Bridge.has-lock { Bridge.lock(); return accept; }
+            // WhatsApp's own combinations, beside the shorter ones.
+            if e.modifiers.alt && !e.modifiers.shift && Bridge.connection != Connection.logged-out {
+                if !e.modifiers.control && (e.text == "s" || e.text == "S") { Bridge.open-settings(); return accept; }
+                if (!e.modifiers.control && (e.text == "k" || e.text == "K")) || (e.modifiers.control && e.text == "/") { root.search(); return accept; }
+                if e.modifiers.control && (e.text == "n" || e.text == "N") { Bridge.open-start(); return accept; }
+                if e.modifiers.control && (e.text == "p" || e.text == "P") { Bridge.open-settings(); Bridge.settings-page = 0; return accept; }
+                if e.modifiers.control && (e.text == "e" || e.text == "s" || e.text == "E" || e.text == "S") && root.chat-open && !Bridge.settings-open { root.panel(e.text == "s" || e.text == "S"); return accept; }
+            }
+            if e.modifiers.control && e.modifiers.alt && e.modifiers.shift && (e.text == "p" || e.text == "P") && root.chat-open && !Bridge.settings-open { Bridge.quick("pin"); return accept; }
             if e.modifiers.control && e.text == "n" && Bridge.connection != Connection.logged-out { Bridge.open-start(); return accept; }
             if e.modifiers.control && e.modifiers.shift && (e.text == "f" || e.text == "F") && root.chat-open { Bridge.open-find(); return accept; }
-            if e.modifiers.control && e.text == "f" { if Bridge.filter == 6 || Bridge.filter == 8 { Bridge.set-filter(0); } Bridge.close-community(); chats.focus-search(); return accept; }
+            if e.modifiers.control && e.text == "f" { root.search(); return accept; }
             if e.modifiers.control && !e.modifiers.alt && (e.text == "+" || e.text == "=") { Bridge.step-zoom(10); return accept; }
             if e.modifiers.control && !e.modifiers.alt && e.text == "-" { Bridge.step-zoom(-10); return accept; }
             if e.modifiers.control && !e.modifiers.alt && e.text == "0" { Bridge.step-zoom(0); return accept; }
             if e.modifiers.control && !e.modifiers.alt && (e.text == "]" || e.text == "[") { Bridge.step-chat(e.text == "]" ? 1 : -1); return accept; }
             if e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift && (e.text == "e" || e.text == "s") && root.chat-open && !Bridge.settings-open {
-                Bridge.sticker-tab = e.text == "s";
-                Bridge.emoji-open = !Bridge.emoji-open;
+                root.panel(e.text == "s");
                 return accept;
             }
             if e.modifiers.control && e.modifiers.shift && !e.modifiers.alt && Bridge.connection != Connection.logged-out && !Bridge.settings-open {
@@ -213,9 +236,9 @@ export component AppWindow inherits Window {
         conversation := Conversation {
             visible: root.chat-open && Bridge.connection != Connection.logged-out;
             x: root.narrow ? 0px : chats.x + chats.width + 1px;
-            width: root.width - self.x;
+            width: root.width - self.x - (Bridge.info-open && root.beside ? root.side-width : 0px);
             show-back: root.narrow;
-            covered: Bridge.info-open || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.making-event || Bridge.asking > 0 || Bridge.attachments.length > 0;
+            covered: Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.making-event || Bridge.asking > 0 || Bridge.attachments.length > 0;
             ask-revoke(r) => { root.revoke-all = Bridge.rows[r].mine; Bridge.ask-revoke(r); root.confirm-revoke = true; }
             copy-text(t) => { root.copy(t); }
             ask-delete-selected => { root.confirm-selected = true; }
@@ -271,6 +294,15 @@ export component AppWindow inherits Window {
                 background: self.active ? Theme.accent : Theme.line;
             }
         }
+        if Bridge.info-open: Rectangle { x: root.width - root.side-width - 1px; width: 1px; background: Theme.line; }
+        if Bridge.info-open: InfoPage {
+            x: root.width - root.side-width;
+            width: root.side-width;
+            ask-clear(id) => { root.confirm-clear = id; }
+            ask-delete(id) => { root.confirm-delete = id; }
+            ask-leave => { root.confirm-leave = true; }
+            copy-text(t) => { root.copy(t); }
+        }
         if Bridge.settings-open: SettingsPage {
             list-width: root.list-width;
             narrow: root.narrow;
@@ -279,8 +311,8 @@ export component AppWindow inherits Window {
             ask-log-out => { root.confirm-log-out = true; }
             copy-text(t) => { root.copy(t); }
         }
+        if Bridge.shortcuts-open: ShortcutsPage { }
         if Bridge.forwarding: Forward { }
-        if Bridge.info-open: InfoPage { ask-leave => { root.confirm-leave = true; } copy-text(t) => { root.copy(t); } }
         if Bridge.members-open: MembersPage { }
         if Bridge.shared-open: SharedPage { }
         if Bridge.pick-open: PickPage { }
@@ -295,7 +327,21 @@ export component AppWindow inherits Window {
 
         if Bridge.making-community: NewCommunityPage { }
         if Bridge.start-open: StartPage { }
+        if Bridge.peek-open && !Bridge.peek-pinned && !root.narrow && chats.visible: PeekHint {
+            x: chats.x + chats.width + 10px;
+            y: clamp(Bridge.peek-y, 10px, root.height - self.height - 10px);
+            width: min(360px, root.width - self.x - 12px);
+            most: min(330px, root.height - 20px);
+        }
+        if Bridge.peek-open && Bridge.peek-pinned: PeekPage {
+            card-width: min(430px, root.width - 24px);
+            card-height: min(560px, root.height - 24px);
+            card-x: root.narrow ? (root.width - self.card-width) / 2 : min(chats.x + chats.width - 40px, root.width - self.card-width - 12px);
+            card-y: clamp(Bridge.peek-y - 20px, 12px, root.height - self.card-height - 12px);
+        }
         // Above the pages: it can be opened from them.
+        if Bridge.paper-open: PaperPage { }
+        if Bridge.film-open: FilmPage { }
         if Bridge.viewing: Viewer { ask-delete => { root.revoke-all = Bridge.viewer-mine; root.confirm-revoke = true; } }
         if Bridge.story-writing: StatusWriter { }
         if Bridge.story-files > 0: StatusFiles { }
@@ -340,6 +386,13 @@ export component AppWindow inherits Window {
             action: @tr("Hapus chat");
             cancelled => { root.confirm-delete = ""; }
             confirmed => { Bridge.chat-action(root.confirm-delete, "delete"); root.confirm-delete = ""; }
+        }
+        if root.confirm-clear != "": Confirm {
+            title: @tr("Bersihkan chat ini?");
+            body: @tr("Semua pesannya, juga yang berbintang, dihapus dari PC ini dan dari HP kamu. Chatnya tetap ada di daftar.");
+            action: @tr("Bersihkan chat");
+            cancelled => { root.confirm-clear = ""; }
+            confirmed => { Bridge.chat-action(root.confirm-clear, "clear"); root.confirm-clear = ""; }
         }
         if root.confirm-leave: Confirm {
             title: Bridge.read-only ? @tr("Berhenti mengikuti saluran ini?") : @tr("Keluar dari grup ini?");

@@ -41,7 +41,7 @@ nav .set{display:flex;gap:8px}
 nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline}
 .hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;align-items:end;padding:clamp(20px,3vw,44px) max(5vw,16px,calc((100% - 1180px)/2)) 0}
 .hero div{padding-bottom:clamp(90px,11vw,170px);position:relative;z-index:1}
-.hero p{font-size:19px;margin:20px 0 28px;color:#e3f5ec;max-width:46ch}.hero .small{font-size:15px;margin:16px 0 0}
+.hero p{font-size:19px;margin:20px 0 28px;color:#e3f5ec;max-width:46ch}.hero .small{font-size:15px;margin:16px 0 0}.hero .small a{color:#fff}
 .go{display:flex;flex-wrap:wrap;gap:12px}
 .walrus{width:min(100%,600px);aspect-ratio:1.18;justify-self:end;position:relative;z-index:1;margin-bottom:clamp(48px,7.2vw,102px)}
 .walrus svg,.walrus canvas{position:absolute;inset:0;width:100%;height:100%}.walrus canvas{opacity:0;cursor:pointer}.walrus.alive canvas{opacity:1;transition:opacity .4s}.walrus.alive svg{visibility:hidden}
@@ -61,6 +61,12 @@ nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline}
 .bars .us i{background:var(--go)}.bars .us b{color:var(--go)}
 .times{font-size:clamp(20px,2.4vw,27px);margin-top:30px;font-weight:600;max-width:34ch}
 .note{font-size:15px;color:var(--soft);margin-top:24px;max-width:none}
+
+.versus{font-size:clamp(24px,3vw,34px);margin-top:64px}
+.vs{width:100%;margin-top:26px;border-collapse:collapse;font-size:17px}
+.vs th,.vs td{text-align:left;padding:13px 16px 13px 0;border-bottom:1px solid var(--line);vertical-align:top}
+@media(max-width:480px){.vs{font-size:15px}.vs th,.vs td{padding-right:8px}.vs th[scope=row]{width:32%}}
+.vs th[scope=row]{font-weight:400;color:var(--soft);width:38%}.vs tbody td:nth-child(2),.vs thead th:nth-child(2){font-weight:600;color:var(--go)}
 
 .ice{background:var(--ice)}
 .list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px 44px;margin-top:40px}
@@ -138,7 +144,7 @@ header.still *{animation-play-state:paused}
       <h1 data-t="h1">Chat jalan terus, laptop tetap enteng</h1>
       <p data-t="sub">Walrust adalah aplikasi WhatsApp tidak resmi untuk Windows. Ukurannya kecil, hemat memori, gratis, dan kodenya terbuka.</p>
       <span class="go"><a class="btn" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip" data-t="get">Unduh untuk Windows</a><a class="btn ghost" href="https://github.com/bahyra26/walrust" data-t="code">Lihat kodenya</a></span>
-      <p class="small" data-t="req">Untuk Windows 11 64-bit, belum diuji di Windows 10. Zip <!--zip-->20 MB, tidak perlu dipasang.</p>
+      <p class="small" data-t="req">Untuk Windows 11 64-bit. Di Windows 10 seharusnya jalan, tapi belum diuji. Zip <!--zip-->20 MB, tidak perlu dipasang. Lebih suka dipasang? <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe">Ambil installernya</a>.</p>
     </div>
     <div class="walrus" id="walrus"><canvas aria-hidden="true"></canvas>
     <svg viewBox="0 0 520 430" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Kartun walrus berbaring di atas bongkahan es sambil mengirim chat">
@@ -178,18 +184,31 @@ header.still *{animation-play-state:paused}
   </div>
   <p class="times" data-p="-40" data-t="times">Sekitar 16 kali lebih hemat. Sisanya buat tab browser, game, atau kerjaanmu.</p>
   <p class="note" data-p="-52" data-t="how">Memori saat dibiarkan terbuka, di PC yang sama dan dengan akun yang sama, berisi sekitar 100 ribu pesan. Diukur 27 Desember 2026. <a href="https://github.com/bahyra26/walrust#memory">Cara mengukurnya</a>.</p>
+  <h3 class="versus" data-t="vs">Dibanding ZapFast</h3>
+  <p class="lead" data-t="vsp"><a href="https://github.com/crmne/zapfast">ZapFast</a> juga ditulis dengan Rust dan memakai pustaka WhatsApp yang sama. Dia lebih matang dan jalan di lebih banyak sistem. Walrust fokus jadi seringan mungkin di Windows.</p>
+  <table class="vs"><thead><tr><td></td><th scope="col">Walrust</th><th scope="col">ZapFast 0.22</th></tr></thead><tbody>
+    <tr><th scope="row" data-t="v1">Sistem</th><td data-t="v1a">Windows</td><td data-t="v1b">Windows, macOS, Linux</td></tr>
+    <tr><th scope="row" data-t="v2">RAM saat diam</th><td data-t="v2a">43,4 MB di Windows</td><td data-t="v2b">sekitar 200 MB di Linux</td></tr>
+    <tr><th scope="row" data-t="v3">Unduhan Windows (zip)</th><td data-t="v3a"><!--zip-->20 MB</td><td data-t="v3b">34,8 MB</td></tr>
+    <tr><th scope="row" data-t="v4">Kartu grafis</th><td data-t="v4a">tidak perlu</td><td data-t="v4b">OpenGL 2.1</td></tr>
+    <tr><th scope="row" data-t="v5">Buat status dan komunitas</th><td data-t="v5a">bisa, komunitas masih percobaan</td><td data-t="v5b">belum</td></tr>
+    <tr><th scope="row" data-t="v6">Video call</th><td data-t="v6a">belum</td><td data-t="v6b">bisa</td></tr>
+    <tr><th scope="row" data-t="v7">Beberapa nomor sekaligus</th><td data-t="v7a">belum</td><td data-t="v7b">bisa</td></tr>
+    <tr><th scope="row" data-t="v8">Bahasa tampilan</th><td data-t="v8a">3</td><td data-t="v8b">18</td></tr>
+  </tbody></table>
+  <p class="note" data-t="vsn">Kedua angka RAM diukur di PC, sistem, dan cara yang berbeda, jadi bukan adu langsung. Data ZapFast dari <a href="https://zapfast.rocks/benchmarks/">pengukuran</a> dan <a href="https://zapfast.rocks/what-is-zapfast/">daftar fiturnya</a> sendiri, dibaca 27 Desember 2026.</p>
 </div></section>
 <section class="band ice" id="fitur"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-240" style="--x:2%;--y:60%;--s:60px;--w:60px;--o:0.18"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-150" style="--x:95%;--y:14%;--s:44px;--w:44px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-90" style="--x:50%;--y:88%;--s:24px;--w:24px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-320" style="--x:84%;--y:80%;--s:130px;--w:130px;--o:0.17"><g class="swim"><use href="#f"/></g></svg><svg viewBox="0 0 40 40" data-p="-360" style="--x:38%;--y:6%;--s:90px;--w:90px;--o:0.12"><g><use href="#b"/></g></svg></div><div class="in">
   <h2 data-t="f">Yang biasa kamu pakai, ada di sini</h2>
   <div class="list">
     <div data-p="-20"><h3 data-t="f1">Chat dan grup</h3><p data-t="f1p">Riwayat dari HP ikut masuk. Balas, beri reaksi, sebut nama, teruskan, edit, sampai hapus untuk semua. Link tampil lengkap dengan gambar dan judulnya.</p></div>
-    <div data-p="-60"><h3 data-t="f2">Stiker, foto, pesan suara</h3><p data-t="f2p">Stiker diam, bergerak, atau bersuara. Simpan yang kamu suka, atau bikin sendiri dari foto, GIF, dan video.</p></div>
+    <div data-p="-60"><h3 data-t="f2">Stiker, foto, video, PDF</h3><p data-t="f2p">Foto, video, dan PDF dibuka langsung di dalam aplikasi. Stiker diam, bergerak, atau bersuara. Simpan yang kamu suka, atau bikin sendiri dari foto, GIF, dan video.</p></div>
     <div data-p="-100"><h3 data-t="f3">Status, saluran, komunitas</h3><p data-t="f3p">Tonton dan balas status teman, ikuti saluran, dan pindah antargrup komunitasmu dengan sekali klik.</p></div>
     <div data-p="-20"><h3 data-t="f4">Kunci dengan kata sandi</h3><p data-t="f4p">Ditinggal sebentar? Tekan Ctrl+L. Notifikasi ikut menyembunyikan isi pesannya.</p></div>
     <div data-p="-60"><h3 data-t="f5">Terjemahkan, rangkum, transkrip</h3><p data-t="f5p">Rangkum chat dari tanggal dan jam yang kamu pilih, atau ubah pesan suara jadi teks. Pakai API key Google Gemini milikmu.</p></div>
     <div data-p="-100"><h3 data-t="f6">Kontak dan bahasa</h3><p data-t="f6p">Simpan nomor baru dan muncul juga di HP. Tampilannya bisa Indonesia, Inggris, atau Spanyol.</p></div>
     <div data-p="-20"><h3 data-t="f7">Hemat kuota atau HD</h3><p data-t="f7p">Pilih kualitas foto yang dikirim, dan tentukan sendiri apa yang boleh diunduh otomatis.</p></div>
-    <div data-p="-60"><h3 data-t="f8">Sebesar yang nyaman</h3><p data-t="f8p">Atur ukuran tampilan dari 70% sampai 160%, atau tekan Ctrl dan + kapan saja.</p></div>
+    <div data-p="-60"><h3 data-t="f8">Sebesar yang nyaman</h3><p data-t="f8p">Atur ukuran tampilan dari 80% sampai 150%, atau tekan Ctrl dan + kapan saja.</p></div>
     <div data-p="-100"><h3 data-t="f9">Telepon dan favorit</h3><p data-t="f9p">Riwayat panggilan ikut masuk, yang tak terjawab diberi tanda, dan orang terdekat ada di paling atas.</p></div>
   </div>
   <p class="no" data-p="-70" data-t="no"><b>Masih percobaan:</b> stiker bersuara, buat komunitas dan acara, kamera, kirim lokasi, preview di link yang kamu kirim, telepon suara, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> video call.</p>
@@ -244,17 +263,19 @@ const id={light:'Terang',dark:'Gelap',copied:'Tersalin',press:'Tekan Ctrl+C',day
 const en={
 nav1:'Features',nav2:'Themes',nav3:'Privacy',night:'Dark mode',day:'Light mode',light:'Light',dark:'Dark',copy:'Copy code',copied:'Copied',press:'Press Ctrl+C',
 h1:'Keep chatting, keep your laptop light',sub:'Walrust is an unofficial WhatsApp app for Windows. It is small, easy on memory, free, and open source.',
-get:'Download for Windows',code:'See the code',req:'For 64-bit Windows 11, not tested on Windows 10. 20 MB zip, nothing to install.',
+get:'Download for Windows',code:'See the code',req:'For 64-bit Windows 11. It should run on Windows 10, but that is not tested. 20 MB zip, nothing to install. Prefer to install it? <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe">Get the installer</a>.',
 shot:'The chats in this picture are made up. Want to look around without an account? Run <code>walrust.exe --demo</code>.',
 mem:'Leave the RAM for everything else',times:'About 16 times lighter. Keep the rest for your tabs, games, or work.',how:'Memory while open and idle, on the same PC and with the same account of about 100,000 messages. Measured on December 27, 2026. <a href="https://github.com/bahyra26/walrust#memory">How it was measured</a>.',
+vs:'Compared with ZapFast',vsp:'<a href="https://github.com/crmne/zapfast">ZapFast</a> is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Walrust aims to be as light as possible on Windows.',vsn:'The two RAM figures come from different PCs, systems and methods, so this is not a direct contest. What is said about ZapFast comes from its own <a href="https://zapfast.rocks/benchmarks/">measurements</a> and <a href="https://zapfast.rocks/what-is-zapfast/">list of features</a>, read on December 27, 2026.',
+v1:'Runs on',v1a:'Windows',v1b:'Windows, macOS, Linux',v2:'Idle RAM',v2a:'43.4 MB on Windows',v2b:'about 200 MB on Linux',v3:'Windows download (zip)',v3a:'20 MB',v3b:'34.8 MB',v4:'Graphics card',v4a:'not needed',v4b:'OpenGL 2.1',v5:'Post status, create communities',v5a:'yes, communities are experimental',v5b:'not yet',v6:'Video calls',v6a:'not yet',v6b:'yes',v7:'Several numbers at once',v7a:'not yet',v7b:'yes',v8:'Interface languages',v8a:'3',v8b:'18',
 f:'The things you use every day are here',
 f1:'Chats and groups',f1p:'Your history comes along from your phone. Reply, react, mention, forward, edit, or delete for everyone. Links show their picture and title.',
-f2:'Stickers, photos, voice messages',f2p:'Stickers that stand still, move, or make a sound. Save the ones you like, or make your own from photos, GIFs, and videos.',
+f2:'Stickers, photos, videos, PDFs',f2p:'Photos, videos and PDF files open right in the app. Stickers that stand still, move, or make a sound. Save the ones you like, or make your own from photos, GIFs, and videos.',
 f3:'Status, channels, communities',f3p:"Watch and answer your friends' statuses, follow channels, and move between the groups of your communities with one click.",
 f4:'Locked with a password',f4p:'Stepping away? Press Ctrl+L. Notifications stop showing what was written, too.',
 f5:'Translate, summarize, transcribe',f5p:'Sum up a chat between the dates and times you choose, or turn a voice message into text. Uses your own Google Gemini API key.',
 f7:'Data saver or HD',f7p:'Choose the quality of photos you send, and decide what may be downloaded automatically.',
-f8:'As large as you like',f8p:'Set the size of everything from 70% to 160%, or press Ctrl and + at any time.',
+f8:'As large as you like',f8p:'Set the size of everything from 80% to 150%, or press Ctrl and + at any time.',
 f9:'Calls and favorites',f9p:'Your call history comes along, missed calls are marked, and your closest people are at the top.',
 f6:'Contacts and languages',f6p:'Save a new number and it shows up on your phone. The app speaks Indonesian, English, and Spanish.',
 no:'<b>Experimental:</b> stickers with sound, creating communities and events, the camera, sending places, previews on links you send, voice calls, Meta AI, and saving contacts have not been tested with a real account. <b>Not there yet:</b> video calls.',

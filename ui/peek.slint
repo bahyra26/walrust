@@ -1,0 +1,185 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, IconButton, Avatar, Icon } from "theme.slint";
+import { Glyphs } from "menu.slint";
+import { Bridge, MessageRow } from "bridge.slint";
+import { Bubble } from "conversation.slint";
+
+// A message that is only looked at: nothing in it can be clicked.
+component PeekRow inherits Rectangle {
+    in property <MessageRow> m;
+    in property <bool> last;
+    height: m.day != "" ? 40px : bubble.height + bubble.y + (m.reactions != "" ? 20px : 0px) + (root.last ? 10px : 0px);
+    accessible-role: list-item;
+    accessible-label: m.day != "" ? m.day : m.spoken;
+    if m.day != "": Rectangle {
+        width: min(day.preferred-width + 22px, parent.width - 20px);
+        height: 24px;
+        border-radius: 12px;
+        background: m.unread ? Theme.mine : Theme.panel;
+        day := Text { width: min(self.preferred-width, parent.width - 10px); overflow: elide; text: m.day; color: m.unread ? Theme.ink : Theme.muted; font-size: 12px; font-weight: 600; }
+    }
+    if m.in-group && m.starts-run: Avatar { x: 10px; y: bubble.y; width: 26px; height: 26px; chat: m.author-id; initials: m.author-initials; tint: m.author-tint; }
+    bubble := Bubble {
+        visible: m.day == "";
+        m: root.m;
+        row-index: -1;
+        available: root.width;
+        max-text: root.width - 76px;
+        x: m.mine ? root.width - self.width - 12px : m.in-group ? 42px : 12px;
+        y: m.starts-run ? 8px : 3px;
+    }
+    if m.reactions != "": Rectangle {
+        x: m.mine ? bubble.x + bubble.width - self.width - 8px : bubble.x + 8px;
+        y: bubble.y + bubble.height - 5px;
+        width: reactions.preferred-width + 14px;
+        height: 24px;
+        border-radius: 12px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        reactions := Text { text: m.reactions; color: Theme.ink; font-size: 12.5px; }
+    }
+    // Takes the clicks; the wheel goes on to the list.
+    TouchArea { }
+}
+
+component FootButton inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    background: hit.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Text { width: parent.width - 16px; horizontal-alignment: center; text: root.label; color: Theme.accent; font-size: 14px; font-weight: 600; overflow: elide; accessible-role: none; }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Head inherits Rectangle {
+    height: 56px;
+    background: Theme.panel;
+    HorizontalLayout {
+        padding: 9px;
+        padding-left: 14px;
+        spacing: 11px;
+        Avatar { width: 38px; height: 38px; chat: Bridge.peek-id; initials: Bridge.peek-initials; tint: Bridge.peek-tint; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: Bridge.peek-name; color: Theme.ink; font-size: 15px; font-weight: 600; overflow: elide; }
+            Text { text: Bridge.peek-pinned ? @tr("Pengirim tidak tahu kamu melihat ini") : @tr("Alt + klik untuk melihat lebih banyak"); color: Theme.muted; font-size: 12px; overflow: elide; }
+        }
+        if Bridge.peek-pinned: IconButton { label: @tr("Tutup"); tint: Theme.ink; icon: Glyphs.close; clicked => { Bridge.close-peek(); } }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+}
+
+component Card inherits Rectangle {
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.wall(Bridge.settings.wallpaper);
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000050;
+}
+
+// The last messages while the pointer rests on a chat. It takes no clicks: leaving the chat
+// closes it.
+export component PeekHint inherits Rectangle {
+    in property <length> most;
+    height: min(root.most, 58px + rows.preferred-height + 2px);
+    accessible-role: groupbox;
+    accessible-label: @tr("Cuplikan chat ") + Bridge.peek-name;
+    Card { }
+    Rectangle {
+        x: 1px;
+        y: 57px;
+        width: parent.width - 2px;
+        height: parent.height - 59px;
+        clip: true;
+        rows := VerticalLayout {
+            // The newest ones stay in view.
+            y: parent.height - self.preferred-height;
+            height: self.preferred-height;
+            for m[i] in Bridge.peek-rows: PeekRow { m: m; last: i == Bridge.peek-rows.length - 1; }
+        }
+    }
+    Head { x: 1px; y: 1px; width: parent.width - 2px; border-radius: 13px; }
+}
+
+// The whole chat to scroll through, without opening it.
+export component PeekPage inherits Rectangle {
+    in property <length> card-x;
+    in property <length> card-y;
+    in property <length> card-width;
+    in property <length> card-height;
+    property <int> refocus: Theme.refocus;
+    changed refocus => { keys.focus(); }
+    property <int> shown: Bridge.peek-shown;
+    // Set only once the newest message is in view, so that opening it loads nothing older.
+    property <bool> settled;
+    function to-end() {
+        root.settled = false;
+        if Bridge.peek-rows.length > 0 { list.ensure-row-visible(Bridge.peek-rows.length - 1, ScrollBehavior.instant); }
+        settle.start();
+    }
+    changed shown => { root.to-end(); }
+    init => { keys.focus(); root.to-end(); }
+    settle := Timer {
+        interval: 120ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            // The heights are known only now.
+            if Bridge.peek-rows.length > 0 { list.ensure-row-visible(Bridge.peek-rows.length - 1, ScrollBehavior.instant); }
+            root.settled = true;
+        }
+    }
+    accessible-role: groupbox;
+    accessible-label: @tr("Mengintip chat ") + Bridge.peek-name;
+    TouchArea { clicked => { Bridge.close-peek(); } }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { Bridge.close-peek(); return accept; }
+            if e.text == Key.Return { Bridge.open-peeked(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            x: root.card-x;
+            y: root.card-y;
+            width: root.card-width;
+            height: root.card-height;
+            Card { }
+            TouchArea { }
+            Head { x: 1px; y: 1px; width: parent.width - 2px; border-radius: 13px; }
+            list := ListView {
+                x: 1px;
+                y: 57px;
+                width: parent.width - 2px;
+                height: parent.height - 57px - 47px;
+                accessible-label: @tr("Pesan dengan ") + Bridge.peek-name;
+                changed content-y => {
+                    if root.settled && self.content-y > -1200px { Bridge.peek-near-top(); }
+                }
+                for m[i] in Bridge.peek-rows: PeekRow {
+                    width: list.visible-width;
+                    m: m;
+                    last: i == Bridge.peek-rows.length - 1;
+                }
+            }
+            if Bridge.peek-rows.length == 0: Text { text: Bridge.peek-loading ? @tr("Memuat…") : @tr("Belum ada pesan."); color: Theme.muted; font-size: 14px; }
+            Rectangle {
+                x: 1px;
+                y: parent.height - 47px;
+                width: parent.width - 2px;
+                height: 46px;
+                border-radius: 13px;
+                clip: true;
+                background: Theme.panel;
+                Rectangle { y: 0px; height: 1px; background: Theme.line; }
+                FootButton { x: 0px; y: 1px; width: parent.width / 2; height: 45px; label: @tr("Buka chat"); clicked => { Bridge.open-peeked(); } }
+                FootButton { x: parent.width / 2; y: 1px; width: parent.width / 2; height: 45px; label: Bridge.peek-unread ? @tr("Tandai sudah dibaca") : @tr("Tandai belum dibaca"); clicked => { Bridge.peek-mark(); } }
+            }
+        }
+    }
+}

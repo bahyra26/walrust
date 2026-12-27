@@ -2,6 +2,7 @@
 use super::ui::{AppWindow, PictureView};
 use crate::model::{Command, Picture};
 use crate::view;
+use pixels as fine;
 use slint::{ComponentHandle, Image, SharedPixelBuffer};
 use std::collections::{HashMap, HashSet};
 use tokio::sync::mpsc::UnboundedSender;
@@ -39,7 +40,8 @@ impl Pictures {
                 .map_or(1., |w| w.window().scale_factor());
             let _ = self.commands.send(Command::LoadPicture {
                 row: id.into(),
-                side: (view::PHOTO_SIDE * scale) as u32,
+                // More, since only the middle of high ones is shown.
+                side: (view::PHOTO_SIDE * scale * 1.5) as u32,
                 full: false,
             });
         }
@@ -82,6 +84,8 @@ impl Pictures {
         if !p.preview {
             self.waiting.remove(&id);
         }
+        // A map that was missing can be drawn later.
+        self.failed.remove(&id);
         self.clock += 1;
         let shown = Shown {
             bytes: p.rgb.len(),
@@ -144,6 +148,20 @@ impl Avatars {
         Image::default()
     }
 
+    /// The one we have, with its corners.
+    pub(super) fn square(&self, id: &str) -> Image {
+        let round = self.shown.get(id).and_then(|(image, _)| image.to_rgba8());
+        round.map_or_else(Image::default, |round| {
+            let rgb: Vec<u8> = round
+                .as_slice()
+                .iter()
+                .flat_map(|p| [p.r, p.g, p.b])
+                .collect();
+            let (w, h) = (round.width(), round.height());
+            Image::from_rgb8(SharedPixelBuffer::clone_from_slice(&rgb, w, h))
+        })
+    }
+
     pub(super) fn add(&mut self, id: String, picture: Option<&Picture>) {
         self.waiting.remove(&id);
         self.clock += 1;
@@ -165,46 +183,170 @@ impl Avatars {
 
 /// The middle of a picture as a small circle.
 fn round_thumb(image: &Image) -> Image {
-    const SIDE: u32 = 80;
-    let Some(from) = image.to_rgba8() else {
+    const SIDE: u32 = 112;
+    let Some(from) = image.to_rgb8() else {
         return Image::default();
     };
-    let (w, h) = (from.width(), from.height());
-    let side = w.min(h);
-    if side == 0 {
-        return Image::default();
-    }
-    let pixels = from.as_slice();
-    let mut rgb = Vec::with_capacity((SIDE * SIDE * 3) as usize);
-    for i in 0..SIDE * SIDE {
-        // The average of what falls on this pixel.
-        let at = |i: u32| {
-            (
-                i * side / SIDE,
-                ((i + 1) * side / SIDE).max(i * side / SIDE + 1),
-            )
-        };
-        let ((x0, x1), (y0, y1)) = (at(i % SIDE), at(i / SIDE));
-        let (left, top) = ((w - side) / 2, (h - side) / 2);
-        let mut sum = [0u32; 3];
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let p = pixels[((top + y) * w + left + x) as usize];
-                for (sum, part) in sum.iter_mut().zip([p.r, p.g, p.b]) {
-                    *sum += u32::from(part);
-                }
-            }
-        }
-        rgb.extend(sum.map(|s| (s / ((x1 - x0) * (y1 - y0))) as u8));
-    }
+    let size = (from.width(), from.height());
     round_image(&Picture {
         row: 0,
         width: SIDE,
         height: SIDE,
-        rgb,
+        rgb: fine::draw_rgb(
+            from.as_bytes(),
+            size,
+            fine::middle(size, (SIDE, SIDE)),
+            (SIDE, SIDE),
+        ),
         preview: false,
         full: false,
     })
+}
+
+/// Pictures drawn for their place on the screen. The window asks for all of them again
+/// whenever one of them changes.
+#[derive(Default)]
+pub(super) struct Drawn {
+    /// The last used one at the end.
+    kept: Vec<Kept>,
+}
+
+struct Kept {
+    /// Its pixels stay where they are as long as this is kept, so their place names it.
+    from: Image,
+    size: (u32, u32),
+    whole: bool,
+    corner: u32,
+    drawn: Image,
+}
+
+/// Bytes of drawn pictures.
+const DRAWN_CACHE: usize = 12 << 20;
+
+impl Drawn {
+    /// `corner` is how round its corners are.
+    pub(super) fn get(
+        &mut self,
+        photo: &Image,
+        (width, height): (f32, f32),
+        whole: bool,
+        corner: f32,
+    ) -> Image {
+        let size = (width.round() as u32, height.round() as u32);
+        let corner = corner.round() as u32;
+        let place = place(photo);
+        let same = |k: &Kept| {
+            (k.size, k.whole, k.corner) == (size, whole, corner) && self::place(&k.from) == place
+        };
+        if place != 0
+            && let Some(at) = self.kept.iter().position(same)
+        {
+            let found = self.kept.remove(at);
+            let drawn = found.drawn.clone();
+            self.kept.push(found);
+            return drawn;
+        }
+        let mut drawn = fine(photo, width, height, whole);
+        if corner > 0 {
+            drawn = cut_corners(drawn, corner);
+        }
+        self.kept.push(Kept {
+            from: photo.clone(),
+            size,
+            whole,
+            corner,
+            drawn: drawn.clone(),
+        });
+        let bytes = |k: &Kept| {
+            let size = |i: &Image| i.size().width as usize * i.size().height as usize * 4;
+            size(&k.drawn) + size(&k.from)
+        };
+        let mut all: usize = self.kept.iter().map(bytes).sum();
+        while all > DRAWN_CACHE && !self.kept.is_empty() {
+            all -= bytes(&self.kept.remove(0));
+        }
+        drawn
+    }
+}
+
+fn cut_corners(photo: Image, corner: u32) -> Image {
+    let Some(mut pixels) = photo.to_rgba8_premultiplied() else {
+        return photo;
+    };
+    let (w, h) = (pixels.width(), pixels.height());
+    let corner = corner.min(w / 2).min(h / 2);
+    let radius = corner as f32;
+    let all = pixels.make_mut_slice();
+    for y in 0..corner {
+        for x in 0..corner {
+            let away = (radius - x as f32 - 0.5).hypot(radius - y as f32 - 0.5);
+            let inside = (radius - away + 0.5).clamp(0., 1.);
+            for (x, y) in [
+                (x, y),
+                (w - 1 - x, y),
+                (x, h - 1 - y),
+                (w - 1 - x, h - 1 - y),
+            ] {
+                let p = &mut all[(y * w + x) as usize];
+                for c in [&mut p.r, &mut p.g, &mut p.b, &mut p.a] {
+                    *c = (f32::from(*c) * inside) as u8;
+                }
+            }
+        }
+    }
+    Image::from_rgba8_premultiplied(pixels)
+}
+
+/// Where the pixels lie in memory; 0 if there are none.
+fn place(photo: &Image) -> usize {
+    let rgb = photo.to_rgb8().map(|p| p.as_bytes().as_ptr() as usize);
+    let rgba = || photo.to_rgba8().map(|p| p.as_bytes().as_ptr() as usize);
+    rgb.or_else(rgba).unwrap_or(0)
+}
+
+/// `photo` for a space of so many pixels on the screen: all of it, or the middle.
+fn fine(photo: &Image, width: f32, height: f32, whole: bool) -> Image {
+    let size = photo.size();
+    let from = (size.width, size.height);
+    let to = (width.round() as u32, height.round() as u32);
+    if from.0 == 0 || from.1 == 0 || to.0 == 0 || to.1 == 0 {
+        return Image::default();
+    }
+    if whole {
+        let to = fine::fitting(from, to);
+        draw(photo, fine::middle(from, from), to)
+    } else {
+        draw(photo, fine::middle(from, to), to)
+    }
+}
+
+/// The part of `photo` at these shares of its size.
+pub(super) fn fine_part(photo: &Image, part: (f32, f32, f32, f32), to: (f32, f32)) -> Image {
+    let size = photo.size();
+    let (w, h) = (size.width as f32, size.height as f32);
+    let part = fine::Part {
+        x: part.0 * w,
+        y: part.1 * h,
+        width: part.2 * w,
+        height: part.3 * h,
+    };
+    draw(photo, part, (to.0.round() as u32, to.1.round() as u32))
+}
+
+fn draw(photo: &Image, part: fine::Part, to: (u32, u32)) -> Image {
+    // Larger than any screen: something is not laid out yet.
+    if to.0.max(to.1) > 16_000 {
+        return Image::default();
+    }
+    if let Some(from) = photo.to_rgb8() {
+        let new = fine::draw_rgb(from.as_bytes(), (from.width(), from.height()), part, to);
+        return Image::from_rgb8(SharedPixelBuffer::clone_from_slice(&new, to.0, to.1));
+    }
+    let Some(from) = photo.to_rgba8_premultiplied() else {
+        return Image::default();
+    };
+    let new = fine::draw_rgba(from.as_bytes(), (from.width(), from.height()), part, to);
+    Image::from_rgba8_premultiplied(SharedPixelBuffer::clone_from_slice(&new, to.0, to.1))
 }
 
 /// Cut to a circle here: the renderer cannot do that.

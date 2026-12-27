@@ -33,6 +33,10 @@ pub enum Job {
         media: Option<Media>,
         /// `body` is then its name and address.
         place: Option<Place>,
+        /// The map there, or empty.
+        map: Box<[u8]>,
+        /// To draw the map with, and the row to keep it for.
+        draw: Option<Box<(Arc<crate::map::Maps>, i64)>>,
         /// The card of the link in it.
         card: Option<Box<Preview>>,
         /// A link whose page has not been asked yet, and where to keep its card.
@@ -120,10 +124,12 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
             expiration,
             media,
             place,
+            mut map,
+            draw,
             card,
             look,
         } => {
-            let (card, found) = match look {
+            let (card, mut found) = match look {
                 Some(look) => {
                     let (key, url) = *look;
                     let work = tokio::task::spawn_blocking(move || crate::unfurl::look(&url));
@@ -137,13 +143,23 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
                 }
                 None => (card, None),
             };
+            if let (Some(place), Some(draw)) = (place, draw) {
+                let (maps, row) = *draw;
+                let work = tokio::task::spawn_blocking(move || maps.small(place));
+                // Most of it was just on the screen.
+                let drawn = tokio::time::timeout(Duration::from_secs(6), work).await;
+                if let Some(drawn) = drawn.ok().and_then(Result::ok).flatten() {
+                    found = Some(From::Mapped(row, Some(drawn.clone())));
+                    map = drawn.into();
+                }
+            }
             let own = match &quoted {
                 Some(q) if q.author.is_none() => own_address(client, &chat).await,
                 _ => None,
             };
             let mut message = match media {
                 None if let Some(place) = place => {
-                    cards::place_message(place, &body, context(mentions, quoted, own))
+                    cards::place_message(place, &body, &map, context(mentions, quoted, own))
                 }
                 None => {
                     let mut message = text_message(body.clone(), mentions, quoted, own);

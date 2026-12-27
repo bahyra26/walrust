@@ -225,6 +225,15 @@ ALTER TABLE previews ADD COLUMN source BLOB NOT NULL DEFAULT x'';
 -- For the stars and calls that were dropped before.
 INSERT OR IGNORE INTO todo SELECT 'resync' WHERE EXISTS (SELECT 1 FROM chats);
 ",
+    // Photos of people we only share a group with were never found: they are asked for again.
+    "DELETE FROM avatars WHERE length(jpeg) = 0;",
+    "
+-- A small map of the place, as its sender or OpenStreetMap drew it.
+ALTER TABLE places ADD COLUMN map BLOB NOT NULL DEFAULT x'';
+-- Those of communities were asked for in a way that never finds them.
+DELETE FROM avatars WHERE length(jpeg) = 0
+    AND (id IN (SELECT parent FROM chats) OR id IN (SELECT id FROM chats WHERE community = 1));
+",
 ];
 
 pub fn migrate(db: &mut Connection) -> Result<()> {

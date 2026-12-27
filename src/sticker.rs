@@ -15,11 +15,14 @@ use std::time::{Duration, Instant};
 pub const SIDE: u32 = 512;
 /// Largest file read as a sticker or made into one.
 const MAX_FILE: u64 = 64 << 20;
-/// Pictures of one sticker in memory; of a longer one some are left out.
-const BUDGET: usize = 6 << 20;
-/// The same for the panel, where many move at once: about 3 seconds of each.
+/// Pictures of one sticker while it is read; of a longer one some are left out.
+const BUDGET: usize = 32 << 20;
+/// The same for the panel, where many are read at once.
 const SMALL: u32 = 160;
-const SMALL_BUDGET: usize = 3 << 19;
+const SMALL_BUDGET: usize = 16 << 20;
+/// What is kept of one, compressed, for as long as it is shown.
+const KEPT: usize = 5 << 20;
+const SMALL_KEPT: usize = 2 << 20;
 /// Decoding a hostile file must end some day.
 const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -67,13 +70,7 @@ impl Reel {
         self.seen += 1;
         let one = self.frames.first().map_or(0, |f| f.0.len());
         if self.frames.len() > 1 && self.frames.len() * one > self.budget {
-            let ends: Vec<u32> = self.frames.iter().map(|f| f.1).collect();
-            let mut at = 0;
-            self.frames.retain_mut(|f| {
-                at += 1;
-                f.1 = *ends.get(at).unwrap_or(&f.1);
-                at % 2 == 1
-            });
+            halve(&mut self.frames, |f| &mut f.1);
             self.step *= 2;
         }
     }
@@ -114,17 +111,24 @@ fn shown(frames: Vec<(RgbaImage, u32)>) -> Option<Moving> {
     let (width, height) = frames.first()?.0.dimensions();
     let frame = |(mut image, until): (RgbaImage, u32)| {
         premultiply(&mut image);
-        Frame {
-            rgba: image.into_raw(),
-            until,
-        }
+        Frame::new(&image, until)
     };
-    let frames = frames.into_iter().map(frame).collect();
-    Some(Moving {
+    Some(kept(Moving {
         width,
         height,
-        frames,
-    })
+        frames: frames.into_iter().map(frame).collect(),
+    }))
+}
+
+/// Leaves pictures out until the rest is small enough. Drawings never need it.
+fn kept(mut moving: Moving) -> Moving {
+    let small = moving.width.max(moving.height) <= SMALL;
+    let most = if small { SMALL_KEPT } else { KEPT };
+    let frames = &mut moving.frames;
+    while frames.len() > 1 && frames.iter().map(|f| f.packed.len()).sum::<usize>() > most {
+        halve(frames, |f| &mut f.until);
+    }
+    moving
 }
 
 /// All pictures of an animation, or the single one of anything else.
@@ -282,15 +286,13 @@ fn drawn(archive: &[u8], side: u32) -> Option<Moving> {
             0 => first.pixels.clone(),
             _ => ready.render_frame(at, config).ok()?.pixels,
         };
-        moving.frames.push(Frame {
-            rgba: pixels,
-            until: (seconds * 1000. * (i + 1) as f32 / count as f32) as u32,
-        });
+        let until = (seconds * 1000. * (i + 1) as f32 / count as f32) as u32;
+        moving.frames.push(Frame::new(&pixels, until));
         if started.elapsed() > PATIENCE {
             break;
         }
     }
-    Some(moving)
+    Some(kept(moving))
 }
 
 /// Longest moving sticker we make, and longest sound, in seconds.
@@ -363,17 +365,20 @@ fn cut(image: RgbaImage, how: Cut, side: u32) -> RgbaImage {
 pub fn preview(recipe: &Recipe, side: u32) -> Result<Moving, String> {
     let mut frames = prepare(recipe, side)?;
     while frames.len() > 1 && frames.len() * frames[0].0.len() > BUDGET {
-        halve(&mut frames);
+        halve(&mut frames, |f| &mut f.1);
     }
     shown(frames).ok_or_else(|| t("Stiker tidak bisa dibuat.").into())
 }
 
-fn halve(frames: &mut Vec<(RgbaImage, u32)>) {
-    let ends: Vec<u32> = frames.iter().map(|f| f.1).collect();
+/// Every other picture goes, and the one before it is shown for as long as both.
+fn halve<T>(frames: &mut Vec<T>, end: impl Fn(&mut T) -> &mut u32) {
+    let ends: Vec<u32> = frames.iter_mut().map(|f| *end(f)).collect();
     let mut at = 0;
     frames.retain_mut(|f| {
         at += 1;
-        f.1 = *ends.get(at).unwrap_or(&f.1);
+        if let Some(later) = ends.get(at) {
+            *end(f) = *later;
+        }
         at % 2 == 1
     });
 }
@@ -402,7 +407,7 @@ pub fn make(recipe: &Recipe) -> Result<Made, String> {
             let over = limit as f32 / webp.len() as f32;
             quality = (quality * over.clamp(0.5, 0.85)).max(30.);
         } else if frames.len() > 8 {
-            halve(&mut frames);
+            halve(&mut frames, |f| &mut f.1);
         } else if quality > 5. {
             quality /= 2.;
         } else {
@@ -499,8 +504,9 @@ mod tests {
         assert_eq!((back.width, back.height, back.frames.len()), (200, 200, 5));
         assert!((450..=550).contains(&back.frames[4].until));
         // Above and below a wide picture nothing is drawn.
-        assert_eq!(back.frames[0].rgba[3], 0);
-        assert_eq!(back.frames[0].rgba[(100 * 200 + 100) * 4 + 3], 255);
+        let mut rgba = vec![0; 200 * 200 * 4];
+        assert!(back.frames[0].unpack(&mut rgba));
+        assert_eq!((rgba[3], rgba[(100 * 200 + 100) * 4 + 3]), (0, 255));
         std::fs::remove_dir_all(folder).unwrap();
     }
 
@@ -565,7 +571,9 @@ mod tests {
         assert!(found.frames.len() > 1);
         assert_eq!(found.frames.last().unwrap().until, 1000);
         let middle = (25 * 50 + 25) * 4;
-        assert_eq!(found.frames[0].rgba[middle..middle + 4], [255, 0, 0, 255]);
+        let mut rgba = vec![0; 50 * 50 * 4];
+        found.frames[0].unpack(&mut rgba);
+        assert_eq!(rgba[middle..middle + 4], [255, 0, 0, 255]);
         assert!(drawn(&bytes[..40], 50).is_none());
     }
 

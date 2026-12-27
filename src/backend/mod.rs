@@ -4,6 +4,7 @@ pub mod wa;
 
 use crate::lang::t;
 use crate::model::{Command, STATUS, UiUpdate};
+use crate::say;
 use crate::store::{MOST, PAGE, Store};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -29,6 +30,11 @@ pub(crate) fn handle_local(
             before: *before,
             focus: None,
             since: None,
+            messages: store.messages(chat, *before, PAGE)?,
+        }),
+        Command::Peek { chat, before } => updates(UiUpdate::Peeked {
+            chat: chat.clone(),
+            before: *before,
             messages: store.messages(chat, *before, PAGE)?,
         }),
         Command::LoadFrom { chat, target } => updates(UiUpdate::Messages {
@@ -79,6 +85,15 @@ pub(crate) fn handle_local(
                 favorites: store.favorites()?,
                 missed: store.missed_calls()?,
             });
+        }
+        Command::Export { chat, to } => {
+            let text = store.export(chat)?;
+            // Marked as UTF-8, or old programs show other letters.
+            let told = match std::fs::write(to, format!("\u{feff}{text}")) {
+                Ok(()) => t("Chat sudah diekspor.").into(),
+                Err(e) => say!("Chat tidak bisa diekspor: {e}", e),
+            };
+            updates(UiUpdate::Error(told));
         }
         Command::LoadShared { chat } => updates(UiUpdate::Shared(store.shared(chat)?)),
         Command::FindPeople { query } => updates(UiUpdate::People(store.find_people(query)?)),

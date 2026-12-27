@@ -69,6 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let app = ui_bridge::start(Box::new(DemoBackend::new(700)?), false)?;
     let make_sticker = app.sticker_for_test();
+    let lost_escape = app.escape_for_test();
     let window = &app.window;
     window.window().set_size(LogicalSize::new(1080., 720.));
     window
@@ -350,11 +351,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 b.invoke_set_filter(4);
             }
             83 => {
-                assert_eq!(
-                    b.get_results().row_count(),
-                    4,
-                    "one star and three from before"
-                );
+                // One star and three from before, and the photo of step 51 if that ran.
+                assert!((4..=5).contains(&b.get_results().row_count()));
                 save(&w, dir.join("20-starred.ppm"));
                 b.invoke_set_filter(3);
                 assert_eq!(b.get_chats().row_count(), 1, "one archived chat");
@@ -428,6 +426,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 b.invoke_open_info();
             }
             92 => {
+                // Its members come a moment after the rest.
+                if !b.get_info_admin() && patience > 0 {
+                    patience -= 1;
+                    step -= 1;
+                    return;
+                }
                 assert!(b.get_info_admin() && b.get_pinned_text() == "");
                 save(&w, dir.join("26-group.ppm"));
                 b.invoke_set_timer(86_400);
@@ -457,11 +461,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             120 => {
                 assert_eq!(b.get_info_name(), "Bagas");
                 assert_eq!(b.get_info_members().row_count(), 0);
+                assert!(b.get_info_common().row_count() > 1, "groups we share");
+                assert!(b.get_info_photo().size().width > 400, "a large photo");
                 save(&w, dir.join("41-member.ppm"));
                 b.invoke_view_photo_of(b.get_info_id(), b.get_info_name());
             }
             121 => {
-                assert!(b.get_viewing());
+                assert!(b.get_viewing() && !b.get_viewer_loading());
+                assert!(b.get_viewer_image().size().width > 400);
                 save(&w, dir.join("42-member-photo.ppm"));
                 type_text(&w, "\u{1b}");
                 assert!(!b.get_viewing() && b.get_info_open());
@@ -644,6 +651,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             108 => {
                 assert_eq!(b.get_selected_count(), 2);
+                assert_eq!(b.get_error(), "");
                 save(&w, dir.join("36-select.ppm"));
                 assert!(b.invoke_copy_selected().lines().count() >= 2);
                 assert!(!b.get_selecting());
@@ -737,7 +745,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 save(&w, dir.join("53-english-info.ppm"));
                 b.invoke_close_info();
                 b.invoke_open_settings();
-                b.set_settings_page(2);
+                b.set_settings_page(6);
             }
             144 => {
                 save(&w, dir.join("54-english-settings.ppm"));
@@ -1047,13 +1055,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             219 => {
                 save(&w, dir.join("85-settings-search.ppm"));
                 b.set_settings_query("".into());
-                b.set_settings_page(7);
+                b.set_shortcuts_open(true);
                 b.invoke_step_zoom(5);
             }
             220 => {
-                assert_eq!(b.get_settings().zoom, 105);
+                assert_eq!(b.get_settings().zoom, 110);
                 save(&w, dir.join("86-shortcuts.ppm"));
                 b.invoke_step_zoom(0);
+                b.set_shortcuts_open(false);
                 b.invoke_close_settings();
                 b.set_connection(walrust::ui_bridge::ui::Connection::Offline);
             }
@@ -1077,6 +1086,162 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 save(&w, dir.join("89-favourite.ppm"));
                 b.invoke_close_start();
                 b.invoke_set_filter(0);
+                b.invoke_open_chat("demo-5".into());
+            }
+            225 => {
+                let rows = b.get_rows();
+                let at = rows.iter().position(|r| r.media == 7).expect("an album");
+                assert_eq!(rows.row_data(at).unwrap().album_more, 4);
+                w.invoke_scroll_to_top(at as i32);
+            }
+            226 => {
+                save(&w, dir.join("90-album.ppm"));
+                let rows = b.get_rows();
+                let at = rows.iter().position(|r| r.media == 7).unwrap();
+                b.invoke_unfold(at as i32);
+                let rows = b.get_rows();
+                assert_eq!(rows.iter().filter(|r| r.media == 1).count(), 8);
+                let paper = rows.iter().position(|r| r.media == 2).unwrap();
+                b.invoke_open_media(paper as i32);
+                assert!(b.get_paper_open());
+            }
+            227 => {
+                if b.get_paper_state() == 0 && patience > 0 {
+                    patience -= 1;
+                    step -= 1;
+                    return;
+                }
+                assert_eq!(
+                    (b.get_paper_state(), b.get_paper_pages().row_count()),
+                    (1, 5)
+                );
+            }
+            228 => {
+                save(&w, dir.join("91-paper.ppm"));
+                b.invoke_close_paper();
+                assert!(!b.get_paper_open());
+                b.invoke_open_chat("demo-2".into());
+            }
+            229 => {
+                let film = b.get_rows().iter().position(|r| r.media == 3).unwrap();
+                b.invoke_open_media(film as i32);
+                assert!(b.get_film_open() && b.get_film_width() >= 0.);
+            }
+            230 => {}
+            231 => {
+                // Without a real video there is nothing to play.
+                if std::env::var_os("WALRUST_DEMO_FILM").is_some() {
+                    // Windows takes a moment to start it.
+                    if b.get_film_part() == 0. && patience > 0 {
+                        patience -= 1;
+                        step -= 1;
+                        return;
+                    }
+                    assert_eq!(b.get_film_state(), 1);
+                    assert!(b.get_film_part() > 0. && b.get_film_width() > 600.);
+                    b.invoke_seek_film(0.5, 0.);
+                    b.invoke_toggle_film();
+                }
+            }
+            232 => {
+                save(&w, dir.join("92-film.ppm"));
+                b.invoke_close_film();
+                assert!(!b.get_film_open());
+                b.invoke_hover_chat("demo-3".into(), true, 150.);
+            }
+            233 => {}
+            234 => {
+                assert!(b.get_peek_open() && !b.get_peek_pinned(), "a small look");
+                assert_eq!(b.get_peek_id(), "demo-3");
+                assert!((1..=6).contains(&b.get_peek_rows().row_count()));
+                save(&w, dir.join("93-hint.ppm"));
+                // One that left already must not close the look at another chat.
+                b.invoke_hover_chat("demo-1".into(), false, 0.);
+                assert!(b.get_peek_open());
+                b.invoke_hover_chat("demo-3".into(), false, 0.);
+                assert!(!b.get_peek_open());
+                // Alt and a click on a chat in the list.
+                let alt: slint::SharedString = slint::platform::Key::Alt.into();
+                let press = WindowEvent::KeyPressed { text: alt.clone() };
+                w.window().dispatch_event(press);
+                click(&w, 250., 420.);
+                w.window()
+                    .dispatch_event(WindowEvent::KeyReleased { text: alt });
+                assert!(b.get_peek_pinned(), "opened to stay");
+                assert_eq!(b.get_current_id(), "demo-2", "the open chat stays");
+                b.invoke_peek("demo-3".into());
+            }
+            235 => {}
+            236 => {
+                save(&w, dir.join("94-peek.ppm"));
+                rows = b.get_peek_rows().row_count();
+                let chats = b.get_chats();
+                let chat = chats.iter().find(|c| c.id == "demo-3").unwrap();
+                assert!(chat.unread > 0 && b.get_peek_unread(), "still unread");
+                assert!(b.get_peek_rows().iter().any(|r| r.unread));
+                b.invoke_peek_near_top();
+            }
+            237 => {
+                println!("peek: {rows} rows, then {}", b.get_peek_rows().row_count());
+                assert!(b.get_peek_rows().row_count() >= rows);
+                save(&w, dir.join("95-peek-older.ppm"));
+                b.invoke_peek_mark();
+            }
+            238 => {
+                assert!(!b.get_peek_unread(), "marked because it was asked for");
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_peek_open(), "Escape closes it");
+                assert_eq!(b.get_current_id(), "demo-2");
+                b.invoke_open_info();
+            }
+            239 => {
+                assert!(b.get_info_open());
+                lost_escape();
+            }
+            240 => {
+                assert!(!b.get_info_open(), "Escape works without the focus");
+                let rows = b.get_rows();
+                let paper = rows.iter().position(|r| r.media == 2).unwrap();
+                w.invoke_scroll_to_top(paper as i32);
+            }
+            241 => {
+                save(&w, dir.join("96-document.ppm"));
+                let rows = b.get_rows();
+                let place = rows.iter().find(|r| r.media == 6).unwrap();
+                let at = rows.iter().position(|r| r.media == 6).unwrap();
+                b.invoke_draw_place(place.media_id);
+                w.invoke_scroll_to_top(at as i32);
+            }
+            242 => {
+                save(&w, dir.join("97-map.ppm"));
+                w.global::<Palette>().set_color_scheme(ColorScheme::Dark);
+                b.invoke_peek("demo-0".into());
+            }
+            243 => {}
+            244 => {
+                save(&w, dir.join("98-peek-dark.ppm"));
+                w.global::<Palette>().set_color_scheme(ColorScheme::Light);
+                b.invoke_close_peek();
+                b.invoke_open_chat("demo-6".into());
+            }
+            245 => {
+                let rows = b.get_rows();
+                let at = rows.iter().position(|r| r.media == 7).expect("two");
+                assert_eq!(rows.row_data(at).unwrap().album.row_count(), 2);
+                w.invoke_scroll_to_top(at as i32);
+            }
+            246 => {
+                save(&w, dir.join("99-two.ppm"));
+                b.invoke_open_chat("demo-7".into());
+            }
+            247 => {
+                let rows = b.get_rows();
+                let at = rows.iter().position(|r| r.media == 7).expect("three");
+                assert_eq!(rows.row_data(at).unwrap().album.row_count(), 3);
+                w.invoke_scroll_to_top(at as i32);
+            }
+            248 => {
+                save(&w, dir.join("99-three.ppm"));
                 step = 15;
             }
             _ => slint::quit_event_loop().expect("event loop is running"),

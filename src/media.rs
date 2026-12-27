@@ -3,6 +3,7 @@ use crate::lang::t;
 use crate::model::{Kind, Media, Picture};
 use crate::say;
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits, codecs::jpeg::JpegEncoder};
+use std::collections::HashSet;
 use std::io::{self, BufRead, Cursor, Seek};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -37,7 +38,12 @@ fn shrink(image: DynamicImage, side: u32) -> DynamicImage {
     if image.width().max(image.height()) <= side {
         return image;
     }
-    image.thumbnail(side, side)
+    // Quickly to about the size, then carefully: the quick way alone looks jagged.
+    let near = match image.width().max(image.height()) > side * 3 {
+        true => image.thumbnail(side * 2, side * 2),
+        false => image,
+    };
+    near.resize(side, side, image::imageops::FilterType::CatmullRom)
 }
 
 /// Transparent parts become white, as in WhatsApp.
@@ -144,7 +150,7 @@ pub fn dark(row: i64) -> Picture {
 /// A profile photo, for beside a name.
 pub fn load_avatar(jpeg: &[u8]) -> Option<Picture> {
     let image = decode(Cursor::new(jpeg)).ok()?;
-    Some(picture(0, image, 96))
+    Some(picture(0, image, 128))
 }
 
 /// The middle of a photo as WhatsApp takes it for a profile.
@@ -155,8 +161,8 @@ pub fn profile_photo(file: &Path) -> Result<Vec<u8>, String> {
     let (x, y) = ((image.width() - side) / 2, (image.height() - side) / 2);
     let image = image.to_rgb8();
     let square = image::imageops::crop_imm(&image, x, y, side, side).to_image();
-    let small = image::imageops::thumbnail(&square, side.min(640), side.min(640));
-    jpeg(&small, 85).map_err(|e| say!("Foto tidak bisa disiapkan: {e}", e))
+    let small = shrink(DynamicImage::ImageRgb8(square), 640).into_rgb8();
+    jpeg(&small, 88).map_err(|e| say!("Foto tidak bisa disiapkan: {e}", e))
 }
 
 /// Saves the photo `from` as a JPEG with sides of at most `side`.
@@ -211,6 +217,11 @@ pub fn card_thumbnail(card: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// A picture that is kept with its message instead of in a file.
+pub fn map_photo(map: Picture) -> Option<Vec<u8>> {
+    let map = image::RgbImage::from_raw(map.width, map.height, map.rgb)?;
+    jpeg(&map, 78).ok()
+}
+
 pub fn load_card(row: i64, jpeg: &[u8], side: u32) -> Option<Picture> {
     Some(picture(row, decode(Cursor::new(jpeg)).ok()?, side))
 }
@@ -355,6 +366,10 @@ pub fn prepare_document(folder: &Path, source: &Path) -> Result<Media, String> {
         size,
         file,
         name,
+        seconds: match mime == "application/pdf" {
+            true => crate::pdf::pages(&path),
+            false => 0,
+        },
         ..Media::default()
     })
 }
@@ -409,6 +424,31 @@ fn mime(name: &str) -> &'static str {
 pub fn extension(name: &str) -> String {
     let end = name.rsplit_once('.').map_or("", |(_, end)| end);
     end.to_lowercase()
+}
+
+/// The user's folder for downloads, wherever they moved it to.
+pub fn downloads() -> Option<PathBuf> {
+    use windows::Storage::UserDataPaths;
+    let paths = UserDataPaths::GetDefault().and_then(|p| p.Downloads());
+    let folder = PathBuf::from(paths.ok()?.to_string());
+    folder.is_dir().then_some(folder)
+}
+
+/// A name in `folder` that nothing has yet, also none of `taken`, which it joins.
+pub fn free_name(folder: &Path, name: &str, taken: &mut HashSet<PathBuf>) -> PathBuf {
+    let (stem, end) = match name.rsplit_once('.') {
+        Some((stem, end)) if !stem.is_empty() => (stem, format!(".{end}")),
+        _ => (name, String::new()),
+    };
+    let names = (1..).map(|i| match i {
+        1 => folder.join(name),
+        i => folder.join(format!("{stem} ({i}){end}")),
+    });
+    let mut free = names.filter(|path| !path.exists() && !taken.contains(path));
+    let path = free.next().unwrap_or_else(|| folder.join(name));
+    drop(free);
+    taken.insert(path.clone());
+    path
 }
 
 /// Whether a received file may be opened with a click. Programs, scripts, shortcuts and
@@ -540,6 +580,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    #[test]
+    fn kept_files_never_replace_others() {
+        let folder = folder("keep");
+        std::fs::write(folder.join("nota.pdf"), "").unwrap();
+        let mut taken = HashSet::new();
+        let mut name = |n| {
+            let path = free_name(&folder, n, &mut taken);
+            path.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        assert_eq!(name("nota.pdf"), "nota (2).pdf");
+        assert_eq!(name("nota.pdf"), "nota (3).pdf");
+        assert_eq!(name("README"), "README");
+        assert_eq!(name("README"), "README (2)");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

@@ -52,7 +52,11 @@ export struct ResultRow { chat: string, name: string, preview: string, time: str
 export struct CallRow { kind: int, chat: string, name: string, initials: string, tint: int, time: string, what: string, mine: bool, video: bool, missed: bool, group: bool }
 // A file about to be sent, `kind` as in `Signs`.
 export struct AttachRow { name: string, detail: string, kind: int, picture: image }
+// A group that someone else is in too, with its community if it has one.
+export struct CommonRow { id: string, name: string, initials: string, tint: int, people: string, parent: string, parent-name: string, parent-initials: string, parent-tint: int }
 export struct SpotRow { name: string, address: string }
+// One photo or video of an album.
+export struct AlbumTile { id: int, video: bool, info: string }
 export struct MessageRow {
     // Not empty: a day separator, and nothing else is set but `unread`, which makes it a mark.
     day: string, unread: bool,
@@ -69,12 +73,16 @@ export struct MessageRow {
     link-shape: int, link-ratio: float, link-title: string, link-text: string, link-site: string, link-url: string,
     // -1 failed, 0 pending, 1 sent, 2 delivered, 3 read
     has-text: bool,
-    // 0 none, 1 photo, 2 document, 3 video, 4 sound, 5 sticker, 6 a place. Sizes are for a photo, before it is made to fit.
+    // 0 none, 1 photo, 2 document, 3 video, 4 sound, 5 sticker, 6 a place, 7 an album. Sizes are for a photo, before it is made to fit.
     media: int, media-id: int, media-width: float, media-height: float, file-name: string, file-info: string,
+    // What its name ends with, in capitals, and how many lines the name takes.
+    file-kind: string, file-lines: int,
     // Of a sticker: it has a sound, and it is saved. Of a place: where to look at it.
     sounds: bool, kept: bool, place: string,
     poll-many: bool, poll-lines: int, poll-options: [PollRow],
     status: int, edited: bool, can-edit: bool, poll: bool, can-forward: bool, actionable: bool, forwarded: bool, starred: bool, reactions: string, spoken: string, focused: bool,
+    // The first of an album, and how many more there are.
+    album: [AlbumTile], album-more: int,
 }
 // state: 0 loading, 1 shown, 2 failed
 // `rough`: a small preview, until the file itself is downloaded.
@@ -98,6 +106,8 @@ export struct Settings {
     // What is downloaded without a click.
     auto-photos: bool, auto-audio: bool, auto-videos: bool, auto-documents: bool,
     camera: bool, location: bool, microphone: bool,
+    // The last messages of a chat while the pointer rests on it.
+    peek: bool,
 }
 // Colours made from the chosen one, for light and dark.
 export struct Look {
@@ -162,6 +172,7 @@ export global Bridge {
     in-out property <bool> settings-open;
     // -1 for the list of pages
     in-out property <int> settings-page: -1;
+    in-out property <bool> shortcuts-open;
 
     in property <bool> ai-ready;
     in property <[string]> languages;
@@ -302,10 +313,68 @@ export global Bridge {
     callback join-branch(id: string);
     callback make-community(name: string, about: string);
 
+    // A look at a chat without opening it: small while the pointer rests on it, or pinned.
+    in property <bool> peek-open;
+    in property <bool> peek-pinned;
+    in property <bool> peek-loading;
+    in property <length> peek-y;
+    in property <string> peek-id;
+    in property <string> peek-name;
+    in property <string> peek-initials;
+    in property <int> peek-tint;
+    in property <bool> peek-unread;
+    in property <[MessageRow]> peek-rows;
+    // Counted up when another chat is there to be seen.
+    in property <int> peek-shown;
+    callback hover-chat(id: string, on: bool, y: length);
+    callback peek(id: string);
+    callback peek-near-top();
+    callback peek-mark();
+    callback open-peeked();
+    callback close-peek();
+    // The map for a message about a place.
+    callback draw-place(id: int);
+    // Into the folder for downloads.
+    callback keep-media(row: int);
+
     // Several messages at once.
     in property <bool> selecting;
     in property <int> selected-count;
     callback start-select(row: int);
+    callback open-item(id: int);
+    // A video: 0 loading, 1 played or paused, 2 not playable, 3 over. Its pictures are in
+    // `viewer-image`, drawn for as many pixels as `film-width` and `film-height` say.
+    in property <bool> film-open;
+    in property <int> film-state;
+    in property <bool> film-paused;
+    in property <float> film-part;
+    in property <string> film-time;
+    in property <string> film-from;
+    in property <string> film-caption;
+    in property <float> film-volume: 1;
+    in property <bool> film-full;
+    in-out property <float> film-width;
+    in-out property <float> film-height;
+    callback close-film();
+    callback toggle-film();
+    callback seek-film(part: float, by: float);
+    callback change-film-volume(volume: float);
+    callback show-film-full(full: bool);
+    callback film-tick();
+    callback film-fits();
+    callback save-film();
+    callback film-outside();
+    // A PDF file: how high each page is for its width, and 0 loading, 1 shown, 2 not readable.
+    in property <bool> paper-open;
+    in property <string> paper-name;
+    in property <[float]> paper-pages;
+    in property <int> paper-state;
+    in property <int> paper-version;
+    pure callback paper-page(index: int, width: float, version: int) -> image;
+    callback close-paper();
+    callback save-paper();
+    callback paper-outside();
+    callback unfold(row: int);
     callback toggle-select(row: int);
     callback stop-select();
     callback copy-selected() -> string;
@@ -392,6 +461,13 @@ export global Bridge {
     // Like `picture`, for the photo of a person or group. Empty without one.
     in property <int> avatar-version;
     pure callback avatar(id: string, version: int) -> image;
+    // A picture in the size it is shown in, in pixels of the screen.
+    pure callback fine(photo: image, width: float, height: float, whole: bool, corner: float) -> image;
+    // A part of it, given as shares of its width and height.
+    pure callback fine-part(photo: image, x: float, y: float, w: float, h: float, width: float, height: float) -> image;
+    // A sharper one is on its way.
+    in property <bool> viewer-loading;
+    callback viewer-sharpen();
     callback view-avatar();
     // The photo in the viewer belongs to a message.
     in property <bool> viewer-can-save;
@@ -422,6 +498,8 @@ export global Bridge {
     in property <string> info-name;
     in property <string> info-number;
     in property <string> info-initials;
+    // Round and large; empty until it is loaded.
+    in property <image> info-photo;
     in property <int> info-tint;
     in property <bool> info-is-group;
     // The name comes from the address book.
@@ -462,6 +540,12 @@ export global Bridge {
     callback open-members();
     callback close-members();
     callback find-member(text: string);
+    // Groups we share with this person.
+    in property <[CommonRow]> info-common;
+    in property <bool> info-muted;
+    in property <bool> info-favorite;
+    callback toggle-favorite(id: string);
+    callback export-chat(id: string);
     in property <bool> info-admin;
     in property <int> info-timer;
     callback member-action(id: string, action: string);
@@ -569,6 +653,7 @@ export global Bridge {
     callback play(row: int);
     callback seek(part: float);
     callback next-speed();
+    callback step-speed(faster: bool);
     callback tick();
     callback record();
     callback record-cancel();

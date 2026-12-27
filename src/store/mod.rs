@@ -5,9 +5,9 @@ mod tests;
 
 use crate::lang::t;
 use crate::model::{
-    Chat, Community, Cursor, Kept, Kind, Media, MediaInfo, Member, Mention, Message, MessageKey,
-    NewMessage, Outcome, Paper, PastCall, Pinned, Place, Poll, PollOption, Preview, Quote, STATUS,
-    STICKERS, Settings, Span, Status, Sticker, Theme,
+    Chat, Common, Community, Cursor, Kept, Kind, Media, MediaInfo, Member, Mention, Message,
+    MessageKey, NewMessage, Outcome, Paper, PastCall, Pinned, Place, Poll, PollOption, Preview,
+    Quote, STATUS, STICKERS, Settings, Span, Status, Sticker, Theme,
 };
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::path::Path;
@@ -377,6 +377,92 @@ impl Store {
         Ok(found)
     }
 
+    /// One group with this person: enough to be allowed to see their photo.
+    pub fn common_group(&self, person: &str) -> Result<Option<String>> {
+        self.db
+            .prepare_cached("SELECT chat FROM members WHERE person = ?1 LIMIT 1")?
+            .query_row([person], |r| r.get(0))
+            .optional()
+    }
+
+    pub fn is_community(&self, id: &str) -> Result<bool> {
+        self.db
+            .prepare_cached(
+                "SELECT 1 FROM chats WHERE parent = ?1 OR (id = ?1 AND community = ?2) LIMIT 1",
+            )?
+            .exists(params![id, Community::Itself as i64])
+    }
+
+    /// Groups that both we and `person` are in, by name.
+    pub fn common_groups(&self, person: &str) -> Result<Vec<Common>> {
+        const NAMED: usize = 8;
+        let mut found = self
+            .db
+            .prepare_cached(
+                "SELECT c.id, c.name FROM members m JOIN chats c ON c.id = m.chat
+                 WHERE m.person = ?1 AND c.is_group AND c.name <> ''",
+            )?
+            .query_map([person], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<(String, String)>>>()?;
+        found.sort_by_cached_key(|(_, name)| by_name(name));
+        let own = self.me.borrow().clone();
+        let mut some = self
+            .db
+            .prepare_cached("SELECT person, address FROM members WHERE chat = ?1 LIMIT 40")?;
+        let mut common = vec![];
+        for (id, _) in found {
+            let people = some
+                .query_map([&id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<(String, String)>>>()?;
+            let others = people
+                .iter()
+                .filter(|(p, address)| !own.contains(p) && !own.contains(address));
+            let mut names = others
+                .map(|(p, _)| self.person_name(p))
+                .collect::<Result<Vec<_>>>()?;
+            names.sort_by_cached_key(|n| by_name(n));
+            names.truncate(NAMED);
+            names.push(t("Kamu").into());
+            common.push(Common {
+                id,
+                people: names.join(", "),
+            });
+        }
+        Ok(common)
+    }
+
+    pub fn is_me(&self, id: &str) -> bool {
+        self.me.borrow().iter().any(|own| own == id)
+    }
+
+    /// The whole chat as text, the oldest message first.
+    pub fn export(&self, chat: &str) -> Result<String> {
+        let mut pages = vec![];
+        let mut before = None;
+        loop {
+            let page = self.messages(chat, before, 500)?;
+            let Some(first) = page.first() else { break };
+            before = Some(first.cursor);
+            let mut text = String::new();
+            for m in page.iter().filter(|m| !m.revoked) {
+                let time = chrono::DateTime::from_timestamp(m.cursor.timestamp, 0);
+                let time = time.unwrap_or_default().with_timezone(&chrono::Local);
+                let who = match m.key.from_me() {
+                    true => t("Kamu"),
+                    false => &m.sender_name,
+                };
+                let body = match m.kind {
+                    Kind::Text => m.body.clone(),
+                    kind => crate::view::one_line(kind, &m.body),
+                };
+                text += &format!("{} - {who}: {body}\r\n", time.format("%Y-%m-%d %H:%M"));
+            }
+            pages.push(text);
+        }
+        pages.reverse();
+        Ok(pages.concat())
+    }
+
     /// Groups whose size is unknown.
     pub fn groups_to_count(&self) -> Result<Vec<String>> {
         self.db
@@ -672,6 +758,7 @@ impl Store {
                 "camera" => found.camera = value != 0,
                 "location" => found.location = value != 0,
                 "microphone" => found.microphone = value != 0,
+                "peek" => found.peek = value != 0,
                 "font" => found.font = value as i32,
                 "text_size" => found.text_size = value.clamp(80, 160) as u32,
                 _ => {}
@@ -690,7 +777,7 @@ impl Store {
              ('blink', ?18), ('zoom', ?19), ('camera', ?20), ('location', ?21),
              ('microphone', ?22), ('cards', ?23), ('quality', ?24),
              ('auto_photos', ?25), ('auto_audio', ?26), ('auto_videos', ?27),
-             ('auto_documents', ?28)",
+             ('auto_documents', ?28), ('peek', ?29)",
             params![
                 s.theme as i64,
                 s.notify,
@@ -719,7 +806,8 @@ impl Store {
                 s.auto_photos,
                 s.auto_audio,
                 s.auto_videos,
-                s.auto_documents
+                s.auto_documents,
+                s.peek
             ],
         )?;
         Ok(())
@@ -797,7 +885,7 @@ impl Store {
         Ok(())
     }
 
-    fn row_of(&self, key: &MessageKey) -> Result<Option<i64>> {
+    pub fn row_of(&self, key: &MessageKey) -> Result<Option<i64>> {
         self.db
             .prepare_cached("SELECT row FROM messages WHERE chat = ?1 AND sender = ?2 AND id = ?3")?
             .query_row(params![key.chat, key.sender, key.id], |r| r.get(0))
@@ -1234,11 +1322,29 @@ impl Store {
     pub fn set_place(&self, key: &MessageKey, place: Place) -> Result<()> {
         if let Some(row) = self.row_of(key)? {
             self.db.execute(
-                "INSERT OR REPLACE INTO places (message, north, east) VALUES (?1, ?2, ?3)",
+                "INSERT INTO places (message, north, east) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (message) DO UPDATE SET north = excluded.north, east = excluded.east",
                 params![row, place.north, place.east],
             )?;
         }
         Ok(())
+    }
+
+    /// Keeps a drawing of the map there. Does nothing if the message is about no place.
+    pub fn set_map(&self, row: i64, jpeg: &[u8]) -> Result<()> {
+        self.db.execute(
+            "UPDATE places SET map = ?2 WHERE message = ?1",
+            params![row, jpeg],
+        )?;
+        Ok(())
+    }
+
+    /// Empty if there is none yet; `None` if the message is about no place.
+    pub fn map(&self, row: i64) -> Result<Option<Vec<u8>>> {
+        self.db
+            .prepare_cached("SELECT map FROM places WHERE message = ?1")?
+            .query_row([row], |r| r.get(0))
+            .optional()
     }
 
     pub fn place(&self, row: i64) -> Result<Option<Place>> {

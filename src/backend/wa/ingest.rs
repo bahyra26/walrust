@@ -397,7 +397,12 @@ impl Ingest<'_> {
     fn poll(&self, key: &MessageKey, m: &wa::Message, secret: Option<&[u8]>) -> Result<()> {
         let base = m.get_base_message();
         if let Some((place, _)) = super::cards::place(base) {
-            return self.store.set_place(key, place);
+            self.store.set_place(key, place)?;
+            if let (Some(map), Some(row)) = (super::cards::place_map(base), self.store.row_of(key)?)
+            {
+                self.store.set_map(row, map)?;
+            }
+            return Ok(());
         }
         let Some(poll) = super::cards::poll(base) else {
             return Ok(());

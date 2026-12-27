@@ -10,6 +10,7 @@ pub mod map;
 pub mod media;
 pub mod model;
 pub mod net;
+pub mod pdf;
 pub mod place;
 pub mod single;
 pub mod sticker;

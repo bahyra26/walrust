@@ -1,4 +1,4 @@
-import { IconButton } from "theme.slint";
+import { IconButton, Spinner } from "theme.slint";
 import { ActionMenu, Glyphs } from "menu.slint";
 import { Bridge } from "bridge.slint";
 
@@ -17,6 +17,7 @@ export component Viewer inherits Rectangle {
     function reset() { root.zoom = 1; root.pan-x = 0px; root.pan-y = 0px; }
     function scale(by: float) {
         root.zoom = clamp(root.zoom * by, 1, 6);
+        if root.zoom > 1 && root.message { Bridge.viewer-sharpen(); }
         if root.zoom == 1 { root.pan-x = 0px; root.pan-y = 0px; }
     }
     function do(action: string) { Bridge.viewer-do(action); }
@@ -81,17 +82,27 @@ export component Viewer inherits Rectangle {
             room := Rectangle {
                 vertical-stretch: 1;
                 clip: true;
-                property <float> fit: min(1, (self.width - 32px) / max(1px, picture.source.width * 1px), (self.height - 16px) / max(1px, picture.source.height * 1px));
-                picture := Image {
+                property <image> photo: Bridge.viewer-image;
+                // As large as fits, so that nothing jumps when the sharp one replaces the preview.
+                property <length> most: root.message ? 100000px : 640px;
+                property <float> fit: min(min(self.width - 32px, self.most) / max(1px, self.photo.width * 1px), min(self.height - 16px, self.most) / max(1px, self.photo.height * 1px));
+                picture := Rectangle {
                     x: (parent.width - self.width) / 2 + root.pan-x;
                     y: (parent.height - self.height) / 2 + root.pan-y;
-                    width: self.source.width * 1px * room.fit * root.zoom;
-                    height: self.source.height * 1px * room.fit * root.zoom;
-                    source: Bridge.viewer-image;
-                    image-fit: contain;
-                    image-rendering: smooth;
+                    width: max(1px, room.photo.width * 1px * room.fit * root.zoom);
+                    height: max(1px, room.photo.height * 1px * room.fit * root.zoom);
+                }
+                // Only what can be seen of it is drawn.
+                if room.photo.width > 0: Image {
+                    x: max(0px, picture.x);
+                    y: max(0px, picture.y);
+                    width: max(1px, min(room.width, picture.x + picture.width) - self.x);
+                    height: max(1px, min(room.height, picture.y + picture.height) - self.y);
+                    source: Bridge.fine-part(room.photo, (self.x - picture.x) / picture.width, (self.y - picture.y) / picture.height, self.width / picture.width, self.height / picture.height, self.width / 1phx, self.height / 1phx);
+                    image-fit: fill;
                     accessible-label: Bridge.viewer-caption == "" ? @tr("Foto") : Bridge.viewer-caption;
                 }
+                if Bridge.viewer-loading: Rectangle { width: 66px; height: 66px; border-radius: 33px; background: #00000070; Spinner { } }
                 // Drags a photo that is larger than the window; beside it, a click closes.
                 touch := TouchArea {
                     property <length> from-x;

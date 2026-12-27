@@ -50,6 +50,25 @@ fn card_of(url: &str) -> crate::model::Preview {
     }
 }
 
+/// Made up: the demo asks nothing on the internet.
+fn streets(middle: Place, zoom: u8, width: u32, height: u32) -> Picture {
+    let street = |x: u32, y: u32| (x + y / 3) % 140 < 9 || (y + x / 5) % 110 < 7;
+    let shade = (middle.east as u32 / 1000 + u32::from(zoom)) % 12;
+    let dots = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+    let rgb = dots.flat_map(|(x, y)| match street(x + shade * 20, y) {
+        true => [250, 250, 246],
+        false => [214, 224, 210],
+    });
+    Picture {
+        row: 0,
+        width,
+        height,
+        rgb: rgb.collect(),
+        preview: false,
+        full: false,
+    }
+}
+
 fn landscape(row: i64, width: u32, height: u32) -> Picture {
     let mut rgb = Vec::with_capacity((width * height * 3) as usize);
     let (w, h) = (width as f32, height as f32);
@@ -108,10 +127,7 @@ fn face(side: u32, hash: &str, moves: bool) -> Moving {
             rgba.extend(shown.map(|c| (f32::from(c) * cover) as u8));
             rgba.push((255. * cover) as u8);
         }
-        Frame {
-            rgba,
-            until: (i + 1) * 80,
-        }
+        Frame::new(&rgba, (i + 1) * 80)
     };
     Moving {
         width: side,
@@ -222,10 +238,27 @@ impl DemoBackend {
                 let document = Media {
                     name: "Susunan acara.pdf".into(),
                     size: 1_240_000,
+                    seconds: 5,
                     ..Media::default()
                 };
                 s.insert_message(&file(0, "Tempatnya kayak gini", Kind::Image, photo))?;
                 s.insert_message(&file(1, &document.name.clone(), Kind::Document, document))?;
+                // Sent together: they are shown as one.
+                let together = match c {
+                    5 => 7,
+                    6 => 2,
+                    7 => 3,
+                    _ => 0,
+                };
+                for i in 10..10 + together {
+                    let photo = Media {
+                        width: 1200,
+                        height: 1600,
+                        size: 310_000,
+                        ..Media::default()
+                    };
+                    s.insert_message(&file(i, "", Kind::Image, photo))?;
+                }
                 let of = |mime: &str, seconds, width, height| Media {
                     mime: mime.into(),
                     size: 3_400_000,
@@ -556,6 +589,13 @@ impl DemoBackend {
             }
             Command::LoadPicture { row, side, full } => {
                 let Some(media) = self.store.media(row)? else {
+                    if let Some(map) = self.store.map(row)? {
+                        updates(match crate::media::load_card(row, &map, side * 2) {
+                            Some(map) => UiUpdate::Picture(map),
+                            None => UiUpdate::PictureFailed(row),
+                        });
+                        return Ok(());
+                    }
                     let card = self.store.preview(row)?.filter(|c| c.width > 0);
                     updates(match card {
                         Some(c) => {
@@ -630,6 +670,7 @@ impl DemoBackend {
                         blocked,
                     }),
                     ChatAction::Delete => self.store.delete_chat(&chat)?,
+                    ChatAction::Clear => self.store.clear_chat(&chat)?,
                     ChatAction::Timer(seconds) => self.store.set_expiration(&chat, seconds)?,
                     ChatAction::Rename(name) => self.store.upsert_chat(&chat, &name, true)?,
                     ChatAction::Leave
@@ -667,6 +708,7 @@ impl DemoBackend {
                         "Sibuk, chat dulu ya".into()
                     },
                     members,
+                    common: self.store.common_groups(&id)?,
                     timer,
                     id,
                     blocked: false,
@@ -888,21 +930,16 @@ impl DemoBackend {
                 width,
                 height,
             } => {
-                let street = |x: u32, y: u32| (x + y / 3) % 140 < 9 || (y + x / 5) % 110 < 7;
-                let shade = (middle.east as u32 / 1000 + u32::from(zoom)) % 12;
-                let dots = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
-                let rgb = dots.flat_map(|(x, y)| match street(x + shade * 20, y) {
-                    true => [250, 250, 246],
-                    false => [214, 224, 210],
-                });
-                updates(UiUpdate::Map(Some(Picture {
-                    row: 0,
-                    width,
-                    height,
-                    rgb: rgb.collect(),
-                    preview: false,
-                    full: false,
-                })));
+                updates(UiUpdate::Map(Some(streets(middle, zoom, width, height))));
+                return Ok(());
+            }
+            Command::DrawPlace { row } => {
+                if let Some(place) = self.store.place(row)? {
+                    let map = streets(place, 16, 660, 340);
+                    let jpeg = crate::media::map_photo(map.clone()).unwrap_or_default();
+                    self.store.set_map(row, &jpeg)?;
+                    updates(UiUpdate::Picture(Picture { row, ..map }));
+                }
                 return Ok(());
             }
             Command::SearchPlace(_) | Command::Nearby(_) => {
@@ -937,6 +974,10 @@ impl DemoBackend {
                     id,
                 };
                 self.store.set_place(&key, place)?;
+                if let Some(row) = self.store.row_of(&key)? {
+                    let map = crate::media::map_photo(streets(place, 16, 660, 340));
+                    self.store.set_map(row, &map.unwrap_or_default())?;
+                }
                 chat
             }
             Command::LoadCommunity { id } => {
@@ -995,6 +1036,18 @@ impl DemoBackend {
                 updates(UiUpdate::Started(id.clone()));
                 id
             }
+            // Something to read, the same in every document.
+            Command::PlayFile { row }
+                if self
+                    .store
+                    .message_at(row)?
+                    .is_some_and(|m| m.kind == Kind::Document) =>
+            {
+                let path = std::env::temp_dir().join("walrust-demo.pdf");
+                let _ = std::fs::write(&path, crate::pdf::sample(5));
+                updates(UiUpdate::Play { row, path });
+                return Ok(());
+            }
             // A real video for the window test, where there is one.
             Command::PlayFile { row } if std::env::var_os(FILM).is_some() => {
                 let path = std::env::var_os(FILM).unwrap_or_default().into();
@@ -1030,12 +1083,14 @@ impl DemoBackend {
                 updates(UiUpdate::Connection(Connection::LoggedOut));
                 return Ok(());
             }
-            _ => {
+            Command::Edit { .. } | Command::Revoke { .. } => {
                 updates(UiUpdate::Error(
                     "Hanya pesan sendiri yang bisa diubah.".into(),
                 ));
                 return Ok(());
             }
+            // Of no use here.
+            _ => return Ok(()),
         };
         updates(UiUpdate::ChatsChanged(vec![chat]));
         Ok(())

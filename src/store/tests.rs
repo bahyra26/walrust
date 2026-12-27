@@ -245,8 +245,8 @@ fn history_from_earlier_versions_is_kept() {
         let kept = s.messages("a", None, PAGE).unwrap();
         assert!(!kept[0].forwarded && kept[1].media.is_none());
         assert_eq!(bodies(kept), ["halo", ""]);
-        // Every earlier version missed something the phone still has.
-        assert!(s.has_todo("resync").unwrap());
+        // Every version before the tenth missed something the phone still has.
+        assert_eq!(s.has_todo("resync").unwrap(), version < 10);
         s.todo_done("resync").unwrap();
         drop(s);
         let s = Store::open(&path).unwrap();
@@ -430,6 +430,13 @@ fn polls_tell_who_voted_and_places_where() {
     assert_eq!(first.voters.len(), 1);
     assert_eq!(first.voters[0].name, "Dina");
     assert_eq!(found[1].place, Some(at));
+    // The map stays when the same place is told again.
+    let row = found[1].cursor.row;
+    assert_eq!(s.map(row).unwrap(), Some(vec![]));
+    s.set_map(row, b"map").unwrap();
+    s.set_place(&place.key, at).unwrap();
+    assert_eq!(s.map(row).unwrap().as_deref(), Some(&b"map"[..]));
+    assert_eq!(s.map(found[0].cursor.row).unwrap(), None);
 }
 
 #[test]
@@ -498,4 +505,45 @@ fn missed_calls_are_new_until_the_list_is_seen() {
     assert_eq!(ids, ["628@s.whatsapp.net"]);
     s.set_favorite("628@s.whatsapp.net", false).unwrap();
     assert!(s.favorites().unwrap().is_empty());
+}
+
+#[test]
+fn shared_groups_are_listed_with_their_members() {
+    let s = store();
+    s.set_me(&["me".into()]);
+    for (id, name) in [("g2@g.us", "Zumba"), ("g1@g.us", "Arisan"), ("g3@g.us", "")] {
+        s.upsert_chat(id, name, true).unwrap();
+        let person = |id: &str| Member {
+            id: id.into(),
+            ..Member::default()
+        };
+        s.set_member_list(id, &[person("me"), person("ayu"), person("budi")])
+            .unwrap();
+    }
+    s.upsert_chat("g4@g.us", "Tanpa Ayu", true).unwrap();
+    s.set_person("ayu", "Ayu").unwrap();
+    s.set_person("budi", "Budi").unwrap();
+    let common = s.common_groups("ayu").unwrap();
+    let ids: Vec<_> = common.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(ids, ["g1@g.us", "g2@g.us"], "by name, and none without one");
+    assert_eq!(common[0].people, format!("Ayu, Budi, {}", t("Kamu")));
+    assert!(s.common_groups("someone").unwrap().is_empty());
+    assert!(s.common_group("ayu").unwrap().is_some());
+    assert!(s.common_group("someone").unwrap().is_none());
+}
+
+#[test]
+fn a_chat_is_exported_from_its_first_message_on() {
+    let s = store();
+    // More than one page.
+    for i in 0..1203 {
+        s.insert_message(&msg("x", &format!("m{i}"), i, &format!("pesan {i}")))
+            .unwrap();
+    }
+    let text = s.export("a").unwrap();
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 1203);
+    assert!(lines[0].ends_with(": pesan 0") && lines[1202].ends_with(": pesan 1202"));
+    s.clear_chat("a").unwrap();
+    assert_eq!(s.export("a").unwrap(), "");
 }

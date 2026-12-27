@@ -1,4 +1,4 @@
-import { Theme, IconButton, TextButton } from "theme.slint";
+import { Theme, IconButton, TextButton, Fine } from "theme.slint";
 import { ActionMenu, Glyphs } from "menu.slint";
 import { Bridge, ComposerMode } from "bridge.slint";
 
@@ -66,7 +66,7 @@ export component Composer inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12px;
                     padding-right: 8px;
-                    if Bridge.card-image.width > 0: Image { width: 72px; height: 72px; source: Bridge.card-image; image-fit: cover; image-rendering: smooth; accessible-role: none; }
+                    if Bridge.card-image.width > 0: Fine { width: 72px; height: 72px; photo: Bridge.card-image; }
                     VerticalLayout {
                         horizontal-stretch: 1;
                         padding-left: Bridge.card-image.width > 0 ? 0px : 14px;

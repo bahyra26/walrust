@@ -1,0 +1,71 @@
+; Makes dist\walrust-setup.exe: iscc /DVersion=1.2.3 scripts\installer.iss
+; For one user, so that no administrator is needed and Walrust can update itself.
+#ifndef Version
+  #error Give the version: /DVersion=1.2.3
+#endif
+[Setup]
+AppId={{6C0B5A0E-52C5-4B0B-9F0E-57A1B2C5D6E1}
+AppName=Walrust
+AppVersion={#Version}
+AppPublisher=Walrust (open source)
+AppPublisherURL=https://bahyra26.github.io/walrust/
+AppSupportURL=https://github.com/bahyra26/walrust/issues
+VersionInfoVersion={#Version}
+DefaultDirName={localappdata}\Programs\Walrust
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+; Videos and the camera need what Windows has since this version.
+MinVersion=10.0.15063
+SourceDir=..
+OutputDir=dist
+OutputBaseFilename=walrust-setup
+SetupIconFile=assets\app.ico
+UninstallDisplayIcon={app}\walrust.exe
+LicenseFile=LICENSE
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+ShowLanguageDialog=auto
+
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
+
+[CustomMessages]
+en.Data=Also delete your chats, media and login from this PC? They stay on your phone.
+es.Data=¿Borrar también tus chats, archivos y sesión de este PC? Siguen en tu teléfono.
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
+
+[Files]
+Source: "dist\walrust-{#Version}-windows-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+
+[Icons]
+Name: "{userprograms}\Walrust"; Filename: "{app}\walrust.exe"
+Name: "{userdesktop}\Walrust"; Filename: "{app}\walrust.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\walrust.exe"; Description: "{cm:LaunchProgram,Walrust}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; What an update leaves behind.
+Type: files; Name: "{app}\walrust.old.exe"
+Type: files; Name: "{app}\walrust.new.exe"
+
+[Registry]
+; Written by Walrust itself, if starting with Windows is turned on.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Walrust"; ValueType: none; Flags: uninsdeletevalue
+
+[Code]
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+begin
+  if (Step = usPostUninstall) and DirExists(ExpandConstant('{localappdata}\Walrust')) then
+    if SuppressibleMsgBox(CustomMessage('Data'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+      DelTree(ExpandConstant('{localappdata}\Walrust'), True, True, True);
+end;

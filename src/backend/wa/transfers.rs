@@ -168,6 +168,10 @@ impl Engine<'_> {
             Then::Show { .. } => return (self.updates)(UiUpdate::PictureFailed(row)),
             Then::Keep => return,
             Then::Hear => (self.updates)(UiUpdate::Answer { row, text: None }),
+            Then::Play => {
+                let told = crate::pdf::Told::Failed;
+                (self.updates)(UiUpdate::Paper { row, told });
+            }
             _ => {}
         }
         self.error(if self.online {
@@ -208,6 +212,7 @@ impl Engine<'_> {
     pub(super) fn use_file(&self, row: i64, path: PathBuf, media: &Media, then: Then) {
         let Some(n) = &self.network else { return };
         let (inbox, decoding) = (n.inbox.clone(), n.decoding.clone());
+        let size = (media.width, media.height);
         let untrusted = !media.name.is_empty();
         // What to show of a sticker that cannot be drawn.
         let sticker = (!media.sticker.hash.is_empty()).then(|| media.thumbnail.clone());
@@ -223,6 +228,7 @@ impl Engine<'_> {
             };
             let work = tokio::task::spawn_blocking(move || match then {
                 Then::Show { side, full } => {
+                    let side = if full { side } else { covering(side, size) };
                     if let Some(instead) = sticker {
                         let moving = crate::sticker::load(&path, side)
                             .or_else(|| crate::sticker::show(&instead, side));
@@ -243,7 +249,8 @@ impl Engine<'_> {
                         if untrusted {
                             media::mark_untrusted(&to);
                         }
-                        None
+                        let to = to.display();
+                        Some(From::Problem(say!("Tersimpan: {to}", to)))
                     }
                     Err(e) => Some(From::Problem(say!("File tidak bisa disimpan: {e}", e))),
                 },
@@ -326,7 +333,30 @@ impl Engine<'_> {
     }
 }
 
+/// How long the longest side must be so that a photo is sharp in a bubble, which shows only
+/// the middle of high ones. `side` is enough for those that are not.
+fn covering(side: u32, (width, height): (u32, u32)) -> u32 {
+    let (short, long) = (width.min(height).max(1), width.max(height).max(1));
+    let shape = (long as f32 / short as f32).min(3.);
+    side.max((side as f32 / 1.5 * shape) as u32)
+}
+
 /// Generous, but a stalled transfer must end some day: 64 kB per second at least.
 fn transfer_time(size: u64) -> Duration {
     Duration::from_secs(120 + size / (64 << 10))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn high_photos_are_loaded_sharp_enough() {
+        assert_eq!(covering(495, (1600, 1600)), 495);
+        assert_eq!(covering(495, (1600, 1200)), 495);
+        // 330 across, as the bubble shows it.
+        assert_eq!(covering(495, (900, 1800)), 660);
+        assert_eq!(covering(495, (100, 9000)), 990);
+        assert_eq!(covering(495, (0, 0)), 495);
+    }
 }

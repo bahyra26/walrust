@@ -249,6 +249,8 @@ pub(crate) enum From {
     /// What the page of a link says, if anything.
     Looked(String, Option<Preview>),
     Carded(MessageKey, Preview),
+    /// The map for a message, if it could be drawn.
+    Mapped(i64, Option<Vec<u8>>),
     /// The sharper picture of a card, if it could be downloaded.
     Sharper(i64, u32, Option<Vec<u8>>),
     /// `None` if it could not be found out.
@@ -417,7 +419,8 @@ async fn session(
         .with_event_handler(Forward(inbox.clone()))
         // Appearing online all day would silence the phone's notifications.
         .with_presence_policy(whatsapp_rust::PresencePolicy::Manual)
-        .with_device_props(DevicePropsOverride::new().with_os("Walrust"))
+        // The name in the list of linked devices on the phone.
+        .with_device_props(DevicePropsOverride::new().with_os("Windows"))
         .build()
         .await
         .map_err(|e| failed(e.to_string()))?;
@@ -547,6 +550,8 @@ struct Engine<'a> {
     no_card: bool,
     /// Links sent before their page answered, by the id of the message.
     unlooked: HashMap<String, String>,
+    /// Messages about a place whose map is still to be drawn.
+    unmapped: HashSet<String>,
     /// Cards whose sharper picture was asked for.
     sharpened: HashSet<i64>,
     uploading: HashSet<i64>,
@@ -554,6 +559,8 @@ struct Engine<'a> {
     open: String,
     /// Profile photos to ask for once connected.
     faces: BTreeSet<String>,
+    /// Other ids that photos were asked for with, by the one they are stored under.
+    also_asked: HashMap<String, BTreeSet<String>>,
     /// Groups to ask about together, and when.
     regroup: BTreeSet<String>,
     regroup_at: Instant,
@@ -610,10 +617,12 @@ impl<'a> Engine<'a> {
             looking: Default::default(),
             no_card: false,
             unlooked: HashMap::new(),
+            unmapped: HashSet::new(),
             sharpened: HashSet::new(),
             uploading: HashSet::new(),
             open: String::new(),
             faces: BTreeSet::new(),
+            also_asked: HashMap::new(),
             regroup: BTreeSet::new(),
             regroup_at: now,
             listed: None,
@@ -963,6 +972,18 @@ impl<'a> Engine<'a> {
                 self.store.set_preview(&key, &card)?;
                 self.changed.insert(key.chat);
             }
+            From::Mapped(row, map) => match map {
+                Some(map) => {
+                    self.store.set_map(row, &map)?;
+                    if let Some(picture) = media::load_card(row, &map, u32::MAX) {
+                        (self.updates)(UiUpdate::Picture(picture));
+                    }
+                }
+                None => {
+                    (self.updates)(UiUpdate::PictureFailed(row));
+                    self.error(t("Peta tidak bisa dimuat. Cek internetmu, lalu coba lagi."));
+                }
+            },
             From::Sharper(row, side, picture) => {
                 if let Some(picture) = &picture {
                     self.store.sharpen_preview(row, picture)?;
@@ -1384,6 +1405,7 @@ impl<'a> Engine<'a> {
                 (self.updates)(UiUpdate::Blocked { id, blocked });
             }
             ChatAction::Delete => self.store.delete_chat(&chat)?,
+            ChatAction::Clear => self.store.clear_chat(&chat)?,
             ChatAction::Timer(seconds) => self.store.set_expiration(&chat, seconds)?,
             ChatAction::Rename(name) => self.store.upsert_chat(&chat, &name, true)?,
             ChatAction::Describe(_) => self.load_info(&chat)?,
@@ -1434,6 +1456,14 @@ impl<'a> Engine<'a> {
                 ChatAction::Block(true) => client.blocking().block(&jid).await.is_ok(),
                 ChatAction::Block(false) => client.blocking().unblock(&jid).await.is_ok(),
                 ChatAction::Delete => actions.delete_chat(&jid, true, range()).await.is_ok(),
+                ChatAction::Clear => {
+                    use whatsapp_rust::{ClearChatOptions, MediaDeletion, StarredMessages};
+                    let all = ClearChatOptions::default()
+                        .with_starred_messages(StarredMessages::Delete)
+                        .with_media(MediaDeletion::Delete);
+                    let cleared = actions.clear_chat_with_options(&jid, all, range()).await;
+                    cleared.is_ok()
+                }
                 ChatAction::Timer(seconds) if jid.is_group() => {
                     let set = client.groups().set_ephemeral(&jid, seconds).await;
                     set.is_ok()
@@ -1543,6 +1573,10 @@ impl<'a> Engine<'a> {
             name: self.store.chat_name(id)?,
             saved: self.store.is_saved(id)?,
             members: self.store.member_list(id)?,
+            common: match self.store.is_me(id) {
+                true => vec![],
+                false => self.store.common_groups(id)?,
+            },
             timer: self.store.expiration(id)?,
             id: id.into(),
         }));
@@ -1758,25 +1792,38 @@ impl<'a> Engine<'a> {
     }
 
     fn load_avatar(&mut self, id: &str) -> Result<()> {
+        let asked = id;
         let id = self.store.canonical(id)?;
         if id == STATUS {
             let picture = None;
             (self.updates)(UiUpdate::Avatar { id, picture });
             return Ok(());
         }
+        if asked != id {
+            let names = self.also_asked.entry(id.clone()).or_default();
+            names.insert(asked.into());
+        }
         let stored = self.store.avatar(&id)?;
         let checked = stored.as_ref().map_or(0, |a| a.checked);
         if let Some(stored) = stored {
-            let picture = media::load_avatar(&stored.jpeg);
-            (self.updates)(UiUpdate::Avatar {
-                id: id.clone(),
-                picture,
-            });
+            self.tell_avatar(&id, media::load_avatar(&stored.jpeg));
         }
         if (now() - checked).abs() >= AVATAR_FRESH {
             self.want_avatar(id)?;
         }
         Ok(())
+    }
+
+    /// Under every id that the window asked with: groups know people by another one.
+    fn tell_avatar(&self, id: &str, picture: Option<Picture>) {
+        for other in self.also_asked.get(id).into_iter().flatten() {
+            (self.updates)(UiUpdate::Avatar {
+                id: other.clone(),
+                picture: picture.clone(),
+            });
+        }
+        let id = id.into();
+        (self.updates)(UiUpdate::Avatar { id, picture });
     }
 
     fn want_avatar(&mut self, id: String) -> Result<()> {
@@ -1787,7 +1834,14 @@ impl<'a> Engine<'a> {
         {
             let known = self.store.avatar(&id)?.map(|a| a.picture);
             let known = known.filter(|picture| !picture.is_empty());
-            let _ = n.avatars.send((id, known));
+            let common = self.store.common_group(&id)?;
+            let community = self.store.is_community(&id)?;
+            let _ = n.avatars.send(avatars::Wanted {
+                id,
+                known,
+                common,
+                community,
+            });
         }
         Ok(())
     }
@@ -1810,7 +1864,7 @@ impl<'a> Engine<'a> {
             checked: now(),
         };
         self.store.set_avatar(&id, &avatar)?;
-        (self.updates)(UiUpdate::Avatar { id, picture: shown });
+        self.tell_avatar(&id, shown);
         Ok(())
     }
 
@@ -1963,6 +2017,13 @@ impl<'a> Engine<'a> {
                 if self.store.media(row)?.is_none() && self.store.preview(row)?.is_some() {
                     return self.show_card(row, side);
                 }
+                if let Some(map) = self.store.map(row)? {
+                    (self.updates)(match media::load_card(row, &map, side * 2) {
+                        Some(picture) => UiUpdate::Picture(picture),
+                        None => UiUpdate::PictureFailed(row),
+                    });
+                    return Ok(());
+                }
                 self.with_file(row, Then::Show { side, full })?;
             }
             Command::LookUp { url } => self.look_up(url)?,
@@ -1973,12 +2034,20 @@ impl<'a> Engine<'a> {
             Command::LoadAvatar { id } => self.load_avatar(&id)?,
             Command::ViewAvatar { id, side } => {
                 if !self.online {
-                    self.error("Sedang offline. Coba lagi setelah tersambung.");
+                    let picture = None;
+                    (self.updates)(UiUpdate::AvatarFull { id, picture });
                     return Ok(());
                 }
+                let person = self.store.canonical(&id)?;
+                let wanted = avatars::Wanted {
+                    common: self.store.common_group(&person)?,
+                    community: self.store.is_community(&person)?,
+                    id: person,
+                    known: None,
+                };
                 self.ask(|client| async move {
                     let kind = whatsapp_rust::ProfilePictureType::Full;
-                    let picture = match avatars::fetch(&client, &id, kind, None).await {
+                    let picture = match avatars::fetch(&client, &wanted, kind).await {
                         Some(avatars::Found::New { jpeg, .. }) => {
                             let decoding =
                                 tokio::task::spawn_blocking(move || media::load_bytes(&jpeg, side));
@@ -2039,6 +2108,7 @@ impl<'a> Engine<'a> {
                     media: None,
                 })?;
                 self.store.set_place(&key, place)?;
+                self.unmapped.insert(key.id);
                 self.send_pending()?;
             }
             Command::LoadMap {
@@ -2053,6 +2123,16 @@ impl<'a> Engine<'a> {
                     let map = tokio::task::spawn_blocking(draw).await.ok().flatten();
                     Some(From::Told(vec![UiUpdate::Map(map)]))
                 });
+            }
+            Command::DrawPlace { row } => {
+                if let Some(place) = self.store.place(row)? {
+                    let maps = self.maps.clone();
+                    self.ask(|_| async move {
+                        let draw = move || maps.small(place);
+                        let map = tokio::task::spawn_blocking(draw).await.ok().flatten();
+                        Some(From::Mapped(row, map))
+                    });
+                }
             }
             Command::SearchPlace(words) => self.ask(|_| async move {
                 let search = move || crate::map::search(&words);
@@ -2185,6 +2265,7 @@ impl<'a> Engine<'a> {
             }
             // Handled by `handle_local`.
             Command::LoadChats
+            | Command::Peek { .. }
             | Command::LoadMessages { .. }
             | Command::LoadFrom { .. }
             | Command::Reload { .. }
@@ -2193,6 +2274,7 @@ impl<'a> Engine<'a> {
             | Command::LoadCalls
             | Command::CallsSeen
             | Command::Favorite { .. }
+            | Command::Export { .. }
             | Command::LoadStatuses
             | Command::LoadViewers { .. }
             | Command::LoadLock
@@ -2265,6 +2347,11 @@ impl<'a> Engine<'a> {
             })?;
             if let Some(place) = m.place {
                 self.store.set_place(&key, place)?;
+                if let (Some(map), Some(row)) =
+                    (self.store.map(m.cursor.row)?, self.store.row_of(&key)?)
+                {
+                    self.store.set_map(row, &map)?;
+                }
             }
             if let Some(card) = self.store.preview(m.cursor.row)? {
                 self.store.set_preview(&key, &card)?;
@@ -2379,6 +2466,7 @@ impl<'a> Engine<'a> {
                 None => m.body,
             };
             let (body, mentions) = to_wire(body, m.mentions);
+            let draw = self.unmapped.remove(&m.key.id);
             let look = self
                 .unlooked
                 .remove(&key.id)
@@ -2393,6 +2481,8 @@ impl<'a> Engine<'a> {
                 expiration,
                 media,
                 place: m.place,
+                map: self.store.map(row)?.unwrap_or_default().into(),
+                draw: draw.then(|| Box::new((self.maps.clone(), row))),
                 card: self.store.preview(row)?.map(Box::new),
                 look,
             });

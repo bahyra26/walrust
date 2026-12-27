@@ -2,7 +2,7 @@
 use super::ui::PictureView;
 use super::*;
 use crate::lang::t;
-use crate::model::{Cut, Kept, Moving, Recipe};
+use crate::model::{Cut, Frame, Kept, Moving, Recipe};
 use slint::{Rgba8Pixel, Timer, TimerMode};
 use std::time::{Duration, Instant};
 
@@ -10,12 +10,15 @@ use std::time::{Duration, Instant};
 const TRIED: i32 = -1;
 /// Of all decoded pictures together, in bytes.
 const MOST: usize = 32 << 20;
-/// How often the pictures change.
-const BEAT: Duration = Duration::from_millis(70);
+/// How often the pictures change, on a computer that can keep up, and on one that cannot.
+const BEAT: Duration = Duration::from_millis(40);
+const SLOW_BEAT: Duration = Duration::from_millis(140);
 
 struct Reel {
-    /// Each with the time it ends, in milliseconds.
-    frames: Vec<(Image, u32)>,
+    size: (u32, u32),
+    frames: Vec<Frame>,
+    /// The one on screen, and its place in the list.
+    drawn: Option<(usize, Image)>,
     bytes: usize,
     used: u64,
 }
@@ -27,30 +30,37 @@ impl Reel {
             height,
             frames,
         } = moving;
-        let bytes = frames.iter().map(|f| f.rgba.len()).sum();
-        let frames = frames.into_iter().map(|f| {
-            let pixels = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&f.rgba, width, height);
-            (Image::from_rgba8_premultiplied(pixels), f.until)
-        });
         Self {
-            frames: frames.collect(),
-            bytes,
+            size: (width, height),
+            bytes: frames.iter().map(|f| f.packed.len()).sum(),
+            frames,
+            drawn: None,
             used,
         }
     }
 
-    fn at(&self, now: Duration) -> Image {
-        let length = self.frames.last().map_or(0, |f| f.1).max(1);
+    fn at(&mut self, now: Duration) -> Image {
+        let length = self.frames.last().map_or(0, |f| f.until).max(1);
         let now = (now.as_millis() % u128::from(length)) as u32;
-        let frame = self.frames.iter().find(|f| f.1 > now);
-        let frame = frame.or(self.frames.first());
-        frame.map(|f| f.0.clone()).unwrap_or_default()
+        let at = self.frames.iter().position(|f| f.until > now).unwrap_or(0);
+        if let Some((_, image)) = self.drawn.as_ref().filter(|d| d.0 == at) {
+            return image.clone();
+        }
+        let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(self.size.0, self.size.1);
+        let frame = self.frames.get(at);
+        if !frame.is_some_and(|f| f.unpack(pixels.make_mut_bytes())) {
+            return Image::default();
+        }
+        let image = Image::from_rgba8_premultiplied(pixels);
+        self.drawn = Some((at, image.clone()));
+        image
     }
 
     /// Only its first picture stays.
     fn freeze(&mut self) {
         self.bytes /= self.frames.len().max(1);
         self.frames.truncate(1);
+        self.drawn = None;
     }
 }
 
@@ -67,6 +77,9 @@ pub(super) struct Stickers {
     last_beat: u64,
     began: Instant,
     timer: Timer,
+    /// How often it beats now, and when it last did.
+    pace: Duration,
+    beaten: Instant,
     /// Something that moves was asked for since the last beat.
     alive: bool,
     /// Nothing moves while the window is not in use.
@@ -85,6 +98,8 @@ impl Stickers {
             last_beat: 0,
             began: Instant::now(),
             timer: Timer::default(),
+            pace: BEAT,
+            beaten: Instant::now(),
             alive: false,
             resting: false,
         }
@@ -111,7 +126,8 @@ impl Stickers {
                 if !s.timer.running() {
                     let stickers = this.clone();
                     let beat = move || Self::beat(&stickers);
-                    s.timer.start(TimerMode::Repeated, BEAT, beat);
+                    s.beaten = Instant::now();
+                    s.timer.start(TimerMode::Repeated, s.pace, beat);
                 }
             }
             return PictureView {
@@ -144,6 +160,12 @@ impl Stickers {
         s.last_beat = s.clock;
         if !std::mem::take(&mut s.alive) || s.resting {
             s.timer.stop();
+        }
+        let pace = next_pace(s.pace, s.beaten.elapsed());
+        s.beaten = Instant::now();
+        if pace != s.pace {
+            s.pace = pace;
+            s.timer.set_interval(pace);
         }
         let window = s.window.clone();
         drop(s);
@@ -193,6 +215,19 @@ impl Stickers {
         self.waiting.clear();
         self.failed.clear();
     }
+}
+
+/// Beats that come late mean that drawing takes all the time there is: then there are fewer,
+/// so that the window still answers.
+fn next_pace(pace: Duration, took: Duration) -> Duration {
+    let next = if took > pace * 3 / 2 {
+        pace * 5 / 4
+    } else if took < pace * 6 / 5 {
+        pace * 19 / 20
+    } else {
+        pace
+    };
+    next.clamp(BEAT, SLOW_BEAT)
 }
 
 /// Side by side in the panel.
@@ -506,11 +541,10 @@ impl Maker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Frame;
 
     fn moving(count: u32, bytes: usize) -> Moving {
         let frame = |i| Frame {
-            rgba: vec![0; bytes],
+            packed: vec![0; bytes],
             until: (i + 1) * 100,
         };
         Moving {
@@ -574,8 +608,31 @@ mod tests {
 
     #[test]
     fn pictures_follow_the_clock_and_start_again() {
-        let reel = Reel::new(moving(3, 4), 0);
-        let same = |ms, i: usize| reel.at(Duration::from_millis(ms)) == reel.frames[i].0;
-        assert!(same(0, 0) && same(150, 1) && same(299, 2) && same(300, 0));
+        let frame = |i: u8| Frame::new(&[i, i, i, 255], (u32::from(i) + 1) * 100);
+        let moving = Moving {
+            width: 1,
+            height: 1,
+            frames: (0..3).map(frame).collect(),
+        };
+        let mut reel = Reel::new(moving, 0);
+        let mut shown = |ms| {
+            let image = reel.at(Duration::from_millis(ms)).to_rgba8_premultiplied();
+            image.unwrap().as_slice()[0].r
+        };
+        assert_eq!([0, 150, 160, 299, 300].map(&mut shown), [0, 1, 1, 2, 0]);
+    }
+
+    #[test]
+    fn a_slow_computer_draws_less_often() {
+        let ms = Duration::from_millis;
+        let mut pace = BEAT;
+        for _ in 0..20 {
+            pace = next_pace(pace, ms(400));
+        }
+        assert_eq!(pace, SLOW_BEAT);
+        for _ in 0..60 {
+            pace = next_pace(pace, pace);
+        }
+        assert_eq!(pace, BEAT);
     }
 }

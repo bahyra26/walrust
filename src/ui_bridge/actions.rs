@@ -4,6 +4,9 @@ use super::*;
 use crate::lang::t;
 use crate::say;
 
+/// Large profile photos: as WhatsApp keeps them.
+pub(super) const FACE_SIDE: u32 = 640;
+
 impl State {
     /// Changes something about the open chat.
     pub(super) fn act(&self, action: model::ChatAction) {
@@ -160,10 +163,13 @@ impl State {
     }
 
     pub(super) fn toggle_select(&mut self, row: i32) {
-        if let Some(id) = self.at(row).map(|m| m.cursor.row)
-            && !self.marks.selected.remove(&id)
-        {
-            self.marks.selected.insert(id);
+        let ids: Vec<_> = self.all_at(row).iter().map(|m| m.cursor.row).collect();
+        let all = ids.iter().all(|id| self.marks.selected.contains(id));
+        for id in ids {
+            match all {
+                true => self.marks.selected.remove(&id),
+                false => self.marks.selected.insert(id),
+            };
         }
         self.show_messages();
         self.show_selecting();
@@ -428,6 +434,9 @@ impl State {
         }
         // Fails only while closing.
         let _ = self.commands.send(Command::Focus(focused));
+        if !focused {
+            self.leave_hovered();
+        }
         self.mark_seen();
     }
 
@@ -614,6 +623,7 @@ impl State {
 
     /// What the list on the left shows.
     pub(super) fn choose_filter(&mut self, filter: i32) {
+        self.leave_hovered();
         self.filter = view::Filter::from_index(filter);
         self.results.clear();
         if self.filter != view::Filter::Starred {
@@ -672,15 +682,30 @@ impl State {
             b.set_viewer_image(small);
             b.set_viewer_caption(m.body.as_str().into());
             b.set_viewer_can_save(true);
+            b.set_viewer_loading(true);
             b.set_viewer_shown(b.get_viewer_shown().wrapping_add(1));
             b.set_viewing(true);
         });
+        self.viewer_sharp = false;
         self.viewer_marks();
         self.send(Command::LoadPicture {
             row,
             side: self.longest_side(),
             full: true,
         });
+    }
+
+    /// Zoomed in, the photo in the size of the window is not enough.
+    pub(super) fn sharpen_viewer(&mut self) {
+        if let Some(row) = self.viewing
+            && !std::mem::replace(&mut self.viewer_sharp, true)
+        {
+            self.send(Command::LoadPicture {
+                row,
+                side: self.longest_side().max(4000),
+                full: true,
+            });
+        }
     }
 
     pub(super) fn longest_side(&self) -> u32 {
@@ -704,7 +729,7 @@ impl State {
         if !self.me.is_empty() && self.window.upgrade().is_some_and(open) {
             self.send(Command::ViewAvatar {
                 id: self.me.clone(),
-                side: 320,
+                side: FACE_SIDE,
             });
         }
     }
@@ -717,9 +742,22 @@ impl State {
         self.view_photo_of(b.get_me_id().into(), &b.get_me_name());
     }
 
+    /// The large profile photo, if it was seen a moment ago.
+    pub(super) fn face(&self, id: &str) -> Option<&model::Picture> {
+        self.faces.iter().find(|(of, _)| of == id).map(|(_, p)| p)
+    }
+
+    pub(super) fn keep_face(&mut self, id: String, picture: model::Picture) {
+        self.faces.retain(|(of, _)| *of != id);
+        self.faces.insert(0, (id, picture));
+        self.faces.truncate(4);
+    }
+
     /// First the small one we have.
     pub(super) fn view_photo_of(&mut self, id: String, name: &str) {
-        let small = self.avatars.borrow_mut().get(&id);
+        let known = self.face(&id).map(to_image);
+        let loading = known.is_none();
+        let small = known.unwrap_or_else(|| self.avatars.borrow().square(&id));
         if small.size().width == 0 {
             return;
         }
@@ -728,13 +766,16 @@ impl State {
             b.set_viewer_image(small);
             b.set_viewer_caption(name.into());
             b.set_viewer_can_save(false);
+            b.set_viewer_loading(loading);
             b.set_viewer_shown(b.get_viewer_shown().wrapping_add(1));
             b.set_viewing(true);
         });
-        self.send(Command::ViewAvatar {
-            id,
-            side: self.longest_side(),
-        });
+        if loading {
+            self.send(Command::ViewAvatar {
+                id,
+                side: FACE_SIDE,
+            });
+        }
     }
 
     /// Uses the language of the settings from now on.
@@ -795,6 +836,7 @@ impl State {
             camera: s.camera,
             location: s.location,
             microphone: s.microphone,
+            peek: s.peek,
         };
         let light = crate::look::look(s.accent, false);
         let dark = crate::look::look(s.accent, true);
@@ -843,12 +885,35 @@ impl State {
         self.focus_back();
     }
 
+    /// Closes whatever lies over everything else; false if nothing does.
+    pub(super) fn close_top(&mut self) -> bool {
+        let Some(w) = self.window.upgrade() else {
+            return false;
+        };
+        let b = w.global::<Bridge>();
+        if b.get_viewing() {
+            self.close_viewer();
+        } else if b.get_film_open() {
+            self.close_film();
+        } else if b.get_paper_open() {
+            self.close_paper();
+        } else if self.story.is_some() {
+            self.close_story();
+        } else if self.peek.stays {
+            self.close_peek();
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// Keys go to the open chat again, or nowhere.
     pub(super) fn focus_back(&self) {
         if let Some(w) = self.window.upgrade() {
             let theme = w.global::<ui::Theme>();
             // Only what lay over a page closed.
-            if w.global::<Bridge>().get_info_open() {
+            let b = w.global::<Bridge>();
+            if b.get_info_open() || b.get_settings_open() {
                 theme.set_refocus(theme.get_refocus().wrapping_add(1));
             } else if self.current.is_empty() {
                 w.invoke_focus_window();
@@ -939,7 +1004,35 @@ impl State {
         let Some(w) = self.window.upgrade() else {
             return;
         };
-        let name = match &m.media {
+        let name = Self::file_name(m);
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_parent(&w.window().window_handle())
+            .set_file_name(name);
+        let (commands, row) = (self.commands.clone(), m.cursor.row);
+        let _ = slint::spawn_local(async move {
+            if let Some(to) = dialog.save_file().await {
+                let to = to.path().to_owned();
+                let _ = commands.send(Command::SaveFile { row, to });
+            }
+        });
+    }
+
+    /// Into the folder for downloads, without asking.
+    pub(super) fn keep_files(&self, messages: &[Message]) {
+        let Some(folder) = media::downloads() else {
+            return self.error("Folder Unduhan tidak ditemukan.");
+        };
+        // Photos of an album were often sent in the same second.
+        let mut taken = HashSet::new();
+        for m in messages.iter().filter(|m| m.media.is_some()) {
+            let to = media::free_name(&folder, &Self::file_name(m), &mut taken);
+            let row = m.cursor.row;
+            self.send(Command::SaveFile { row, to });
+        }
+    }
+
+    fn file_name(m: &Message) -> String {
+        match &m.media {
             Some(f) if !f.name.is_empty() => media::safe_name(&f.name),
             _ => {
                 let time = chrono::DateTime::from_timestamp(m.cursor.timestamp, 0);
@@ -952,17 +1045,7 @@ impl State {
                 };
                 format!("Walrust {}.{end}", time.format("%Y-%m-%d %H.%M.%S"))
             }
-        };
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_parent(&w.window().window_handle())
-            .set_file_name(name);
-        let (commands, row) = (self.commands.clone(), m.cursor.row);
-        let _ = slint::spawn_local(async move {
-            if let Some(to) = dialog.save_file().await {
-                let to = to.path().to_owned();
-                let _ = commands.send(Command::SaveFile { row, to });
-            }
-        });
+        }
     }
 
     pub(super) fn picked(&mut self, files: Vec<PathBuf>, shown: bool) {
@@ -1107,8 +1190,31 @@ impl State {
     }
 
     pub(super) fn at(&self, row: i32) -> Option<&Message> {
-        let i = (*self.index.get(usize::try_from(row).ok()?)?)?;
-        self.messages.get(i)
+        self.all_at(row).first()
+    }
+
+    /// More than one for an album.
+    pub(super) fn all_at(&self, row: i32) -> &[Message] {
+        let row = usize::try_from(row).ok().and_then(|r| self.index.get(r));
+        let range = row.cloned().flatten();
+        range.and_then(|r| self.messages.get(r)).unwrap_or_default()
+    }
+
+    /// Shows the photos of an album as messages of their own.
+    pub(super) fn unfold(&mut self, row: i32) {
+        let ids: Vec<_> = self.all_at(row).iter().map(|m| m.cursor.row).collect();
+        self.marks.unfolded.extend(ids);
+        self.show_messages();
+    }
+
+    pub(super) fn open_item(&mut self, m: &Message) {
+        match cinema::kind_of(m) {
+            model::Kind::Image => self.view_photo(m),
+            model::Kind::Video => self.open_film(m),
+            model::Kind::Sticker => self.play_sticker(m.cursor.row),
+            _ if Self::is_paper(m) => self.open_paper(m),
+            _ => self.send(Command::OpenFile { row: m.cursor.row }),
+        }
     }
 
     pub(super) fn chat(&self) -> Option<&Chat> {
@@ -1116,6 +1222,9 @@ impl State {
     }
 
     pub(super) fn open(&mut self, id: &str, target: Option<Cursor>) {
+        // Closed for good: it would take the keys.
+        self.peek.stays = false;
+        self.leave_hovered();
         let same = self.current == id;
         if !same {
             // Neither belongs to the chat that is opened.

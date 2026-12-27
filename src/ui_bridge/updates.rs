@@ -2,11 +2,30 @@
 use super::connect::person_row;
 use super::*;
 use crate::say;
+use std::time::{Duration, Instant};
+
+/// How long updates are applied before the window gets its turn.
+const TURN: Duration = Duration::from_millis(12);
 
 impl State {
+    /// Works for a moment at most, then lets the window draw and answer: while history
+    /// arrives there is always something more to do.
     pub(super) fn drain(&mut self) {
+        // Before looking, or one that arrives right now would wait for the next.
+        self.queue.told.store(false, Ordering::Release);
+        let began = Instant::now();
         while let Ok(update) = self.updates.try_recv() {
             self.apply(update);
+            if began.elapsed() > TURN {
+                self.queue.told.store(true, Ordering::Release);
+                let window = self.window.clone();
+                slint::Timer::single_shot(Duration::from_millis(1), move || {
+                    if let Some(w) = window.upgrade() {
+                        w.global::<Bridge>().invoke_wake();
+                    }
+                });
+                break;
+            }
         }
     }
 
@@ -70,6 +89,8 @@ impl State {
                     self.attachments.clear();
                     self.show_attachments();
                     self.close_viewer();
+                    self.close_paper();
+                    self.close_film();
                     self.notified.clear();
                     if let Some(toasts) = &self.toasts {
                         toasts.clear();
@@ -118,6 +139,7 @@ impl State {
                 self.remove_read_notifications();
                 self.show_chats();
                 self.show_current();
+                self.show_peek_mark();
                 self.show_pinned();
                 self.mark_seen();
                 if let Some(id) = self.to_open.take() {
@@ -189,7 +211,14 @@ impl State {
             }
             // Answers to a chat or search the user has already left.
             UiUpdate::Messages { .. } | UiUpdate::SearchResults { .. } => {}
+            UiUpdate::Peeked {
+                chat,
+                before,
+                messages,
+            } => self.peeked(&chat, before, messages),
+            UiUpdate::Rested(turn) => self.rested(turn),
             UiUpdate::ChatsChanged(chats) => {
+                self.refresh_peek(&chats);
                 self.send(Command::LoadChats);
                 if self.filter == view::Filter::Starred {
                     self.send(Command::LoadStarred {
@@ -215,13 +244,25 @@ impl State {
                 }
             }
             UiUpdate::Play { row, path } if self.is_story(row) => self.start_film(&path),
+            UiUpdate::Play { row, path } if self.is_watching(row) => self.film_here(&path),
+            UiUpdate::Play { row, path } if self.is_reading(row) => self.paper_here(row, &path),
+            UiUpdate::Paper { row, told } => {
+                if self.is_watching(row) {
+                    self.film_failed();
+                } else if self.is_reading(row) {
+                    self.paper_told(told);
+                }
+            }
             UiUpdate::Play { row, path } => {
                 let message = self.messages.iter().find(|m| m.cursor.row == row);
                 // Those in the panel are of no message here. Only speech is played faster.
                 let sticker = message.is_none_or(|m| m.kind == model::Kind::Sticker);
                 let shown = message.is_some() || self.has_sticker(row);
                 let speed = if sticker { 1. } else { self.speed };
-                if shown && self.recorder.is_none() {
+                // Closed before its file was here: a video is not to be heard only.
+                let heard = message
+                    .is_none_or(|m| matches!(m.kind, model::Kind::Audio | model::Kind::Sticker));
+                if shown && heard && self.recorder.is_none() {
                     // The one before must be silent first.
                     self.player = None;
                     match Player::play(&path, speed) {
@@ -307,6 +348,7 @@ impl State {
                 (self.calls, self.favorites) = (calls, favorites);
                 self.bridge(|b| b.set_missed_calls(missed as i32));
                 self.show_calls();
+                self.show_info_marks();
             }
             UiUpdate::CallsChanged => self.send(match self.filter {
                 view::Filter::Calls => Command::CallsSeen,
@@ -339,6 +381,7 @@ impl State {
                     self.bridge(|b| b.set_me_photo(Image::default()));
                     self.load_me();
                 }
+                self.faces.retain(|(of, _)| *of != id);
                 self.avatars.borrow_mut().add(id, picture.as_ref());
                 self.bridge(|b| b.set_avatar_version(b.get_avatar_version().wrapping_add(1)));
             }
@@ -346,11 +389,22 @@ impl State {
                 if let Some(p) = picture.as_ref().filter(|_| id == self.me) {
                     self.bridge(|b| b.set_me_photo(round_image(p)));
                 }
+                if let Some(p) = picture.as_ref().filter(|_| id == self.info_id()) {
+                    self.bridge(|b| b.set_info_photo(round_image(p)));
+                }
                 if self.viewing_avatar.as_ref() == Some(&id) {
-                    match picture {
-                        Some(p) => self.bridge(|b| b.set_viewer_image(to_image(&p))),
-                        None => self.error("Foto profil ukuran penuh tidak bisa dimuat."),
+                    self.bridge(|b| {
+                        b.set_viewer_loading(false);
+                        if let Some(p) = &picture {
+                            b.set_viewer_image(to_image(p));
+                        }
+                    });
+                    if picture.is_none() {
+                        self.error("Foto profil ukuran penuh tidak bisa dimuat.");
                     }
+                }
+                if let Some(p) = picture {
+                    self.keep_face(id, p);
                 }
             }
             UiUpdate::Picture(p) if p.full => {
@@ -358,7 +412,13 @@ impl State {
                     self.pictures_changed();
                 }
                 if self.viewing == Some(p.row) {
-                    self.bridge(|b| b.set_viewer_image(to_image(&p)));
+                    self.bridge(|b| {
+                        b.set_viewer_loading(false);
+                        // The larger one asked for when zooming can be there already.
+                        if p.width >= b.get_viewer_image().size().width {
+                            b.set_viewer_image(to_image(&p));
+                        }
+                    });
                 }
             }
             UiUpdate::Picture(p) => {
@@ -366,6 +426,9 @@ impl State {
                 self.pictures_changed();
             }
             UiUpdate::PictureFailed(row) => {
+                if self.viewing == Some(row) {
+                    self.bridge(|b| b.set_viewer_loading(false));
+                }
                 self.pictures.borrow_mut().fail(row as i32);
                 self.stickers.borrow_mut().fail(row as i32);
                 self.pictures_changed();
@@ -557,7 +620,9 @@ impl State {
         self.show_messages();
         let mark = self.marks.unread.filter(|_| fresh > 0);
         if let Some(focus) = focus.or(mark.map(|m| m.0)) {
-            let is_target = |i: &Option<usize>| i.is_some_and(|i| self.messages[i].cursor == focus);
+            let shows =
+                |r: &Range<usize>| self.messages[r.clone()].iter().any(|m| m.cursor == focus);
+            let is_target = |r: &Option<Range<usize>>| r.as_ref().is_some_and(shows);
             if let Some(row) = self.index.iter().position(is_target) {
                 // A few rows of context above the match.
                 window.invoke_scroll_to_top(row.saturating_sub(3) as i32);
@@ -629,9 +694,12 @@ impl State {
     pub(super) fn show_messages(&mut self) {
         let group = self.chat().is_some_and(|c| c.is_group);
         let now = chrono::Local::now();
-        let (rows, index) = view::message_rows(&self.messages, group, &self.marks, &now);
+        let (mut rows, index) = view::message_rows(&self.messages, group, &self.marks, &now);
         self.index = index;
-        self.bridge(|b| replace(b.get_rows(), rows, |m| b.set_rows(m)));
+        self.bridge(|b| {
+            keep_lists(&b.get_rows(), &mut rows);
+            replace(b.get_rows(), rows, |m| b.set_rows(m));
+        });
         if self.votes_of.is_some() {
             self.show_votes();
         }
@@ -640,6 +708,33 @@ impl State {
     /// Whether the panel lists this one.
     fn has_sticker(&self, row: i64) -> bool {
         self.shelf.has(row)
+    }
+}
+
+/// Two lists are never equal to Slint, whatever they hold. A row whose list says the same as
+/// before gets the old one back, so that it is not drawn again with every change in the chat.
+pub(super) fn keep_lists(old: &ModelRc<ui::MessageRow>, rows: &mut [ui::MessageRow]) {
+    let lists = |r: &ui::MessageRow| r.album.row_count() + r.poll_options.row_count() > 0;
+    if !rows.iter().any(lists) {
+        return;
+    }
+    let before: HashMap<i32, ui::MessageRow> =
+        old.iter().filter(lists).map(|r| (r.media_id, r)).collect();
+    for row in rows.iter_mut().filter(|r| lists(r)) {
+        let Some(old) = before.get(&row.media_id) else {
+            continue;
+        };
+        if old.album.iter().eq(row.album.iter()) {
+            row.album = old.album.clone();
+        }
+        let told = |p: ui::PollRow| (p.name, p.votes, p.mine, p.part, p.lines);
+        let same = |(a, b): (ui::PollRow, ui::PollRow)| {
+            a.voters.iter().eq(b.voters.iter()) && told(a) == told(b)
+        };
+        let (options, new) = (&old.poll_options, &row.poll_options);
+        if options.row_count() == new.row_count() && options.iter().zip(new.iter()).all(same) {
+            row.poll_options = old.poll_options.clone();
+        }
     }
 }
 

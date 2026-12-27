@@ -6,14 +6,19 @@ use crate::toast::Toasts;
 use crate::voice::{Player, Recorder};
 use crate::{media, view};
 use connect::connect;
+use papers::Papers;
 use pictures::{Avatars, Pictures, round_image, to_image};
 use slint::winit_030::{
     EventResult, WinitWindowAccessor,
     winit::event::{ElementState, MouseButton, WindowEvent},
+    winit::keyboard::{Key, NamedKey},
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -26,10 +31,13 @@ use ui::{AppWindow, Bridge, ComposerMode, Connection, Palette, Tray};
 use updates::replace;
 
 mod actions;
+mod cinema;
 mod connect;
 mod extras;
 mod guard;
 mod more;
+mod papers;
+mod peek;
 mod people;
 mod pictures;
 mod stickers;
@@ -80,15 +88,19 @@ const ATTACH_LIMIT: usize = 30;
 struct Queue {
     updates: mpsc::Sender<UiUpdate>,
     window: slint::Weak<AppWindow>,
+    /// The window was told already and has not looked yet.
+    told: Arc<AtomicBool>,
 }
 
 impl Queue {
     fn send(&self, update: UiUpdate) {
         // Both fail only while the app is closing.
         let _ = self.updates.send(update);
-        let _ = self
-            .window
-            .upgrade_in_event_loop(|w| w.global::<Bridge>().invoke_wake());
+        if !self.told.swap(true, Ordering::AcqRel) {
+            let _ = self
+                .window
+                .upgrade_in_event_loop(|w| w.global::<Bridge>().invoke_wake());
+        }
     }
 }
 
@@ -131,6 +143,10 @@ struct State {
     votes_of: Option<MessageKey>,
     /// Whose profile photo is in the viewer.
     viewing_avatar: Option<String>,
+    /// The photo in the viewer was asked for in the size it has.
+    viewer_sharp: bool,
+    /// Large profile photos seen last.
+    faces: Vec<(String, model::Picture)>,
     settings: model::Settings,
     /// Started without a window; it appears only if the user has to sign in.
     hidden: bool,
@@ -161,6 +177,7 @@ struct State {
     /// A call we take part in goes on.
     talking: bool,
     page: people::Page,
+    peek: peek::Peek,
     /// Calls that ring now.
     ringing: HashSet<String>,
     ai_ready: bool,
@@ -182,6 +199,10 @@ struct State {
     speed: f64,
     recorder: Option<Recorder>,
     viewing: Option<i64>,
+    /// The PDF file that is open, and its pages.
+    reading: Option<Message>,
+    cinema: Option<cinema::Cinema>,
+    papers: Rc<RefCell<Papers>>,
     picking: Option<Picking>,
     shared: Vec<Message>,
     /// Searches for people that are not answered yet.
@@ -208,8 +229,8 @@ struct State {
     query: String,
     current: String,
     messages: Vec<Message>,
-    /// Message index per visible row.
-    index: Vec<Option<usize>>,
+    /// The messages of each visible row: several for an album.
+    index: Vec<Option<Range<usize>>>,
     compose: Compose,
     /// Who is typing, per chat.
     typing: HashMap<String, Vec<String>>,
@@ -263,6 +284,13 @@ impl App {
         }
     }
 
+    /// As if Escape was pressed while nothing in the window had the keys.
+    #[doc(hidden)]
+    pub fn escape_for_test(&self) -> impl Fn() + use<> {
+        let state = self.state.clone();
+        move || escape_unheard(&state.upgrade().expect("the app runs"))
+    }
+
     /// Whether the user wants the program to start again after it has ended.
     pub fn restart(&self) -> Rc<Cell<bool>> {
         self.restart.clone()
@@ -296,6 +324,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     let queue = Queue {
         updates: queue,
         window: window.as_weak(),
+        told: Default::default(),
     };
     let pictures = Rc::new(RefCell::new(Pictures {
         commands: commands.clone(),
@@ -314,6 +343,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     }));
     let stickers = Stickers::new(commands.clone(), window.as_weak());
     let stickers = Rc::new(RefCell::new(stickers));
+    let papers = Rc::new(RefCell::new(Papers::default()));
     let restart = Rc::new(Cell::new(false));
     let tray = if desktop { Some(Tray::new()?) } else { None };
     let state = Rc::new(RefCell::new(State {
@@ -342,6 +372,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         info_members: vec![],
         votes_of: None,
         viewing_avatar: None,
+        viewer_sharp: false,
+        faces: vec![],
         settings: Default::default(),
         hidden: false,
         zoomed: Cell::new(100),
@@ -360,6 +392,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         rings: None,
         talking: false,
         page: Default::default(),
+        peek: Default::default(),
         ringing: HashSet::new(),
         ai_ready: false,
         me: String::new(),
@@ -373,6 +406,9 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         speed: 1.,
         recorder: None,
         viewing: None,
+        reading: None,
+        cinema: None,
+        papers: papers.clone(),
         picking: None,
         shared: vec![],
         finding: 0,
@@ -420,6 +456,20 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         .on_avatar(move |id, _| avatars.borrow_mut().get(&id));
     window
         .global::<Bridge>()
+        .on_paper_page(move |page, width, _| papers.borrow_mut().get(page, width));
+    let drawn = RefCell::new(pictures::Drawn::default());
+    window
+        .global::<Bridge>()
+        .on_fine(move |photo, w, h, whole, corner| {
+            drawn.borrow_mut().get(&photo, (w, h), whole, corner)
+        });
+    window
+        .global::<Bridge>()
+        .on_fine_part(|photo, x, y, w, h, width, height| {
+            pictures::fine_part(&photo, (x, y, w, h), (width, height))
+        });
+    window
+        .global::<Bridge>()
         .on_sticker(move |id, side, _, _| Stickers::get(&stickers, id, side));
     window
         .global::<Bridge>()
@@ -448,6 +498,11 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
             state.set_focus(false);
             if state.camera.is_some() {
                 state.close_camera();
+            }
+            // Nor goes a video on that nobody sees.
+            state.close_film();
+            if state.story.is_some() {
+                state.close_story();
             }
             slint::CloseRequestResponse::HideWindow
         });
@@ -479,6 +534,19 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                     if let Ok(state) = state.try_borrow() {
                         state.fit_zoom();
+                    }
+                });
+            }
+            WindowEvent::KeyboardInput { event: key, .. }
+                if key.state == ElementState::Pressed
+                    && key.logical_key == Key::Named(NamedKey::Escape) =>
+            {
+                // What had the keys may be gone from the window; then nothing hears this.
+                let heard = w_heard(&focus);
+                let state = focus.clone();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    if w_heard(&state) == heard {
+                        escape_unheard(&state);
                     }
                 });
             }
@@ -547,6 +615,35 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         restart,
         _looks: desktop.then(|| extras::look_daily(&state)),
     })
+}
+
+/// How many keys something in the window has heard.
+fn w_heard(state: &Rc<RefCell<State>>) -> Option<i32> {
+    let state = state.try_borrow().ok()?;
+    let window = state.window.upgrade()?;
+    Some(window.global::<ui::Theme>().get_heard())
+}
+
+/// Closes what is on top, or gives the keys back to what should have them and tries again.
+fn escape_unheard(state: &Rc<RefCell<State>>) {
+    let Ok(mut s) = state.try_borrow_mut() else {
+        return;
+    };
+    if s.guard.locked || s.close_top() {
+        return;
+    }
+    s.focus_back();
+    let window = s.window.clone();
+    // Not before it has the keys.
+    slint::Timer::single_shot(std::time::Duration::from_millis(40), move || {
+        if let Some(w) = window.upgrade() {
+            let text: slint::SharedString = slint::platform::Key::Escape.into();
+            use slint::platform::WindowEvent as Event;
+            w.window()
+                .dispatch_event(Event::KeyPressed { text: text.clone() });
+            w.window().dispatch_event(Event::KeyReleased { text });
+        }
+    });
 }
 
 #[doc(hidden)]

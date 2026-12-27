@@ -1,7 +1,7 @@
 //! The page about a person or group, what was shared there, and contacts.
 use super::updates::replace;
 use super::*;
-use model::Kind;
+use crate::lang::t;
 
 /// Whom the page is about.
 #[derive(Default)]
@@ -14,6 +14,11 @@ pub(super) struct Page {
 const FIRST_MEMBERS: usize = 10;
 
 impl State {
+    /// Whom the page is about; empty while it is closed.
+    pub(super) fn info_id(&self) -> &str {
+        &self.page.id
+    }
+
     /// About the open chat.
     pub(super) fn open_info(&mut self) {
         let Some(chat) = self.chat() else { return };
@@ -52,6 +57,7 @@ impl State {
                 None => view::face(name).into(),
             });
             b.set_info_tint(view::tint(&id));
+            b.set_info_photo(self.face(&id).map(round_image).unwrap_or_default());
             b.set_info_community(roof.as_str().into());
             b.set_info_community_groups(branches as i32);
             b.set_members_open(false);
@@ -65,6 +71,7 @@ impl State {
             b.set_info_admin(false);
             b.set_info_timer(0);
             b.set_info_members(Default::default());
+            b.set_info_common(Default::default());
             b.set_shared_open(false);
             b.set_info_open(true);
         });
@@ -72,6 +79,14 @@ impl State {
             id: id.clone(),
             from_group,
         };
+        if self.face(&id).is_none() {
+            self.send(Command::ViewAvatar {
+                id: id.clone(),
+                side: super::actions::FACE_SIDE,
+            });
+        }
+        self.show_info_marks();
+        self.send(Command::LoadCalls);
         self.send(Command::LoadShared { chat: id.clone() });
         self.send(Command::LoadInfo { id });
     }
@@ -80,7 +95,25 @@ impl State {
         if info.id != self.page.id {
             return;
         }
+        let named = |id: &str| self.chats.iter().find(|c| c.id == id);
+        let common = info.common.iter().filter_map(|g| {
+            let c = named(&g.id)?;
+            let roof = named(&c.parent).filter(|_| !c.parent.is_empty());
+            Some(ui::CommonRow {
+                id: c.id.as_str().into(),
+                name: c.name.as_str().into(),
+                initials: view::chat_face(c).into(),
+                tint: view::tint(&c.id),
+                people: g.people.as_str().into(),
+                parent: roof.map_or("", |r| &r.id).into(),
+                parent_name: roof.map_or("", |r| &r.name).into(),
+                parent_initials: roof.map(view::chat_face).unwrap_or_default().into(),
+                parent_tint: roof.map_or(0, |r| view::tint(&r.id)),
+            })
+        });
+        let common: Vec<_> = common.collect();
         self.bridge(|b| {
+            replace(b.get_info_common(), common, |m| b.set_info_common(m));
             if !info.name.is_empty() {
                 if !info.id.ends_with("@g.us") {
                     b.set_info_initials(view::face(&info.name).into());
@@ -101,6 +134,48 @@ impl State {
         });
         self.info_members = info.members;
         self.show_members("");
+    }
+
+    /// Whether it is muted or a favourite, which changes while the page is open.
+    pub(super) fn show_info_marks(&self) {
+        let id = self.page.id.as_str();
+        let now = chrono::Utc::now().timestamp();
+        let muted = |c: &Chat| c.id == id && c.muted_until > now;
+        let (muted, liked) = (
+            self.chats.iter().any(muted),
+            self.favorites.iter().any(|(of, _)| of == id),
+        );
+        self.bridge(|b| {
+            b.set_info_muted(muted);
+            b.set_info_favorite(liked);
+        });
+    }
+
+    pub(super) fn toggle_favorite(&self, id: &str) {
+        self.send(Command::Favorite {
+            on: !self.favorites.iter().any(|(of, _)| of == id),
+            chat: id.into(),
+        });
+    }
+
+    /// Asks where to, then writes the chat there as text.
+    pub(super) fn export_chat(&self, id: String) {
+        let Some(w) = self.window.upgrade() else {
+            return;
+        };
+        let known = self.chats.iter().find(|c| c.id == id);
+        let name = known.map_or("Chat", |c| &c.name);
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_parent(&w.window().window_handle())
+            .add_filter(t("Teks"), &["txt"])
+            .set_file_name(crate::media::safe_name(&format!("Walrust - {name}.txt")));
+        let commands = self.commands.clone();
+        let _ = slint::spawn_local(async move {
+            if let Some(to) = dialog.save_file().await {
+                let to = to.path().to_owned();
+                let _ = commands.send(Command::Export { chat: id, to });
+            }
+        });
     }
 
     pub(super) fn blocked(&self, id: &str, blocked: bool) {
@@ -155,8 +230,7 @@ impl State {
                 });
                 self.open(&m.key.chat, Some(m.cursor));
             }
-            Kind::Image => self.view_photo(&m),
-            _ => self.send(Command::OpenFile { row: m.cursor.row }),
+            _ => self.open_item(&m),
         }
     }
 

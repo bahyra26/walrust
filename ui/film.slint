@@ -1,0 +1,117 @@
+import { Theme, IconButton, TextButton, Spinner, Icon } from "theme.slint";
+import { Glyphs } from "menu.slint";
+import { Bridge } from "bridge.slint";
+
+component Tool inherits IconButton { tint: white; }
+
+// A line that shows a part of something, and can be set by clicking or dragging.
+component Bar inherits Rectangle {
+    in property <float> part;
+    in property <string> label;
+    callback set(part: float);
+    height: 24px;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(root.part * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-action-increment => { root.set(min(1, root.part + 0.05)); }
+    accessible-action-decrement => { root.set(max(0, root.part - 0.05)); }
+    Rectangle { height: 4px; border-radius: 2px; background: #ffffff40; }
+    Rectangle { x: 0px; width: parent.width * root.part; height: 4px; border-radius: 2px; background: Theme.accent; }
+    Rectangle { x: (parent.width - self.width) * root.part; width: 13px; height: 13px; border-radius: 6.5px; background: white; }
+    TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.set(clamp(self.mouse-x / self.width, 0, 1)); } }
+        moved => { root.set(clamp(self.mouse-x / self.width, 0, 1)); }
+    }
+}
+
+// A video of a chat.
+export component FilmPage inherits Rectangle {
+    property <bool> plays: Bridge.film-state == 1 && !Bridge.film-paused;
+    property <bool> usable: Bridge.film-state == 1 || Bridge.film-state == 3;
+    background: #101214;
+    accessible-role: groupbox;
+    accessible-label: @tr("Video");
+    init => { close.focus(); }
+    Timer { interval: 200ms; running: Bridge.film-state == 1; triggered => { Bridge.film-tick(); } }
+    TouchArea { }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { if Bridge.film-full { Bridge.show-film-full(false); } else { Bridge.close-film(); } return accept; }
+            if e.text == " " || e.text == "k" { Bridge.toggle-film(); return accept; }
+            if e.text == "f" { Bridge.show-film-full(!Bridge.film-full); return accept; }
+            if e.text == "m" { Bridge.change-film-volume(Bridge.film-volume > 0 ? 0 : 1); return accept; }
+            if e.text == Key.LeftArrow { Bridge.seek-film(0, -5); return accept; }
+            if e.text == Key.RightArrow { Bridge.seek-film(0, 5); return accept; }
+            if e.text == Key.UpArrow { Bridge.change-film-volume(Bridge.film-volume + 0.1); return accept; }
+            if e.text == Key.DownArrow { Bridge.change-film-volume(Bridge.film-volume - 0.1); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                height: 56px;
+                padding: 10px;
+                padding-left: 20px;
+                spacing: 2px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    alignment: center;
+                    Text { text: Bridge.film-from; color: white; font-size: 14.5px; font-weight: 600; overflow: elide; }
+                }
+                Tool { label: @tr("Simpan sebagai"); icon: Glyphs.save; clicked => { Bridge.save-film(); } }
+                Tool { label: @tr("Buka di aplikasi lain"); icon: Glyphs.open; clicked => { Bridge.film-outside(); } }
+                close := Tool { label: @tr("Tutup"); icon: Glyphs.close; clicked => { Bridge.close-film(); } }
+            }
+            room := Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+                property <float> across: self.width / 1phx;
+                property <float> down: self.height / 1phx;
+                function told() { Bridge.film-width = self.across; Bridge.film-height = self.down; Bridge.film-fits(); }
+                init => { self.told(); }
+                changed across => { self.told(); }
+                changed down => { self.told(); }
+                Image { width: 100%; height: 100%; source: Bridge.viewer-image; image-fit: contain; accessible-role: none; }
+                TouchArea {
+                    clicked => { Bridge.toggle-film(); }
+                    double-clicked => { Bridge.show-film-full(!Bridge.film-full); }
+                }
+                if Bridge.film-state == 0: Rectangle { width: 66px; height: 66px; border-radius: 33px; background: #00000070; Spinner { } }
+                if root.usable && !root.plays: Rectangle {
+                    width: 72px;
+                    height: 72px;
+                    border-radius: 36px;
+                    background: #00000090;
+                    Icon { width: 30px; height: 30px; stroke: white; commands: Bridge.film-state == 3 ? Glyphs.again : "M 7 4.5 L 19 12 L 7 19.5 Z"; }
+                }
+                if Bridge.film-state == 2: VerticalLayout {
+                    alignment: center;
+                    spacing: 16px;
+                    Text { text: @tr("Video ini tidak bisa diputar di sini."); color: white; font-size: 14.5px; horizontal-alignment: center; }
+                    HorizontalLayout { alignment: center; TextButton { label: @tr("Buka di aplikasi lain"); clicked => { Bridge.film-outside(); } } }
+                }
+            }
+            if Bridge.film-caption != "" && !Bridge.film-full: Rectangle {
+                height: min(caption.preferred-height + 16px, 84px);
+                clip: true;
+                caption := Text { x: 24px; y: 8px; width: parent.width - 48px; text: Bridge.film-caption; color: white; font-size: 14.5px; wrap: word-wrap; horizontal-alignment: center; }
+            }
+            HorizontalLayout {
+                height: 56px;
+                padding: 10px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 10px;
+                Tool { enabled: root.usable; label: root.plays ? @tr("Jeda") : @tr("Putar"); icon: root.plays ? "M 8.5 5 V 19 M 15.5 5 V 19" : "M 7 4.5 L 19 12 L 7 19.5 Z"; clicked => { Bridge.toggle-film(); } }
+                VerticalLayout { alignment: center; horizontal-stretch: 1; Bar { label: @tr("Posisi video"); part: Bridge.film-part; set(p) => { Bridge.seek-film(p, 0); } } }
+                Text { text: Bridge.film-time; color: white; font-size: 13px; vertical-alignment: center; }
+                Tool { label: Bridge.film-volume > 0 ? @tr("Matikan suara") : @tr("Nyalakan suara"); icon: Bridge.film-volume > 0 ? Glyphs.sound : "M 4 9.5 V 14.5 H 7.5 L 12 18.5 V 5.5 L 7.5 9.5 Z M 15.5 9.5 L 20.5 14.5 M 20.5 9.5 L 15.5 14.5"; clicked => { Bridge.change-film-volume(Bridge.film-volume > 0 ? 0 : 1); } }
+                if root.width > 560px: VerticalLayout { alignment: center; width: 84px; Bar { label: @tr("Volume"); part: Bridge.film-volume; set(p) => { Bridge.change-film-volume(p); } } }
+                Tool { label: Bridge.film-full ? @tr("Keluar dari layar penuh") : @tr("Layar penuh"); icon: Bridge.film-full ? "M 9 4 V 9 H 4 M 15 4 V 9 H 20 M 9 20 V 15 H 4 M 15 20 V 15 H 20" : "M 4 9 V 4 H 9 M 20 9 V 4 H 15 M 4 15 V 20 H 9 M 20 15 V 20 H 15"; clicked => { Bridge.show-film-full(!Bridge.film-full); } }
+            }
+        }
+    }
+}

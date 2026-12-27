@@ -152,13 +152,8 @@ impl State {
                 (_, true) => t("Panggilan keluar"),
                 (_, false) => t("Panggilan masuk"),
             });
-            match (alike.len(), c.outcome) {
-                (1, Outcome::Answered) if c.seconds > 0 => {
-                    what += &format!(" · {}", view::length(c.seconds));
-                }
-                (1, Outcome::Missed) if c.mine => what += &format!(" · {}", t("Tidak diangkat")),
-                (1, _) => {}
-                (n, _) => what += &format!(" ({n})"),
+            if alike.len() > 1 {
+                what += &format!(" ({})", alike.len());
             }
             let group = c.chat.ends_with("@g.us");
             rows.push(ui::CallRow {
@@ -190,11 +185,27 @@ impl State {
         self.find_people("");
     }
 
-    /// Makes everything larger or smaller by some percent, or as usual with 0.
+    pub(super) fn use_speed(&mut self, speed: f64) {
+        self.speed = speed;
+        if let Some((_, player)) = &self.player {
+            let _ = player.set_speed(speed);
+        }
+        self.show_playing();
+    }
+
+    /// Makes everything a step larger or smaller, or as usual with 0.
     pub(super) fn step_zoom(&mut self, by: i32) {
         let zoom = match by {
             0 => 100,
-            _ => (self.settings.zoom as i32 + by).clamp(70, 160) as u32,
+            // The sizes to choose from in the settings.
+            _ => {
+                let (now, sizes) = (self.settings.zoom, [80, 90, 100, 110, 125, 135, 150]);
+                let next = match by > 0 {
+                    true => sizes.iter().find(|s| **s > now),
+                    false => sizes.iter().rev().find(|s| **s < now),
+                };
+                next.copied().unwrap_or(now)
+            }
         };
         self.use_settings(crate::model::Settings {
             zoom,

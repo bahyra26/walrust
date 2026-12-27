@@ -69,8 +69,20 @@ pub fn place(m: &wa::Message) -> Option<(Place, String)> {
     Some((place, lines(&[name, address.unwrap_or_default()])))
 }
 
+/// The map that its sender put into the message.
+pub fn place_map(m: &wa::Message) -> Option<&[u8]> {
+    let l = m.location_message.as_option()?;
+    let map = l.jpeg_thumbnail.as_deref()?;
+    (!map.is_empty() && map.len() < 200 << 10).then_some(map)
+}
+
 /// A message about a place, the other way round.
-pub fn place_message(place: Place, body: &str, context: Option<wa::ContextInfo>) -> wa::Message {
+pub fn place_message(
+    place: Place,
+    body: &str,
+    map: &[u8],
+    context: Option<wa::ContextInfo>,
+) -> wa::Message {
     let (north, east) = crate::place::north_east(place);
     let (name, address) = body.split_once('\n').unwrap_or((body, ""));
     let mut l = wa::message::LocationMessage::default();
@@ -78,6 +90,7 @@ pub fn place_message(place: Place, body: &str, context: Option<wa::ContextInfo>)
     l.degrees_longitude = Some(east);
     l.name = (!name.is_empty()).then(|| name.into());
     l.address = (!address.is_empty()).then(|| address.into());
+    l.jpeg_thumbnail = crate::media::card_thumbnail(map);
     l.context_info = context.map(MessageField::some).unwrap_or_default();
     let mut message = wa::Message::default();
     message.location_message = MessageField::some(l);
@@ -170,7 +183,10 @@ mod tests {
         assert_eq!((at.north, at.east), (-6_200_000, 106_800_000));
         assert_eq!(words, "Monas");
         // Sent on, it says the same.
-        assert_eq!(place(&place_message(at, &words, None)), Some((at, words)));
+        assert_eq!(
+            place(&place_message(at, &words, &[], None)),
+            Some((at, words))
+        );
 
         let mut m = wa::Message::default();
         let mut c = wa::message::ContactMessage::default();

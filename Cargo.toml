@@ -7,7 +7,20 @@ license = "GPL-3.0-only"
 description = "Lightweight unofficial WhatsApp desktop client for Windows"
 publish = false
 
+[workspace]
+members = ["crates/pixels"]
+default-members = [".", "crates/pixels"]
+exclude = ["spikes"]
+
+# For trying the app out: close to release, but compiles in a fraction of the time.
+[profile.quick]
+inherits = "release"
+opt-level = 3
+lto = false
+codegen-units = 16
+
 [dependencies]
+pixels = { path = "crates/pixels" }
 # Slint uses it already; here also for pictures and files on the clipboard.
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 # Encrypts the databases. The WhatsApp library uses it already.
@@ -18,7 +31,7 @@ emojis = "0.9"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Same version and formats Slint already uses, plus WebP and GIF for photos and stickers.
-image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 # Lets a large emoji font stay on disk. Slint uses it already.
 memmap2 = "0.9"
 open = "5"
@@ -53,7 +66,7 @@ slint = { version = "=1.19.1", default-features = false, features = [
     "unstable-fontique-012",
 ] }
 windows = { version = "0.62", features = [
-    "Data_Xml_Dom", "Devices_Geolocation", "Foundation", "Graphics_DirectX_Direct3D11", "Graphics_Imaging", "UI_Notifications",
+    "Data_Pdf", "Data_Xml_Dom", "Devices_Geolocation", "Foundation", "Graphics_DirectX_Direct3D11", "Graphics_Imaging", "UI_Notifications",
     "Media_Capture", "Media_Capture_Frames", "Media_Core", "Media_Editing", "Media_MediaProperties", "Media_Playback", "Media_Transcoding", "Storage", "Storage_FileProperties", "Storage_Streams",
     "Win32_Foundation", "Win32_Media_Audio", "Win32_Security_Cryptography",
     # Videos shown in the window.
@@ -62,6 +75,7 @@ windows = { version = "0.62", features = [
 windows-collections = "0.3"
 windows-registry = "0.6"
 # Opens an update, and stickers described as shapes.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [build-dependencies]
@@ -74,6 +88,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 # Checking a password is slow on purpose, but not that slow.
+[profile.dev.package.pixels]
+opt-level = 3
+
 [profile.dev.package.ring]
 opt-level = 3
 debug = false
@@ -86,6 +103,7 @@ codegen-units = 1
 strip = true
 [profile.release.package]
 aes.opt-level = 3
+pixels.opt-level = 3
 i-slint-core.opt-level = 3
 i-slint-renderer-software.opt-level = 3
 image.opt-level = 3
@@ -98,13 +116,5 @@ libsqlite3-sys.opt-level = 3
 ring.opt-level = 3
 libwebp-sys.opt-level = 3
 tiny-skia.opt-level = 3
-
-[workspace]
-exclude = ["spikes"]
-
-# For trying the app out: close to release, but compiles in a fraction of the time.
-[profile.quick]
-inherits = "release"
-opt-level = 3
-lto = false
-codegen-units = 16
+flate2.opt-level = 3
+zlib-rs.opt-level = 3

@@ -16,7 +16,8 @@ while todo:
         continue
     used.add(current)
     todo += [d["pkg"] for d in nodes[current]["deps"] if any(k["kind"] is None for k in d["dep_kinds"])]
-used.remove(root)
+# Ours are not of others.
+used = {i for i in used if packages[i]["source"]}
 
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this software
 and associated documentation files (the "Software"), to deal in the Software without restriction,

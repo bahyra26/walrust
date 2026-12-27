@@ -37,8 +37,17 @@ pub enum Found {
     },
 }
 
-/// Someone's id, and WhatsApp's id of the photo we have of them, if any.
-pub type Wanted = (String, Option<String>);
+#[derive(Clone)]
+pub struct Wanted {
+    pub id: String,
+    /// WhatsApp's id of the photo we have of them, if any.
+    pub known: Option<String>,
+    /// A group we share. Many show their photo only to those who know them, and this
+    /// proves it for people who are not in the address book.
+    pub common: Option<String>,
+    /// Those are asked for in another way than groups.
+    pub community: bool,
+}
 /// With how often it was tried.
 type Tried = (Wanted, u8);
 
@@ -76,7 +85,7 @@ pub async fn run(
                 for (next, tries) in failed {
                     if tries < TRIES {
                         waiting.push_front((next, tries + 1));
-                    } else if inbox.send(From::Avatar(next.0, None)).is_err() {
+                    } else if inbox.send(From::Avatar(next.id, None)).is_err() {
                         return;
                     }
                 }
@@ -84,7 +93,7 @@ pub async fn run(
             () = sleep_until(asked.next), if !waiting.is_empty() && working.len() < AT_ONCE => {
                 asked.now(Instant::now());
                 let Some(next) = waiting.pop_back() else { continue };
-                let together = |(w, tries): &Tried| *tries == 1 && w.0.ends_with("@g.us");
+                let together = |(w, tries): &Tried| *tries == 1 && !w.community && w.id.ends_with("@g.us");
                 let (client, inbox) = (client.clone(), inbox.clone());
                 if !together(&next) {
                     working.spawn(one(client, inbox, next));
@@ -138,12 +147,11 @@ impl Pace {
 
 /// Returns what failed.
 async fn one(client: Arc<Client>, inbox: UnboundedSender<From>, next: Tried) -> Vec<Tried> {
-    let (id, known) = &next.0;
     let kind = ProfilePictureType::Preview;
-    match fetch(&client, id, kind, known.as_deref()).await {
+    match fetch(&client, &next.0, kind).await {
         None => vec![next],
         found => {
-            let _ = inbox.send(From::Avatar(next.0.0, found));
+            let _ = inbox.send(From::Avatar(next.0.id, found));
             vec![]
         }
     }
@@ -151,7 +159,7 @@ async fn one(client: Arc<Client>, inbox: UnboundedSender<From>, next: Tried) -> 
 
 /// The same for several groups with one question.
 async fn many(client: Arc<Client>, inbox: UnboundedSender<From>, groups: Vec<Tried>) -> Vec<Tried> {
-    let ids = groups.iter().filter_map(|g| g.0.0.parse().ok()).collect();
+    let ids = groups.iter().filter_map(|g| g.0.id.parse().ok()).collect();
     let asked = client.groups();
     let answer = asked.get_profile_pictures(ids, PictureType::Preview);
     let Ok(Ok(answer)) = tokio::time::timeout(TIMEOUT, answer).await else {
@@ -161,7 +169,7 @@ async fn many(client: Arc<Client>, inbox: UnboundedSender<From>, groups: Vec<Tri
     let mut downloads = JoinSet::new();
     let turns = Arc::new(Semaphore::new(2 * AT_ONCE));
     for group in groups {
-        let ((id, known), _) = &group;
+        let Wanted { id, known, .. } = &group.0;
         let outcome = answer
             .iter()
             .find(|p| super::ingest::id(&p.group_jid) == *id)
@@ -183,7 +191,7 @@ async fn many(client: Arc<Client>, inbox: UnboundedSender<From>, groups: Vec<Tri
                     };
                     let picture = photo_id.unwrap_or_default();
                     let found = Some(Found::New { picture, jpeg });
-                    let _ = inbox.send(From::Avatar(group.0.0, found));
+                    let _ = inbox.send(From::Avatar(group.0.id, found));
                     None
                 });
                 continue;
@@ -193,7 +201,7 @@ async fn many(client: Arc<Client>, inbox: UnboundedSender<From>, groups: Vec<Tri
                 continue;
             }
         };
-        let _ = inbox.send(From::Avatar(group.0.0, Some(found)));
+        let _ = inbox.send(From::Avatar(group.0.id, Some(found)));
     }
     while let Some(done) = downloads.join_next().await {
         failed.extend(done.ok().flatten());
@@ -202,21 +210,20 @@ async fn many(client: Arc<Client>, inbox: UnboundedSender<From>, groups: Vec<Tri
 }
 
 /// `None` if it could not be found out.
-pub async fn fetch(
-    client: &Client,
-    id: &str,
-    kind: ProfilePictureType,
-    known: Option<&str>,
-) -> Option<Found> {
-    let jid = match id.parse::<Jid>() {
+pub async fn fetch(client: &Client, wanted: &Wanted, kind: ProfilePictureType) -> Option<Found> {
+    let jid = match wanted.id.parse::<Jid>() {
         Ok(jid) if !jid.is_newsletter() => jid,
         _ => return Some(Found::Nothing),
     };
+    let common: Option<Jid> = wanted.common.as_ref().and_then(|c| c.parse().ok());
     let target = match jid.server {
+        Server::Group if wanted.community => ProfilePictureTarget::Community(&jid),
         Server::Group => ProfilePictureTarget::Group(&jid),
         _ => ProfilePictureTarget::Contact(&jid),
     };
-    let request = ProfilePictureRequest::new(target, kind).existing_id(known);
+    let request = ProfilePictureRequest::new(target, kind)
+        .existing_id(wanted.known.as_deref())
+        .common_gid(common.as_ref());
     let pictures = client.pictures();
     let answer = tokio::time::timeout(TIMEOUT, pictures.lookup(request)).await;
     let picture = match answer.ok()?.ok()? {

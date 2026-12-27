@@ -64,6 +64,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             camera: new.camera,
             location: new.location,
             microphone: new.microphone,
+            peek: new.peek,
         });
     });
     on!(on_theme_code, |s| crate::look::code(&s.settings).into());
@@ -370,7 +371,10 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         }
     });
     on!(on_star, |s, row| {
-        if let Some((target, on)) = s.at(row).map(|m| (m.key.clone(), !m.starred)) {
+        // With some of an album still without a star, all get one.
+        let on = s.all_at(row).iter().any(|m| !m.starred);
+        for m in s.all_at(row).iter().filter(|m| m.starred != on) {
+            let target = m.key.clone();
             s.send(Command::Star { target, on });
         }
     });
@@ -414,6 +418,8 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         .open_shared_media(i as usize, in_chat));
     on!(on_open_person, |s, id, name| s.open_person(&id, &name));
     on!(on_info_back, |s| s.info_back());
+    on!(on_toggle_favorite, |s, id| s.toggle_favorite(&id));
+    on!(on_export_chat, |s, id| s.export_chat(id.into()));
     on!(on_view_photo_of, |s, id, name| s
         .view_photo_of(id.into(), &name));
     on!(on_open_contact_form, |s, id, name| s.bridge(|b| {
@@ -637,15 +643,18 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.show_playing();
     });
     on!(on_next_speed, |s| {
-        s.speed = match s.speed {
+        s.use_speed(match s.speed {
             1. => 1.5,
             1.5 => 2.,
             _ => 1.,
-        };
-        if let Some((_, player)) = &s.player {
-            let _ = player.set_speed(s.speed);
-        }
-        s.show_playing();
+        });
+    });
+    on!(on_step_speed, |s, faster| {
+        s.use_speed(match (s.speed, faster) {
+            (1., true) | (2., false) => 1.5,
+            (_, true) => 2.,
+            (_, false) => 1.,
+        });
     });
     on!(on_tick, |s| s.show_playing());
     on!(on_record, |s| s.with_permission(Ask::Record));
@@ -685,13 +694,16 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_close_mentions, |s| s.offer(vec![]));
     on!(on_retry, |s, row| {
-        if let Some(target) = s.at(row).map(|m| m.key.clone()) {
+        let failed = |m: &&Message| m.status == model::Status::Failed;
+        for m in s.all_at(row).iter().filter(failed) {
+            let target = m.key.clone();
             s.send(Command::Retry { target });
         }
     });
     on!(on_forward, |s, row| {
-        if let Some(source) = s.at(row).map(|m| m.key.clone()) {
-            s.start_forward(vec![source]);
+        let sources: Vec<_> = s.all_at(row).iter().map(|m| m.key.clone()).collect();
+        if !sources.is_empty() {
+            s.start_forward(sources);
         }
     });
     on!(on_forward_query, |s, text| {
@@ -757,24 +769,57 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_open_media, |s, row| {
         if let Some(m) = s.at(row).cloned() {
-            match m.kind {
-                model::Kind::Image => s.view_photo(&m),
-                model::Kind::Sticker => s.play_sticker(m.cursor.row),
-                _ => s.send(Command::OpenFile { row: m.cursor.row }),
-            }
+            s.open_item(&m);
         }
     });
+    on!(on_open_item, |s, id| {
+        let known = s.messages.iter().find(|m| m.cursor.row == i64::from(id));
+        if let Some(m) = known.cloned() {
+            s.open_item(&m);
+        }
+    });
+    on!(on_close_paper, |s| s.close_paper());
+    on!(on_save_paper, |s| {
+        if let Some(m) = &s.reading {
+            s.save_as(m);
+        }
+    });
+    on!(on_paper_outside, |s| {
+        if let Some(row) = s.reading.as_ref().map(|m| m.cursor.row) {
+            s.send(Command::OpenFile { row });
+        }
+    });
+    on!(on_close_film, |s| s.close_film());
+    on!(on_toggle_film, |s| s.toggle_film());
+    on!(on_seek_film, |s, part, by| s.seek_film(part, by));
+    on!(on_change_film_volume, |s, volume| s.set_film_volume(volume));
+    on!(on_show_film_full, |s, full| s.film_full(full));
+    on!(on_film_tick, |s| s.tick_film());
+    on!(on_film_fits, |s| s.fit_film());
+    on!(on_save_film, |s| s.save_film());
+    on!(on_film_outside, |s| s.film_outside());
+    on!(on_unfold, |s, row| s.unfold(row));
     on!(on_save_media, |s, row| {
         if let Some(m) = s.at(row).cloned() {
             s.save_as(&m);
         }
     });
+    on!(on_keep_media, |s, row| s.keep_files(s.all_at(row)));
+    on!(on_draw_place, |s, id| s
+        .send(Command::DrawPlace { row: id.into() }));
+    on!(on_hover_chat, |s, id, on, y| s.hover_chat(&id, on, y));
+    on!(on_peek, |s, id| s.open_peek(&id, true));
+    on!(on_peek_near_top, |s| s.older_peeked());
+    on!(on_peek_mark, |s| s.mark_peeked());
+    on!(on_open_peeked, |s| s.open_peeked());
+    on!(on_close_peek, |s| s.close_peek());
     on!(on_save_viewed, |s| {
         if let Some(m) = s.viewed().cloned() {
             s.save_as(&m);
         }
     });
     on!(on_close_viewer, |s| s.close_viewer());
+    on!(on_viewer_sharpen, |s| s.sharpen_viewer());
     on!(on_near_top, |s| {
         if !s.older_blocked
             && let Some(first) = s.messages.first()
@@ -868,6 +913,7 @@ pub(super) fn chat_action(name: &str) -> Option<model::ChatAction> {
         "block" => A::Block(true),
         "unblock" => A::Block(false),
         "delete" => A::Delete,
+        "clear" => A::Clear,
         _ => return None,
     })
 }

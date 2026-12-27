@@ -5,8 +5,8 @@ use crate::model::{
 };
 use crate::say;
 use crate::ui_bridge::ui::{
-    ChatRow, ForwardRow, MessageRow, PollRow, ResultRow, SharedItem, ShelfItem, ShelfRow, VoteRow,
-    Voter,
+    AlbumTile, ChatRow, ForwardRow, MessageRow, PollRow, ResultRow, SharedItem, ShelfItem,
+    ShelfRow, VoteRow, Voter,
 };
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone};
 use slint::StyledText;
@@ -225,24 +225,28 @@ pub fn caption<'a>(body: &'a str, name: &str) -> &'a str {
 }
 
 /// Longest side of a photo in a bubble, in logical pixels.
-pub const PHOTO_SIDE: f32 = 320.;
+pub const PHOTO_SIDE: f32 = 330.;
 
 /// The space a photo takes in a bubble. Very long ones are cropped by the bubble.
 fn photo_size(width: u32, height: u32) -> (f32, f32) {
     if width == 0 || height == 0 {
-        return (240., 240.);
+        return (PHOTO_SIDE, 240.);
     }
-    let (w, h) = (width as f32, height as f32);
-    let scale = (PHOTO_SIDE / w.max(h)).min(1.);
-    ((w * scale).max(110.), (h * scale).max(70.))
+    // All equally wide, as in WhatsApp. Of what is higher than that only the middle is seen.
+    let high = PHOTO_SIDE * height as f32 / width as f32;
+    (PHOTO_SIDE, high.clamp(110., PHOTO_SIDE))
 }
 
 pub fn file_size(bytes: u64) -> String {
+    const KB: u64 = 1 << 10;
+    const MB: u64 = 1 << 20;
+    const GB: u64 = 1 << 30;
+    // As Windows and WhatsApp count.
     let (value, unit) = match bytes {
-        0..1_000 => return format!("{bytes} B"),
-        1_000..1_000_000 => (bytes as f64 / 1e3, "KB"),
-        1_000_000..1_000_000_000 => (bytes as f64 / 1e6, "MB"),
-        _ => (bytes as f64 / 1e9, "GB"),
+        0..KB => return format!("{bytes} B"),
+        KB..MB => (bytes as f64 / KB as f64, "KB"),
+        MB..GB => (bytes as f64 / MB as f64, "MB"),
+        _ => (bytes as f64 / GB as f64, "GB"),
     };
     let digits = usize::from(value < 10.);
     let size = format!("{value:.digits$} {unit}");
@@ -252,15 +256,20 @@ pub fn file_size(bytes: u64) -> String {
     }
 }
 
-fn file_info(name: &str, size: u64, busy: bool) -> String {
+/// `pages` is 0 if nobody counted them.
+fn file_info(name: &str, size: u64, pages: u32, busy: bool) -> String {
     if busy {
         return t("Mengunduh…").into();
     }
     let kind = crate::media::extension(name).to_uppercase();
-    match kind.is_empty() {
-        true => file_size(size),
-        false => format!("{kind} · {}", file_size(size)),
-    }
+    let pages = match pages {
+        0 => String::new(),
+        1 => t("1 halaman").into(),
+        count => say!("{count} halaman", count),
+    };
+    let parts = [pages, kind, file_size(size)];
+    let parts: Vec<_> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    parts.join(" · ")
 }
 
 pub fn typing_text(names: &[String], is_group: bool) -> String {
@@ -436,7 +445,7 @@ pub fn shelf<Tz: TimeZone>(messages: &[Message], now: &DateTime<Tz>) -> Shelf {
                 name: file.name.as_str().into(),
                 detail: format!(
                     "{} · {}",
-                    file_info(&file.name, file.size, false),
+                    file_info(&file.name, file.size, file.seconds, false),
                     short_time(m.cursor.timestamp, now)
                 )
                 .into(),
@@ -645,6 +654,7 @@ fn chat_row<Tz: TimeZone>(
         typing: types.is_some(),
         sender: match c.last_sender.as_str() {
             name if plain && !name.is_empty() => format!("{name}:").into(),
+            _ if plain && c.is_group && c.last_status.is_some() => format!("{}:", t("Kamu")).into(),
             _ => "".into(),
         },
         kind: c.last_kind.filter(|_| plain).map_or(0, sign),
@@ -725,6 +735,8 @@ pub struct Marks {
     pub answers: HashMap<i64, Option<String>>,
     /// Nothing is older than what is shown.
     pub from_start: bool,
+    /// Rows of messages that are not to be shown as an album.
+    pub unfolded: HashSet<i64>,
     /// The first message that was not read when the chat was opened, and how many there were.
     pub unread: Option<(Cursor, u32)>,
 }
@@ -738,14 +750,67 @@ pub fn link_shape(link: &Preview) -> i32 {
     }
 }
 
-/// Rows for the conversation, plus for each row the index of its message (`None` for a day).
+/// From this many photos and videos in a row on, they may lie further apart in time.
+const MANY: usize = 4;
+/// And as many of them are seen at once.
+const TILES: usize = 4;
+/// At most so many seconds between two of them. Nothing tells whether only a few were sent
+/// together, so those have to follow each other at once.
+const TOGETHER: i64 = 300;
+const AT_ONCE: i64 = 60;
+
+fn told_with(m: &Message) -> &str {
+    caption(&m.body, m.media.as_ref().map_or("", |f| &f.name))
+}
+
+/// How many of the first messages were sent together as an album; 1 if there is none.
+fn album(messages: &[Message], marks: &Marks) -> usize {
+    let fits = |m: &Message| {
+        matches!(m.kind, Kind::Image | Kind::Video)
+            && m.media.is_some()
+            && m.quote.is_none()
+            && !m.revoked
+            && !marks.unfolded.contains(&m.cursor.row)
+            && !marks.answers.contains_key(&m.cursor.row)
+    };
+    let first = &messages[0];
+    if !fits(first) {
+        return 1;
+    }
+    // Words belong to a single photo, unless there are no others.
+    let mut words = usize::from(!told_with(first).is_empty());
+    let mut count = 1;
+    // How many follow each other at once.
+    let mut close = 1;
+    for pair in messages.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        words += usize::from(!told_with(b).is_empty());
+        let goes_on = fits(b)
+            && a.key.sender == b.key.sender
+            && a.forwarded == b.forwarded
+            && b.cursor.timestamp - a.cursor.timestamp <= TOGETHER
+            && marks.unread.is_none_or(|(first, _)| first != b.cursor)
+            && words <= 1;
+        if !goes_on {
+            break;
+        }
+        if close == count && b.cursor.timestamp - a.cursor.timestamp <= AT_ONCE {
+            close += 1;
+        }
+        count += 1;
+    }
+    if count < MANY { close } else { count }
+}
+
+/// Rows for the conversation, plus the messages of each row (`None` for a day).
 pub fn message_rows<Tz: TimeZone>(
     messages: &[Message],
     is_group: bool,
     marks: &Marks,
     now: &DateTime<Tz>,
-) -> (Vec<MessageRow>, Vec<Option<usize>>) {
+) -> (Vec<MessageRow>, Vec<Option<Range<usize>>>) {
     let (mut rows, mut index) = (Vec::new(), Vec::new());
+    let mut next = 0;
     let mut previous: Option<(NaiveDate, &str)> = None;
     if marks.from_start && !messages.is_empty() {
         rows.push(MessageRow {
@@ -755,8 +820,17 @@ pub fn message_rows<Tz: TimeZone>(
         index.push(None);
     }
     for (i, m) in messages.iter().enumerate() {
+        // Part of the album before it.
+        if i < next {
+            continue;
+        }
         let then = local(m.cursor.timestamp, now);
         let day = then.naive_local().date();
+        let same_day = |o: &&Message| local(o.cursor.timestamp, now).naive_local().date() == day;
+        let rest = &messages[i..];
+        let today = rest.iter().take_while(same_day).count();
+        next = i + album(&rest[..today], marks);
+        let all = &messages[i..next];
         if previous.is_none_or(|(d, _)| d != day) {
             let label = day_label(day, now.naive_local().date());
             rows.push(MessageRow {
@@ -821,6 +895,7 @@ pub fn message_rows<Tz: TimeZone>(
         let options = poll.map_or(vec![], poll_rows);
         let size = media.map_or((0., 0.), |f| photo_size(f.width, f.height));
         let size = match m.kind {
+            Kind::Place => (PHOTO_SIDE, 170.),
             Kind::Sticker => (150., 150.),
             _ => size,
         };
@@ -868,7 +943,12 @@ pub fn message_rows<Tz: TimeZone>(
             poll: poll.is_some() && !placeholder,
             poll_many: poll.is_some_and(|p| p.many),
             poll_lines: options.iter().map(|o| o.lines).sum(),
-            poll_options: slint::ModelRc::new(slint::VecModel::from(options)),
+            // Two lists are never the same to Slint, so without this every row would be drawn
+            // again whenever one of them changes.
+            poll_options: match options.is_empty() {
+                true => Default::default(),
+                false => slint::ModelRc::new(slint::VecModel::from(options)),
+            },
             sounds: media.is_some_and(|f| f.sounds),
             kept: media.is_some_and(|f| marks.kept.contains(&f.hash)),
             place: place.map_or(String::new(), crate::place::link).into(),
@@ -902,10 +982,19 @@ pub fn message_rows<Tz: TimeZone>(
                     let busy = marks.busy.contains(&m.cursor.row);
                     match m.kind {
                         Kind::Video | Kind::Audio if !busy => length(f.seconds),
-                        _ => file_info(&f.name, f.size, busy),
+                        Kind::Document => file_info(&f.name, f.size, f.seconds, busy),
+                        _ => file_info(&f.name, f.size, 0, busy),
                     }
                 })
                 .into(),
+            file_kind: match m.kind {
+                Kind::Document => media.map_or(String::new(), |f| crate::media::extension(&f.name)),
+                _ => String::new(),
+            }
+            .to_uppercase()
+            .into(),
+            // About as many letters fit into one line.
+            file_lines: media.map_or(1, |f| 1 + i32::from(f.name.chars().count() > 31)),
             can_edit: mine && m.kind == Kind::Text && !placeholder && m.status >= Status::Sent,
             can_forward: !placeholder && !matches!(m.kind, Kind::Poll | Kind::Call),
             actionable: !m.revoked && !matches!(m.kind, Kind::Waiting | Kind::Call),
@@ -939,10 +1028,69 @@ pub fn message_rows<Tz: TimeZone>(
                 _ => "".into(),
             },
             long: text.chars().count() > 200,
+            album: Default::default(),
+            album_more: 0,
         });
-        index.push(Some(i));
+        if all.len() > 1
+            && let Some(row) = rows.last_mut()
+        {
+            show_album(row, all, marks, now);
+        }
+        index.push(Some(i..next));
     }
     (rows, index)
+}
+
+/// Makes the row of the first of `all` stand for all of them.
+fn show_album<Tz: TimeZone>(
+    row: &mut MessageRow,
+    all: &[Message],
+    marks: &Marks,
+    now: &DateTime<Tz>,
+) {
+    let last = all.last().map_or(0, |m| m.cursor.timestamp);
+    let time = clock(&local(last, now));
+    let count = all.len();
+    let words = all.iter().find(|m| !told_with(m).is_empty());
+    let text = words.map_or("", |m| told_with(m));
+    let who = row.spoken.split(':').next().unwrap_or_default();
+    row.spoken = format!(
+        "{who}: {}, {text} {time}",
+        say!("Album {count} foto dan video", count)
+    )
+    .into();
+    row.time = time.into();
+    row.body = styled(text, words.map_or(&[], |m| &m.mentions));
+    row.has_text = !text.is_empty();
+    row.single_line = !text.contains('\n');
+    row.big = is_big_emoji(text);
+    row.long = false;
+    row.media = 7;
+    let high = |m: &Message| m.media.as_ref().is_some_and(|f| f.height > f.width);
+    // Two beside each other: high ones need the room, others are squares.
+    row.media_width = PHOTO_SIDE;
+    row.media_height = match count == 2 && !all.iter().all(high) {
+        true => PHOTO_SIDE / 2.,
+        false => PHOTO_SIDE,
+    };
+    row.starred = all.iter().all(|m| m.starred);
+    // As far as the slowest of them.
+    row.status = all.iter().map(|m| m.status as i32).min().unwrap_or(0);
+    row.focused = all.iter().any(|m| marks.focus == Some(m.cursor));
+    row.selected = all.iter().all(|m| marks.selected.contains(&m.cursor.row));
+    // The last one that is seen lies under the number, so it counts too.
+    row.album_more = if count > TILES { count - TILES + 1 } else { 0 } as i32;
+    let tile = |m: &Message| AlbumTile {
+        id: m.cursor.row as i32,
+        video: m.kind == Kind::Video,
+        info: m
+            .media
+            .as_ref()
+            .map_or(String::new(), |f| length(f.seconds))
+            .into(),
+    };
+    let tiles: Vec<_> = all.iter().take(TILES).map(tile).collect();
+    row.album = slint::ModelRc::new(slint::VecModel::from(tiles));
 }
 
 fn is_big_emoji(text: &str) -> bool {
@@ -1096,6 +1244,7 @@ mod tests {
     use super::*;
     use crate::model::{MessageKey, Status};
     use chrono::FixedOffset;
+    use slint::Model as _;
 
     fn jakarta(timestamp: i64) -> DateTime<FixedOffset> {
         FixedOffset::east_opt(7 * 3600)
@@ -1163,7 +1312,8 @@ mod tests {
         let (rows, index) = message_rows(&m, true, &Marks::default(), &jakarta(midnight + 3600));
         let days: Vec<_> = rows.iter().map(|r| r.day.as_str()).collect();
         assert_eq!(days, ["Kemarin", "", "Hari ini", "", "", ""]);
-        assert_eq!(index, [None, Some(0), None, Some(1), Some(2), Some(3)]);
+        let at = |i: usize| Some(i..i + 1);
+        assert_eq!(index, [None, at(0), None, at(1), at(2), at(3)]);
         assert_eq!(rows[1].time, "23.59");
         let authors: Vec<_> = rows.iter().map(|r| r.author.as_str()).collect();
         assert_eq!(authors, ["", "x", "", "x", "", ""]);
@@ -1293,9 +1443,57 @@ mod tests {
         assert_eq!(caption("nota.pdf", "nota.pdf"), "");
         assert_eq!(caption("halo", ""), "halo");
         assert_eq!(caption("nota.pdfx", "nota.pdf"), "nota.pdfx");
-        assert_eq!(photo_size(1600, 800), (320., 160.));
-        assert_eq!(photo_size(0, 0), (240., 240.));
+        assert_eq!(photo_size(1600, 800), (330., 165.));
+        assert_eq!(photo_size(900, 1600), (330., 330.));
+        assert_eq!(photo_size(0, 0), (330., 240.));
         assert_eq!(file_size(12_345), "12 KB");
+        assert_eq!(file_size(578_560), "565 KB");
+        assert_eq!(
+            file_info("a.PDF", 578_560, 3, false),
+            "3 halaman · PDF · 565 KB"
+        );
+        assert_eq!(file_info("a.pdf", 10, 1, false), "1 halaman · PDF · 10 B");
+        assert_eq!((rows[1].file_kind.as_str(), rows[1].file_lines), ("PDF", 1));
+        file.media.as_mut().unwrap().name = "Laporan praktikum minggu ketiga.docx".into();
+        let rows = message_rows(&[file], false, &Marks::default(), &jakarta(3)).0;
+        assert_eq!(
+            (rows[1].file_kind.as_str(), rows[1].file_lines),
+            ("DOCX", 2)
+        );
+    }
+
+    #[test]
+    fn photos_sent_together_are_one_album() {
+        let photo = |sender, at, words: &str| Message {
+            kind: Kind::Image,
+            media: Some(Default::default()),
+            ..message(sender, at, words)
+        };
+        let mut m = vec![message("x", 1, "halo")];
+        m.extend((2..9).map(|i| photo("x", i, "")));
+        m.push(photo("y", 9, ""));
+        let rows = |m: &[Message], marks: &Marks| message_rows(m, true, marks, &jakarta(20));
+        let (shown, index) = rows(&m, &Marks::default());
+        assert_eq!(index[1..], [Some(0..1), Some(1..8), Some(8..9)]);
+        assert_eq!((shown[2].media, shown[2].album_more), (7, 4));
+        assert_eq!(shown[2].album.row_count(), 4);
+        // Two are enough, if the second follows at once.
+        let two = |after: i64| vec![photo("x", 1, ""), photo("x", 1 + after, "")];
+        let few = rows(&two(50), &Marks::default()).0;
+        assert_eq!((few.len(), few[1].media, few[1].album_more), (2, 7, 0));
+        assert_eq!(rows(&two(90), &Marks::default()).0.len(), 3);
+        // Unfolded, they stay on their own.
+        let marks = Marks {
+            unfolded: (2..9).collect(),
+            ..Marks::default()
+        };
+        assert_eq!(rows(&m, &marks).0.len(), 10);
+        // Of two with words the second begins anew; the words of one are shown below.
+        m[1].body = "satu".into();
+        assert!(rows(&m, &Marks::default()).0[2].has_text);
+        m[3].body = "dua".into();
+        let index = rows(&m, &Marks::default()).1;
+        assert_eq!(index[1..], [Some(0..1), Some(1..3), Some(3..8), Some(8..9)]);
     }
 
     #[test]
@@ -1315,7 +1513,7 @@ mod tests {
             ..Marks::default()
         };
         let (rows, index) = message_rows(&m, true, &marks, &jakarta(3));
-        assert_eq!(index, [None, Some(0), None, Some(1)]);
+        assert_eq!(index, [None, Some(0..1), None, Some(1..2)]);
         assert!(rows[2].unread && rows[2].day == "1 pesan belum dibaca");
         assert!(rows[3].starts_run && rows[3].selected && !rows[1].selected);
         assert_eq!((&*rows[1].answer, &*rows[3].answer), ("Sebentar…", "ok"));

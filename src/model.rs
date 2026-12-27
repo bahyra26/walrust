@@ -168,10 +168,31 @@ pub struct Sticker {
 /// One picture of a sticker.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Frame {
-    /// Four bytes per pixel, with the transparency already applied.
-    pub rgba: Vec<u8>,
+    /// Four bytes per pixel, with the transparency already applied, compressed: a sticker
+    /// can have a hundred of these.
+    pub packed: Vec<u8>,
     /// When the next one follows, in milliseconds since the first.
     pub until: u32,
+}
+
+impl Frame {
+    pub fn new(rgba: &[u8], until: u32) -> Self {
+        use std::io::Write;
+        let level = flate2::Compression::fast();
+        let mut packer = flate2::write::DeflateEncoder::new(vec![], level);
+        let packed = packer.write_all(rgba).and_then(|()| packer.finish());
+        Self {
+            packed: packed.unwrap_or_default(),
+            until,
+        }
+    }
+
+    /// Fills `rgba`; false if this was not a picture of that size.
+    pub fn unpack(&self, rgba: &mut [u8]) -> bool {
+        use std::io::Read;
+        let mut packed = flate2::read::DeflateDecoder::new(self.packed.as_slice());
+        packed.read_exact(rgba).is_ok()
+    }
 }
 
 /// A decoded sticker. One that does not move has a single frame.
@@ -226,6 +247,7 @@ pub struct MediaInfo {
     pub size: u64,
     pub width: u32,
     pub height: u32,
+    /// Of a document: its pages, 0 if they are not known.
     pub seconds: u32,
     /// Only of stickers, as in [`Sticker`].
     pub hash: String,
@@ -488,6 +510,8 @@ pub enum ChatAction {
     Unread(bool),
     Block(bool),
     Delete,
+    /// All messages go, the chat stays.
+    Clear,
     /// New messages disappear after this many seconds; 0 keeps them.
     Timer(u32),
     /// The rest is for groups.
@@ -571,6 +595,16 @@ pub struct Info {
     pub members: Vec<Member>,
     /// See [`ChatAction::Timer`].
     pub timer: u32,
+    /// Groups that both of us are in.
+    pub common: Vec<Common>,
+}
+
+/// A group that someone else is in too.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Common {
+    pub id: String,
+    /// The names of some members, us last.
+    pub people: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -633,6 +667,8 @@ pub struct Settings {
     pub camera: bool,
     pub location: bool,
     pub microphone: bool,
+    /// The last messages of a chat are shown while the pointer rests on it.
+    pub peek: bool,
 }
 
 /// Something that must not show up in logs.
@@ -694,6 +730,7 @@ impl Default for Settings {
             camera: false,
             location: false,
             microphone: false,
+            peek: true,
         }
     }
 }
@@ -720,6 +757,11 @@ impl Theme {
 pub enum Command {
     LoadChats,
     LoadMessages {
+        chat: String,
+        before: Option<Cursor>,
+    },
+    /// The same for a look at a chat that is not opened: nothing in it counts as read.
+    Peek {
         chat: String,
         before: Option<Cursor>,
     },
@@ -916,6 +958,10 @@ pub enum Command {
         width: u32,
         height: u32,
     },
+    /// The map for a message about a place that came without one.
+    DrawPlace {
+        row: i64,
+    },
     /// Places with this name.
     SearchPlace(String),
     /// Places around this one.
@@ -923,7 +969,12 @@ pub enum Command {
     LoadCalls,
     /// The list of calls was looked at, so none of them is new any more.
     CallsSeen,
-    /// Someone at the top of that list.
+    /// Writes the text of a whole chat into a file.
+    Export {
+        chat: String,
+        to: PathBuf,
+    },
+    /// Someone at the top of the list of calls.
     Favorite {
         chat: String,
         on: bool,
@@ -1044,6 +1095,11 @@ pub enum Command {
 /// Backend to UI.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UiUpdate {
+    /// About the PDF file of this message.
+    Paper {
+        row: i64,
+        told: crate::pdf::Told,
+    },
     Connection(Connection),
     /// Secret pairing payload: render it, never log it.
     PairingQr(String),
@@ -1058,6 +1114,14 @@ pub enum UiUpdate {
         since: Option<Cursor>,
         messages: Vec<Message>,
     },
+    /// Of a chat that is only looked at. `before` echoes the request.
+    Peeked {
+        chat: String,
+        before: Option<Cursor>,
+        messages: Vec<Message>,
+    },
+    /// The pointer has rested on a chat; counts the chats it was on.
+    Rested(u32),
     Settings(Settings),
     /// Whose account this is.
     Me {

@@ -25,16 +25,28 @@ const SIDE: u32 = 900;
 /// The latest picture that nobody has looked at yet. An older one is dropped, so a slow
 /// window never falls behind the sound.
 #[derive(Clone, Default)]
-pub struct Latest(Arc<Mutex<Option<Picture>>>);
+pub struct Latest {
+    picture: Arc<Mutex<Option<Picture>>>,
+    /// The pixels there are for it on the screen, if that is known.
+    room: Arc<Mutex<Option<(u32, u32)>>>,
+}
 
 impl Latest {
     pub fn take(&self) -> Option<Picture> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+        let mut latest = self.picture.lock().unwrap_or_else(PoisonError::into_inner);
+        latest.take()
+    }
+
+    /// From now on pictures are drawn as large as fits there.
+    pub fn set_room(&self, (width, height): (u32, u32)) {
+        let known = width > 0 && height > 0;
+        *self.room.lock().unwrap_or_else(PoisonError::into_inner) =
+            known.then_some((width, height));
     }
 
     /// Returns whether the one before was taken, so the window has to be told.
     fn put(&self, picture: Picture) -> bool {
-        let mut latest = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut latest = self.picture.lock().unwrap_or_else(PoisonError::into_inner);
         latest.replace(picture).is_none()
     }
 }
@@ -75,7 +87,16 @@ impl Screen {
     /// Takes the picture that `player` shows now. Returns whether the window must be told.
     pub fn follow(&self, player: &MediaPlayer) -> Result<bool> {
         let session = player.PlaybackSession()?;
-        let size = fitting(session.NaturalVideoWidth()?, session.NaturalVideoHeight()?);
+        let natural = (session.NaturalVideoWidth()?, session.NaturalVideoHeight()?);
+        let room = *self
+            .latest
+            .room
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let size = match room {
+            Some(room) => within(natural, room),
+            None => fitting(natural.0, natural.1),
+        };
         let mut paper = self.paper.lock().unwrap_or_else(PoisonError::into_inner);
         if paper.as_ref().is_none_or(|p| p.size != size) {
             *paper = Some(self.paper(size)?);
@@ -127,7 +148,8 @@ impl Screen {
 
     fn read(&self, paper: &Paper) -> Result<Picture> {
         let (width, height) = paper.size;
-        let mut rgb = Vec::with_capacity((width * height * 3) as usize);
+        let across = width as usize;
+        let mut rgb = vec![0; across * height as usize * 3];
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         // SAFETY: only one thread at a time gets here, as `paper` is locked. Between Map and
         // Unmap the driver keeps `height` lines of `RowPitch` bytes at `pData`, each at least
@@ -136,15 +158,10 @@ impl Screen {
             self.context.CopyResource(&paper.readable, &paper.drawn);
             self.context
                 .Map(&paper.readable, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
-            for y in 0..height as usize {
+            for (y, rgb) in rgb.chunks_exact_mut(across * 3).enumerate() {
                 let line = mapped.pData.cast::<u8>().add(y * mapped.RowPitch as usize);
-                let line = std::slice::from_raw_parts(line, width as usize * 4);
-                rgb.extend(
-                    line.as_chunks::<4>()
-                        .0
-                        .iter()
-                        .flat_map(|p| [p[2], p[1], p[0]]),
-                );
+                let line = std::slice::from_raw_parts(line, across * 4);
+                pixels::rgb_of_bgra(line, rgb);
             }
             self.context.Unmap(&paper.readable, 0);
         }
@@ -178,6 +195,13 @@ fn device(kind: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)> 
     device.zip(context).ok_or_else(Error::empty)
 }
 
+/// The same shape, as large as fits into `room`. Four times as many pixels as a phone films
+/// would only be slow.
+fn within(natural: (u32, u32), room: (u32, u32)) -> (u32, u32) {
+    let room = (room.0.min(1920), room.1.min(1920));
+    pixels::fitting(natural, room)
+}
+
 /// The same shape with no side above [`SIDE`], and never empty.
 fn fitting(width: u32, height: u32) -> (u32, u32) {
     let most = width.max(height).max(1);
@@ -198,6 +222,8 @@ mod tests {
         assert_eq!(fitting(640, 360), (640, 360));
         assert_eq!(fitting(0, 0), (1, 1));
         assert_eq!(fitting(20_000, 1), (900, 1));
+        assert_eq!(within((640, 360), (1280, 900)), (1280, 720));
+        assert_eq!(within((0, 0), (1280, 900)), (900, 900));
     }
 
     #[test]

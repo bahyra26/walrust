@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 // How far a message of ours has come.
 export component StatusMark inherits Rectangle {
     in property <int> status;
+    in property <color> ink: Theme.muted;
     width: 17px;
     height: 12px;
     Path {
@@ -12,7 +13,7 @@ export component StatusMark inherits Rectangle {
         height: 100%;
         stroke-width: 1.5px;
         stroke-line-cap: round;
-        stroke: root.status == 3 ? Theme.read : root.status < 0 ? Theme.danger : Theme.muted;
+        stroke: root.status == 3 ? Theme.read : root.status < 0 ? Theme.danger : root.ink;
         commands: root.status < 0 ? "M 8 1.5 V 7 M 8 10 V 10.4"
             : root.status == 0 ? "M 8 1.5 A 4.5 4.5 0 1 0 8 10.5 A 4.5 4.5 0 1 0 8 1.5 M 8 4 V 6.2 H 9.6"
             : root.status == 1 ? "M 4 6.5 L 7 9.5 L 13 2.5"

@@ -106,6 +106,7 @@ pub fn describe(base: &wa::Message) -> Option<Media> {
             name: name.cloned().unwrap_or_else(|| "Dokumen".into()),
             mime: d.mimetype.clone().unwrap_or_default(),
             size: d.file_length.unwrap_or(0),
+            seconds: d.page_count.unwrap_or(0),
             ..Media::default()
         }
     };
@@ -552,6 +553,7 @@ pub async fn upload(client: &Client, folder: &Path, row: i64, media: &Media) -> 
         options.mimetype = Some(media.mime.clone());
         options.file_name = Some(media.name.clone());
         options.title = Some(media.name.clone());
+        options.page_count = (media.seconds > 0).then_some(media.seconds);
         document_message(uploaded, options)
     };
     Some(message.encode_to_vec())

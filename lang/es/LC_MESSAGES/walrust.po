@@ -43,11 +43,17 @@ msgstr ", Admin"
 msgid ". Angkat di HP."
 msgstr ". Contesta en el teléfono."
 
+msgid "1 halaman"
+msgstr "1 página"
+
 msgid "1 jam"
 msgstr "1 hora"
 
 msgid "1 menit"
 msgstr "1 minuto"
+
+msgid "100% (bawaan)"
+msgstr "100% (predeterminado)"
 
 msgid "15 menit"
 msgstr "15 minutos"
@@ -115,14 +121,17 @@ msgstr "Entiendo que se borran los chats de este PC."
 msgid "Akun"
 msgstr "Cuenta"
 
+msgid "Album {count} foto dan video"
+msgstr "Álbum de {count} fotos y vídeos"
+
+msgid "Alt + klik untuk melihat lebih banyak"
+msgstr "Alt + clic para ver más"
+
 msgid "Ambil foto"
 msgstr "Tomar foto"
 
 msgid "Angkat"
 msgstr "Contestar"
-
-msgid "Aplikasi"
-msgstr "Aplicación"
 
 msgid "Aplikasi tidak resmi, tidak berafiliasi dengan WhatsApp."
 msgstr "Aplicación no oficial, sin relación con WhatsApp."
@@ -142,8 +151,8 @@ msgstr "No hay chats archivados."
 msgid "Arsipkan"
 msgstr "Archivar"
 
-msgid "Arsipkan atau keluarkan chat"
-msgstr "Archivar o desarchivar el chat"
+msgid "Arsipkan chat"
+msgstr "Archivar chat"
 
 msgid "Atau dari tanggal dan jam, sampai tanggal dan jam"
 msgstr "O desde una fecha y hora hasta otra"
@@ -165,6 +174,9 @@ msgstr "Compartir estado"
 
 msgid "Bagikan tema"
 msgstr "Compartir tema"
+
+msgid "Bahasa"
+msgstr "Idioma"
 
 msgid "Bahasa aplikasi"
 msgstr "Idioma de la aplicación"
@@ -189,6 +201,9 @@ msgstr "Responder a {author}"
 
 msgid "Bantuan AI gagal."
 msgstr "El asistente de IA falló."
+
+msgid "Bantuan dan tentang"
+msgstr "Ayuda e información"
 
 msgid "Batal"
 msgstr "Cancelar"
@@ -238,6 +253,9 @@ msgstr "Aún no hay llamadas. El historial del teléfono aparece aquí."
 msgid "Belum ada pesan berbintang."
 msgstr "Aún no hay mensajes destacados."
 
+msgid "Belum ada pesan."
+msgstr "Aún no hay mensajes."
+
 msgid "Belum ada rangkuman. Pilih jumlah pesan atau rentang waktu di atas. Untuk pesan tertentu, pakai Pilih pesan di menu chat."
 msgstr "Aún no hay resumen. Elige arriba una cantidad de mensajes o un periodo. Para mensajes concretos, usa Seleccionar mensajes en el menú del chat."
 
@@ -264,9 +282,6 @@ msgstr "No se pudo entrar en este grupo. Inténtalo de nuevo."
 
 msgid "Belum dibaca"
 msgstr "Sin leer"
-
-msgid "Belum disimpan di kontak"
-msgstr "No está en tus contactos"
 
 msgid "Belum mengikuti saluran.\nTempel link saluran di Chat baru untuk mengikutinya."
 msgstr "No sigues ningún canal.\nPega el enlace de un canal en Nuevo chat para seguirlo."
@@ -304,8 +319,17 @@ msgstr "Destacar"
 msgid "Beri reaksi"
 msgstr "Reaccionar"
 
+msgid "Berikutnya"
+msgstr "Siguiente"
+
 msgid "Berkas stiker ini sudah tidak ada."
 msgstr "El archivo de este sticker ya no existe."
+
+msgid "Bersihkan chat"
+msgstr "Vaciar chat"
+
+msgid "Bersihkan chat ini?"
+msgstr "¿Vaciar este chat?"
 
 msgid "Bersuara"
 msgstr "Con sonido"
@@ -331,8 +355,8 @@ msgstr "Silenciar 1 semana"
 msgid "Bisukan 8 jam"
 msgstr "Silenciar 8 horas"
 
-msgid "Bisukan atau bunyikan chat"
-msgstr "Silenciar o activar el chat"
+msgid "Bisukan atau bunyikan"
+msgstr "Silenciar o reactivar"
 
 msgid "Bisukan selalu"
 msgstr "Silenciar siempre"
@@ -394,6 +418,9 @@ msgstr "Iniciar con Windows"
 msgid "Buka blokir"
 msgstr "Desbloquear"
 
+msgid "Buka chat"
+msgstr "Abrir chat"
+
 msgid "Buka di aplikasi lain"
 msgstr "Abrir en otra aplicación"
 
@@ -411,9 +438,6 @@ msgstr "Abrir enlace "
 
 msgid "Buka lokasi di Google Maps"
 msgstr "Abrir el lugar en Google Maps"
-
-msgid "Buka pengaturan"
-msgstr "Abrir ajustes"
 
 msgid "Buka pengaturan Windows"
 msgstr "Abrir configuración de Windows"
@@ -442,11 +466,11 @@ msgstr "Buscar chat"
 msgid "Cari chat atau pesan"
 msgstr "Buscar chats o mensajes"
 
+msgid "Cari di chat"
+msgstr "Buscar en el chat"
+
 msgid "Cari di chat ini"
 msgstr "Buscar en este chat"
-
-msgid "Cari di chat yang terbuka"
-msgstr "Buscar en el chat abierto"
 
 msgid "Cari emoji, misalnya senang"
 msgstr "Buscar emoji, por ejemplo feliz"
@@ -508,6 +532,12 @@ msgstr "Chat anterior"
 msgid "Chat sedang dipakai program lain. Tutup dulu, lalu buka ulang Walrust."
 msgstr "Otro programa está usando los chats. Ciérralo y abre Walrust de nuevo."
 
+msgid "Chat sudah diekspor."
+msgstr "El chat se exportó."
+
+msgid "Chat tidak bisa diekspor: {e}"
+msgstr "No se pudo exportar el chat: {e}"
+
 msgid "Chat tidak bisa dienkripsi: salinannya tidak cocok. Data lamamu tidak diubah."
 msgstr "No se pudieron cifrar los chats: la copia no coincide. Tus datos anteriores no cambiaron."
 
@@ -525,6 +555,12 @@ msgstr "Reintentar"
 
 msgid "Coba notifikasi"
 msgstr "Probar notificación"
+
+msgid "Cuplikan chat "
+msgstr "Vista previa del chat "
+
+msgid "Cuplikan saat kursor diam di chat"
+msgstr "Vista previa al detener el cursor en un chat"
 
 msgid "Daftar chat"
 msgstr "Lista de chats"
@@ -561,6 +597,9 @@ msgstr "En el chat "
 
 msgid "Dibantu AI"
 msgstr "Hecho con IA"
+
+msgid "Dibisukan"
+msgstr "Silenciado"
 
 msgid "Diblokir"
 msgstr "Bloqueados"
@@ -601,8 +640,11 @@ msgstr "Editar nombre y descripción"
 msgid "Edit pesan"
 msgstr "Editar mensaje"
 
-msgid "Edit pesan terakhirmu, saat kolom tulis kosong"
-msgstr "Editar tu último mensaje, con el cuadro de texto vacío"
+msgid "Edit pesan terakhir"
+msgstr "Editar el último mensaje"
+
+msgid "Ekspor chat"
+msgstr "Exportar chat"
 
 msgid "Emoji dan stiker"
 msgstr "Emojis y stickers"
@@ -612,6 +654,9 @@ msgstr "Los emojis del iPhone son de Apple, así que Walrust no puede incluirlos
 
 msgid "Emoji yang kamu pakai muncul di sini."
 msgstr "Los emojis que uses aparecen aquí."
+
+msgid "Enkripsi"
+msgstr "Cifrado"
 
 msgid "Enkripsi tidak bisa disiapkan ({code})."
 msgstr "No se pudo preparar el cifrado ({code})."
@@ -646,6 +691,9 @@ msgstr "Este archivo es antiguo. Ábrelo primero y luego reenvíalo."
 msgid "File ini sudah tidak ada di WhatsApp. Coba buka chat ini di HP."
 msgstr "Este archivo ya no está en WhatsApp. Prueba a abrir este chat en el teléfono."
 
+msgid "File ini tidak bisa dibaca di sini. Mungkin rusak, belum terunduh, atau dikunci kata sandi."
+msgstr "Este archivo no se puede leer aquí. Puede estar dañado, sin descargar o protegido con contraseña."
+
 msgid "File ini tidak bisa dijadikan stiker. Pilih yang lain."
 msgstr "Este archivo no puede ser un sticker. Elige otro."
 
@@ -660,6 +708,9 @@ msgstr "No se pudo guardar el archivo: {e}"
 
 msgid "File yang akan dikirim"
 msgstr "Archivos por enviar"
+
+msgid "Folder Unduhan tidak ditemukan."
+msgstr "No se encontró la carpeta Descargas."
 
 msgid "Folder Walrust tidak bisa ditulis: {e}"
 msgstr "No se puede escribir en la carpeta de Walrust: {e}"
@@ -769,8 +820,8 @@ msgstr "Cambiar…"
 msgid "Gelap"
 msgstr "Oscuro"
 
-msgid "Gelap terang, ukuran tampilan zoom persen, latar wallpaper, iPhone"
-msgstr "Oscuro claro, tamaño zoom por ciento, fondo de pantalla, iPhone"
+msgid "Gelap terang, latar wallpaper, iPhone"
+msgstr "Oscuro claro, fondo, iPhone"
 
 msgid "GitHub sedang membatasi. Coba lagi nanti."
 msgstr "GitHub está limitando las consultas. Inténtalo más tarde."
@@ -817,6 +868,9 @@ msgstr "No se pudo vincular el teléfono. Escanea el código otra vez."
 msgid "Hai"
 msgstr "Hola"
 
+msgid "Halaman {} dari {}"
+msgstr "Página {} de {}"
+
 msgid "Hanya chat pribadi yang bisa ditelepon dari sini."
 msgstr "Desde aquí solo se puede llamar a chats privados."
 
@@ -838,11 +892,17 @@ msgstr "Quitar destacado"
 msgid "Hapus chat"
 msgstr "Eliminar chat"
 
+msgid "Hapus chat dari PC ini"
+msgstr "Borra los chats de este PC"
+
 msgid "Hapus chat ini?"
 msgstr "¿Eliminar este chat?"
 
 msgid "Hapus chat…"
 msgstr "Eliminar chat…"
+
+msgid "Hapus dari favorit"
+msgstr "Quitar de favoritos"
 
 msgid "Hapus dari favorit: "
 msgstr "Quitar de favoritos: "
@@ -946,6 +1006,12 @@ msgstr "Esto aún no se puede reproducir aquí."
 msgid "Ini versi terbaru."
 msgstr "Esta es la versión más reciente."
 
+msgid "Intip chat"
+msgstr "Echar un vistazo"
+
+msgid "Intip chat tanpa membacanya"
+msgstr "Echar un vistazo sin marcar como leído"
+
 msgid "Isi pembaruan tidak dikenali, jadi tidak dipasang."
 msgstr "La actualización contiene algo desconocido y no se instaló."
 
@@ -961,8 +1027,8 @@ msgstr "Permitir"
 msgid "Jadikan admin"
 msgstr "Hacer admin"
 
-msgid "Jalan di latar, buka bersama Windows"
-msgstr "En segundo plano, inicio con Windows"
+msgid "Jalan di latar, buka bersama Windows, zoom persen, ukuran tampilan"
+msgstr "Segundo plano, abrir con Windows, zoom porcentaje, tamaño de pantalla"
 
 msgid "Jan"
 msgstr "ene"
@@ -1075,17 +1141,20 @@ msgstr "Cerrar sesión y borrar datos"
 msgid "Keluar dari Walrust?"
 msgstr "¿Cerrar sesión en Walrust?"
 
+msgid "Keluar dari akun"
+msgstr "Cerrar sesión"
+
 msgid "Keluar dari akun…"
 msgstr "Cerrar sesión…"
-
-msgid "Keluar dari chat"
-msgstr "Salir del chat"
 
 msgid "Keluar dari grup"
 msgstr "Salir del grupo"
 
 msgid "Keluar dari grup ini?"
 msgstr "¿Salir de este grupo?"
+
+msgid "Keluar dari layar penuh"
+msgstr "Salir de pantalla completa"
 
 msgid "Keluarkan dari arsip"
 msgstr "Desarchivar"
@@ -1098,9 +1167,6 @@ msgstr "Ayer"
 
 msgid "Kembali"
 msgstr "Atrás"
-
-msgid "Kembali ke 100%"
-msgstr "Volver al 100%"
 
 msgid "Kembali ke daftar chat"
 msgstr "Volver a la lista de chats"
@@ -1119,6 +1185,9 @@ msgstr "Enviar evento"
 
 msgid "Kirim balasan"
 msgstr "Enviar respuesta"
+
+msgid "Kirim foto dengan kualitas HD"
+msgstr "Enviar fotos en calidad HD"
 
 msgid "Kirim kontak"
 msgstr "Enviar contacto"
@@ -1204,9 +1273,6 @@ msgstr "Contacto actualizado, también en tu teléfono."
 msgid "Kontak kecuali…"
 msgstr "Contactos excepto…"
 
-msgid "Kontak tersimpan"
-msgstr "Contacto guardado"
-
 msgid "Kontak, dengan pengecualian"
 msgstr "Contactos, con excepciones"
 
@@ -1263,6 +1329,9 @@ msgstr "El servicio de Google tiene problemas. Inténtalo más tarde."
 
 msgid "Layanan chat berhenti. Buka ulang Walrust."
 msgstr "El servicio de chat se detuvo. Reinicia Walrust."
+
+msgid "Layar penuh"
+msgstr "Pantalla completa"
 
 msgid "Lebar daftar chat"
 msgstr "Ancho de la lista de chats"
@@ -1366,6 +1435,9 @@ msgstr "Quitar bloqueo"
 msgid "Matikan mikrofon"
 msgstr "Silenciar micrófono"
 
+msgid "Matikan suara"
+msgstr "Silenciar"
+
 msgid "Media"
 msgstr "Multimedia"
 
@@ -1398,6 +1470,9 @@ msgstr "Llamando…"
 
 msgid "Mengecek versi baru…"
 msgstr "Buscando una versión nueva…"
+
+msgid "Mengintip chat "
+msgstr "Vistazo al chat "
 
 msgid "Mengirim…"
 msgstr "Enviando…"
@@ -1456,11 +1531,17 @@ msgstr "Domingo"
 msgid "Minta kata sandi setiap Walrust dibuka. Chat dan sesi login selalu tersimpan terenkripsi di PC ini, dengan atau tanpa kata sandi."
 msgstr "Pide una contraseña cada vez que se abre Walrust. Los chats y la sesión siempre se guardan cifrados en este PC, con o sin contraseña."
 
+msgid "Mulai dan tutup"
+msgstr "Inicio y cierre"
+
 msgid "Mulai ulang"
 msgstr "Reiniciar"
 
 msgid "Mulai ulang Walrust untuk memakainya. Chat dan akunmu tetap ada."
 msgstr "Reinicia Walrust para usarla. Tus chats y tu cuenta se conservan."
+
+msgid "Mulai, tutup, bahasa, ukuran font"
+msgstr "Inicio, cierre, idioma, tamaño de letra"
 
 msgid "Nama"
 msgstr "Nombre"
@@ -1497,6 +1578,9 @@ msgstr "Nombre del lugar, opcional"
 
 msgid "Nama tidak boleh kosong."
 msgstr "El nombre no puede estar vacío."
+
+msgid "Nama, foto profil, info"
+msgstr "Nombre, foto de perfil, info"
 
 msgid "Nanti saja"
 msgstr "Más tarde"
@@ -1542,6 +1626,9 @@ msgstr "Vuelve a activarlas para Walrust para que aparezcan."
 
 msgid "Nyalakan mikrofon"
 msgstr "Activar micrófono"
+
+msgid "Nyalakan suara"
+msgstr "Activar sonido"
 
 msgid "Okt"
 msgstr "oct"
@@ -1621,8 +1708,8 @@ msgstr "Actualizaciones"
 msgid "Pembaruan siap dipakai"
 msgstr "La actualización está lista"
 
-msgid "Pembaruan, keluar dari akun"
-msgstr "Actualizaciones, cerrar sesión"
+msgid "Pembaruan, versi, privasi data"
+msgstr "Actualizaciones, versión, privacidad"
 
 msgid "Pengaturan"
 msgstr "Ajustes"
@@ -1633,11 +1720,17 @@ msgstr "No se pudo abrir la configuración de Windows."
 msgid "Pengaturan Windows tidak bisa diubah: {e}"
 msgstr "No se pudo cambiar la configuración de Windows: {e}"
 
+msgid "Pengaturan notifikasi"
+msgstr "Ajustes de notificaciones"
+
 msgid "Pengaturan privasi belum bisa dimuat. Coba lagi."
 msgstr "No se pudo cargar la privacidad. Inténtalo de nuevo."
 
 msgid "Pengaturan privasi diambil dari WhatsApp. Tunggu sampai tersambung."
 msgstr "La privacidad se obtiene de WhatsApp. Espera a que se conecte."
+
+msgid "Pengirim tidak tahu kamu melihat ini"
+msgstr "El remitente no sabrá que lo viste"
 
 msgid "Pengumuman"
 msgstr "Avisos"
@@ -1657,11 +1750,17 @@ msgstr "Ampliar"
 msgid "Perbesar tampilan"
 msgstr "Ampliar todo"
 
+msgid "Percepat pesan suara"
+msgstr "Acelerar el mensaje de voz"
+
 msgid "Perkecil"
 msgstr "Reducir"
 
 msgid "Perkecil tampilan"
 msgstr "Reducir todo"
+
+msgid "Perlambat pesan suara"
+msgstr "Ralentizar el mensaje de voz"
 
 msgid "Permintaan bergabung terkirim. Tunggu disetujui admin."
 msgstr "Solicitud enviada. Espera a que un admin la apruebe."
@@ -1741,6 +1840,9 @@ msgstr "No se pudo guardar el mensaje de voz: {e}"
 msgid "Pesan suara, "
 msgstr "Mensaje de voz, "
 
+msgid "Pesan terakhir muncul sebentar tanpa membuka chatnya, dan tidak ditandai dibaca."
+msgstr "Los últimos mensajes se muestran sin abrir el chat y no se marcan como leídos."
+
 msgid "Pesan tetap masuk. Buka lagi dari ikon di dekat jam."
 msgstr "Los mensajes siguen llegando. Ábrelo de nuevo desde el icono junto al reloj."
 
@@ -1755,6 +1857,9 @@ msgstr "Los mensajes que eliges se envían a Google Gemini sin los nombres de su
 
 msgid "Peta"
 msgstr "Mapa"
+
+msgid "Peta tidak bisa dimuat. Cek internetmu, lalu coba lagi."
+msgstr "No se pudo cargar el mapa. Revisa tu internet e inténtalo de nuevo."
 
 msgid "Peta tidak bisa dimuat. Cek internetnya."
 msgstr "No se pudo cargar el mapa. Revisa tu internet."
@@ -1813,6 +1918,9 @@ msgstr "Las encuestas no se pueden reenviar."
 msgid "Polling: {text}"
 msgstr "Encuesta: {text}"
 
+msgid "Posisi video"
+msgstr "Posición del vídeo"
+
 msgid "Pratinjau"
 msgstr "Vista previa"
 
@@ -1827,6 +1935,9 @@ msgstr "Privacidad"
 
 msgid "Profil"
 msgstr "Perfil"
+
+msgid "Profil dan info"
+msgstr "Perfil e info"
 
 msgid "Profil, "
 msgstr "Perfil, "
@@ -1906,6 +2017,9 @@ msgstr "Reconectar"
 msgid "Sangat besar"
 msgstr "Muy grande"
 
+msgid "Sebelumnya"
+msgstr "Anterior"
+
 msgid "Sebentar…"
 msgstr "Un momento…"
 
@@ -1936,8 +2050,8 @@ msgstr "No se pudo cambiar el mensaje fijado. En grupos, quizá solo los admins 
 msgid "Sematkan"
 msgstr "Fijar"
 
-msgid "Sematkan atau lepas chat"
-msgstr "Fijar o soltar el chat"
+msgid "Sematkan chat"
+msgstr "Fijar chat"
 
 msgid "Sematkan pesan"
 msgstr "Fijar mensaje"
@@ -1950,6 +2064,9 @@ msgstr "Todos"
 
 msgid "Semua pesannya dihapus dari PC ini dan dari HP kamu. Ini tidak bisa dibatalkan."
 msgstr "Todos sus mensajes se borran de esta PC y de tu teléfono. No se puede deshacer."
+
+msgid "Semua pesannya, juga yang berbintang, dihapus dari PC ini dan dari HP kamu. Chatnya tetap ada di daftar."
+msgstr "Todos sus mensajes, también los destacados, se borran de este PC y de tu teléfono. El chat sigue en la lista."
 
 msgid "Semua sudah dibaca."
 msgstr "Todo está leído."
@@ -1996,6 +2113,9 @@ msgstr "Guardar info"
 msgid "Simpan juga ke buku telepon HP"
 msgstr "Guardar también en la agenda del teléfono"
 
+msgid "Simpan ke Unduhan"
+msgstr "Guardar en Descargas"
+
 msgid "Simpan kontak"
 msgstr "Guardar contacto"
 
@@ -2007,6 +2127,9 @@ msgstr "Guardar como"
 
 msgid "Simpan sebagai…"
 msgstr "Guardar como…"
+
+msgid "Simpan semua ke Unduhan"
+msgstr "Guardar todo en Descargas"
 
 msgid "Simpan stiker"
 msgstr "Guardar sticker"
@@ -2113,6 +2236,9 @@ msgstr "Añadir estado"
 msgid "Tambah suara…"
 msgstr "Añadir sonido…"
 
+msgid "Tambahkan ke favorit"
+msgstr "Añadir a favoritos"
+
 msgid "Tambahkan keterangan"
 msgstr "Añade un comentario"
 
@@ -2130,6 +2256,15 @@ msgstr "Mostrar el texto del mensaje"
 
 msgid "Tampilkan notifikasi"
 msgstr "Mostrar notificaciones"
+
+msgid "Tampilkan peta"
+msgstr "Mostrar mapa"
+
+msgid "Tampilkan satu per satu"
+msgstr "Mostrar uno por uno"
+
+msgid "Tampilkan {} lagi"
+msgstr "Mostrar {} más"
 
 msgid "Tandai belum dibaca"
 msgstr "Marcar como no leído"
@@ -2170,6 +2305,9 @@ msgstr "¿A quién llamar?"
 msgid "Tema"
 msgstr "Tema"
 
+msgid "Tema chat"
+msgstr "Tema del chat"
+
 msgid "Tema, warna, font, emoji"
 msgstr "Tema, colores, fuente, emojis"
 
@@ -2196,9 +2334,6 @@ msgstr "Pega un código de tema o color"
 
 msgid "Tentang"
 msgstr "Info"
-
-msgid "Tentang dan data"
-msgstr "Acerca de y datos"
 
 msgid "Terakhir"
 msgstr "Recientes"
@@ -2235,6 +2370,9 @@ msgstr "Traducir"
 
 msgid "Terlalu banyak salah. Coba lagi dalam {left} detik."
 msgstr "Demasiados intentos. Prueba de nuevo en {left} segundos."
+
+msgid "Tersimpan: {to}"
+msgstr "Guardado: {to}"
 
 msgid "Teruskan"
 msgstr "Reenviar"
@@ -2277,9 +2415,6 @@ msgstr "No se encontraron lugares."
 
 msgid "Tidak ada yang cocok."
 msgstr "Sin resultados."
-
-msgid "Tidak diangkat"
-msgstr "Sin respuesta"
 
 msgid "Tidak dipakai di atas foto."
 msgstr "No se usa sobre una foto."
@@ -2356,8 +2491,8 @@ msgstr "Cerrar búsqueda"
 msgid "Tutup pengaturan"
 msgstr "Cerrar ajustes"
 
-msgid "Ukuran tampilan"
-msgstr "Tamaño de la interfaz"
+msgid "Ukuran font"
+msgstr "Tamaño de letra"
 
 msgid "Ukuran teks chat"
 msgstr "Tamaño del texto"
@@ -2367,6 +2502,9 @@ msgstr "Tamaño del texto, tecla Enter"
 
 msgid "Ulangi kata sandi"
 msgstr "Repite la contraseña"
+
+msgid "Umum"
+msgstr "General"
 
 msgid "Undangan grup: {name}"
 msgstr "Invitación a un grupo: {name}"
@@ -2410,8 +2548,14 @@ msgstr "Video "
 msgid "Video dikirim dengan kualitas aslinya. Foto asli tanpa diubah bisa dikirim sebagai dokumen."
 msgstr "Los vídeos se envían en su calidad original. Envía una foto como documento para no modificarla."
 
+msgid "Video ini tidak bisa diputar di sini."
+msgstr "Este vídeo no se puede reproducir aquí."
+
 msgid "Video: {text}"
 msgstr "Video: {text}"
+
+msgid "Volume"
+msgstr "Volumen"
 
 msgid "Wajah"
 msgstr "Caras"
@@ -2509,6 +2653,9 @@ msgstr "{at} (precisión de {metres} m)"
 msgid "{count} anggota"
 msgstr "{count} miembros"
 
+msgid "{count} halaman"
+msgstr "{count} páginas"
+
 msgid "{count} orang mengetik…"
 msgstr "{count} personas escriben…"
 
@@ -2556,6 +2703,9 @@ msgstr "{who} reaccionó"
 
 msgid "{} grup"
 msgstr "{} grupos"
+
+msgid "{} grup yang sama"
+msgstr "{} grupos en común"
 
 msgid "{} pesan berbintang lain belum ada di PC ini. Buka di HP untuk melihatnya."
 msgstr "Otros {} mensajes destacados aún no están en este PC. Ábrelos en el teléfono."

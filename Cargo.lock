@@ -4284,6 +4284,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pixels"
+version = "0.0.0"
+
+[[package]]
 name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6561,9 +6565,11 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "emojis",
+ "flate2",
  "image",
  "memmap2",
  "open",
+ "pixels",
  "qrcode",
  "rasterlottie",
  "rfd",

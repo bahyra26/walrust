@@ -22,31 +22,52 @@ Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, cou
 powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 ```
 
+### Compared with ZapFast
+
+[ZapFast](https://github.com/crmne/zapfast) is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems; Walrust aims to be as light as possible on Windows, with the layout of WhatsApp.
+
+| | Walrust | ZapFast 0.22 |
+|---|---|---|
+| Idle RAM | 43.4 MB on Windows 11 (private memory) | about 200 MB on Linux (PSS) |
+| Runs on | Windows | Windows, macOS, Linux |
+| Windows download (zip) | 20 MB | 34.8 MB |
+| Graphics card | not needed | OpenGL 2.1 |
+| Post status, create communities | yes, communities are experimental | not yet |
+| Video calls | not yet | yes |
+| Several numbers at once | not yet | yes |
+| Interface languages | 3 | 18 |
+| Licence | GPL-3.0 | MIT |
+
+The two RAM figures come from different PCs, systems and ways of counting, so they are not a direct contest. What is said about ZapFast comes from its own [measurements](https://zapfast.rocks/benchmarks/) and [documentation](https://zapfast.rocks/what-is-zapfast/), read on 27 December 2026.
+
 ## What works
 
 - Sign in by scanning a QR code
 - Private and group chats, with history from your phone
+- Peek at a chat without opening it: rest the pointer on it for its last messages, or Alt + click to scroll through all of it. The sender is not told
 - Reply, react, mention, forward, edit and delete for everyone
 - Take a photo with your camera and send it
-- Photos, videos, voice messages, contacts and documents; paste or drop files into a chat
+- Photos, videos, voice messages, contacts and documents; paste or drop files into a chat. Several photos sent together are one album
+- Photos, videos and PDF files open inside Walrust. Other documents, such as Word or Excel files, open in the program you have for them. Save any file where you like, or straight to Downloads
 - Stickers, still or moving, with or without sound. Save the ones you like, or make your own from a photo, GIF or video
 - Link previews with picture, title and description, for links you get and links you send
-- Places: search, move the map or use where this PC is
+- Places: search, move the map or use where this PC is, with a small map in the chat
 - Select several messages to copy, star, delete, forward or sum up
 - Polls: create, vote with one click, see who voted for what. Events: create
 - Calls: history with missed calls, favourites, and voice calls with one person
 - Pin, archive, mute, star, block, disappearing messages, pinned messages
 - Communities: see their groups, move between them, join them, create one
 - Starred messages of one chat or of all, with a jump to where they were written
+- Save a chat as a text file, or empty it
 - Groups: create, name, photo and description, add and remove people, admins, invite links
-- Info pages for people and groups, with their media, documents and links
+- Info pages for people and groups, with their media, documents, links and the groups you share
 - Status updates: view, answer, see who viewed yours, post text, photos and videos. Channels: follow and read
 - Search in all messages or in one chat, drafts, emoji, typing and read receipts
 - Profile photo, name, about and privacy settings
 - Translate a message, write down a voice message, or sum up a chat with your own Google Gemini API key: the newest messages, a range of dates and times, or the messages you select
 - Themes: light and dark, ten colours or any `#RRGGBB`, chat backgrounds, your own photo; share a theme as a short code
 - Windows notifications for messages, reactions, missed and incoming calls; tray icon
-- Everything from 70% to 160% of its size, text size, a choice of fonts, your own emoji font, and a chat list as wide as you like
+- Everything from 80% to 150% of its size, text size, a choice of fonts, your own emoji font, and a chat list as wide as you like
 - Photo quality (data saver, standard, HD) and what is downloaded without asking
 - Keyboard shortcuts for most things, listed in Settings, and a search in Settings
 - Says when there is no connection, and connects again by itself or when you press the button
@@ -74,13 +95,16 @@ Most of these were tested with made-up chats only. Messages, history and sign-in
 - Stickers you save are also saved in WhatsApp on your phone, as in the official app.
 - The camera is on only while its page is open, without the microphone. A photo is a temporary file until you send it, and is deleted when Walrust closes.
 - Camera, location and microphone are asked for before their first use, and can be turned off under Settings, Privacy.
-- Your location is asked from Windows only when you press the button, and sent only when you press send. The map comes from OpenStreetMap, which sees your IP address and the part of the map you look at, only while that page is open.
+- Your location is asked from Windows only when you press the button, and sent only when you press send. The map comes from OpenStreetMap, which sees your IP address and the part of the map you look at: while that page is open, and once for the small map that goes with the message. A place that others send shows the map that came with it. If there is none, Walrust asks OpenStreetMap only when you press **Show map**.
+- **Peeking at a chat** (Alt + click, or resting the pointer on it) reads only what is already on your PC. Nothing is marked as read until you open the chat or say so.
 - **Links you write are opened by Walrust** to get their title and picture, so that website sees your IP address. No cookies are sent. You can turn this off under Settings, Privacy. Links others send are never opened by themselves: their preview comes with the message.
 - Photos are made smaller before sending, which also removes the location stored in them. Documents are sent unchanged.
 
 ## Install
 
-Download [walrust-windows-x64.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip), unzip it and open `walrust.exe`. Made for 64-bit Windows 11; not tested on Windows 10.
+Download [walrust-windows-x64.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip), unzip it and open `walrust.exe`. Or take the installer, [walrust-setup.exe](https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe): it adds Walrust to the Start menu, needs no administrator, and can be removed under Settings, Apps.
+
+Made and tested on 64-bit Windows 11. It should also run on Windows 10 from version 1703 on, as it uses nothing newer without a fallback, but nobody has tried it there yet: please [tell us](https://github.com/bahyra26/walrust/issues) how it goes.
 
 **Coming from 0.4 or older?** The first start encrypts your chats, which older versions then cannot read. There is no way back without signing in again.
 
@@ -95,7 +119,7 @@ Walrust has no paid code signing certificate, so browsers and Windows do not kno
 To be sure you have the real file, compare its checksum with the one on the [release page](https://github.com/bahyra26/walrust/releases/latest):
 
 ```powershell
-Get-FileHash walrust-windows-x64.zip
+Get-FileHash walrust-windows-x64.zip   # or walrust-setup.exe
 ```
 
 If your antivirus names a specific threat, do not run the file, and please [tell us](SECURITY.md).

@@ -1,5 +1,5 @@
-//! Maps for choosing a place, from OpenStreetMap. Asked only while the user has the page
-//! for places open, and only for what is shown or looked for there.
+//! Maps from OpenStreetMap. Asked only while the user has the page for places open, for a
+//! place they send, and for one they received when they click on "show map".
 use crate::media;
 use crate::model::{Picture, Place, Spot};
 use crate::net::agent;
@@ -21,6 +21,10 @@ const MOST: u32 = 6;
 const TIMEOUT: Duration = Duration::from_secs(12);
 /// How far away a place may be to be offered, in metres.
 const NEAR: u32 = 250;
+
+/// Of the map in a message, twice as large as it is shown.
+const SMALL: (u32, u32) = (660, 340);
+const SMALL_ZOOM: u8 = 16;
 
 type Tile = (u8, u32, u32);
 
@@ -87,6 +91,11 @@ impl Maps {
             preview: false,
             full: false,
         })
+    }
+
+    /// A small map to keep with a message, as a JPEG.
+    pub fn small(&self, middle: Place) -> Option<Vec<u8>> {
+        media::map_photo(self.draw(middle, SMALL_ZOOM, SMALL.0, SMALL.1)?)
     }
 
     /// Two at a time, as OpenStreetMap asks of apps.
