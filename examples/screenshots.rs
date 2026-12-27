@@ -1226,10 +1226,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     step -= 1;
                     return;
                 }
-                assert_eq!(
-                    (b.get_paper_state(), b.get_paper_pages().row_count()),
-                    (1, 5)
-                );
+                // Older Windows cannot draw them, and the page offers another program.
+                let wanted = match cfg!(feature = "pretend-old") {
+                    true => (2, 0),
+                    false => (1, 5),
+                };
+                let found = (b.get_paper_state(), b.get_paper_pages().row_count());
+                assert_eq!(found, wanted);
             }
             228 => {
                 save(&w, dir.join("91-paper.ppm"));

@@ -9,11 +9,11 @@ Set-Location "$PSScriptRoot\.."
 if ($Older) {
     $env:RUSTC_BOOTSTRAP = "1"
     $env:CARGO_TARGET_DIR = "target\older"
-    $for = "--target", "i686-win7-windows-msvc"
+    $target = "--target", "i686-win7-windows-msvc"
     if ($Test) {
-        cargo test --locked @for -Zbuild-std=std,panic_unwind,proc_macro,test --features pretend-old
+        cargo test --locked @target "-Zbuild-std=std,panic_unwind,proc_macro,test" --features pretend-old --lib --bins
     } else {
-        cargo build --release --locked @for -Zbuild-std=std,panic_unwind --bin walrust
+        cargo build --release --locked @target "-Zbuild-std=std,panic_unwind" --bin walrust
     }
 } elseif ($Test) {
     cargo test --locked

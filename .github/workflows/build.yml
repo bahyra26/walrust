@@ -1,5 +1,6 @@
 name: Build
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ["v*"]
@@ -40,9 +41,9 @@ jobs:
         with:
           cache-directories: target/older
       - run: ./scripts/build.ps1 -Older -Test
-  # Only for version tags. Zips and installer are attached to the run; publishing a release stays a manual step.
+  # Only for version tags, or by hand to try the packages before there is one. Zips and installer are attached to the run; publishing a release stays a manual step.
   build:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [lint, test, test-older]
     strategy:
       matrix:
@@ -84,6 +85,7 @@ jobs:
       - run: ./scripts/package.ps1
       - run: ./scripts/try-installer.ps1
       - uses: actions/attest-build-provenance@v2
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           subject-path: |
             dist/walrust-*.zip
