@@ -11,12 +11,12 @@ WhatsApp Desktop runs the WhatsApp website inside a browser engine. Walrust draw
 
 ## Memory
 
-| Windows 11, both windows visible, same size, idle | Processes | Private memory | Committed memory | CPU (one core) |
+| Windows 11, the same real account signed in to both, idle | Processes | Private memory | Committed memory | CPU (one core) |
 |---|---:|---:|---:|---:|
-| Walrust 0.3, sample chats | 1 | 11.4 MB | 12.4 MB | 0.0% |
-| WhatsApp Desktop 2.2649.103.0, a real account | 8 | 714.5 MB | 1,349.6 MB | 2.5% |
+| Walrust, a test build of 0.5 | 1 | 43.4 MB | 88.1 MB | 0.0% |
+| WhatsApp Desktop 2.2649.103.0 | 9 | 688.6 MB | 1,561.4 MB | 0.3% |
 
-Median of 8 readings on one PC (Ryzen 7 170, 24 GB RAM), counting every child process. Walrust 0.4, measured on its own in its usual window size, used 11.6 MB, and 11.4 MB while connected to WhatsApp and waiting for the QR code. The chats were not the same in both apps, and Walrust grows with a real account: an early test build signed in to one used 18.7 MB. Measure your own with both apps open:
+Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, counting every child process. The account has about 100,000 messages, and Walrust had been in use for a few hours. With the sample chats of `--demo`, Walrust 0.5 used 11.6 MB. Your numbers will differ. Measure them with both apps open:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File bench\compare.ps1
@@ -30,47 +30,59 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 - Take a photo with your camera and send it
 - Photos, videos, voice messages, contacts and documents; paste or drop files into a chat
 - Stickers, still or moving, with or without sound. Save the ones you like, or make your own from a photo, GIF or video
-- Places: send where this PC is, or a Google Maps link or coordinates
-- Select several messages to copy, star, delete or forward them
-- Polls: create, vote with one click, see who voted for what
+- Link previews with picture, title and description, for links you get and links you send
+- Places: search, move the map or use where this PC is
+- Select several messages to copy, star, delete, forward or sum up
+- Polls: create, vote with one click, see who voted for what. Events: create
+- Calls: history with missed calls, favourites, and voice calls with one person
 - Pin, archive, mute, star, block, disappearing messages, pinned messages
-- Communities: see their groups, join them, create one
+- Communities: see their groups, move between them, join them, create one
+- Starred messages of one chat or of all, with a jump to where they were written
 - Groups: create, name, photo and description, add and remove people, admins, invite links
 - Info pages for people and groups, with their media, documents and links
 - Status updates: view, answer, see who viewed yours, post text, photos and videos. Channels: follow and read
 - Search in all messages or in one chat, drafts, emoji, typing and read receipts
 - Profile photo, name, about and privacy settings
-- Translate a message or sum up a chat with your own Google Gemini API key
+- Translate a message, write down a voice message, or sum up a chat with your own Google Gemini API key: the newest messages, a range of dates and times, or the messages you select
 - Themes: light and dark, ten colours or any `#RRGGBB`, chat backgrounds, your own photo; share a theme as a short code
 - Windows notifications for messages, reactions, missed and incoming calls; tray icon
-- Text size, a choice of fonts, your own emoji font, and a chat list as wide as you like
+- Everything from 70% to 160% of its size, text size, a choice of fonts, your own emoji font, and a chat list as wide as you like
+- Photo quality (data saver, standard, HD) and what is downloaded without asking
+- Keyboard shortcuts for most things, listed in Settings, and a search in Settings
+- Says when there is no connection, and connects again by itself or when you press the button
 - Tells you when a new version is out, and installs it if you want
 - App lock with a password (Ctrl+L)
 - Interface in Indonesian, English and Spanish
 
 Most of these were tested with made-up chats only. Messages, history and sign-in have also been used with a real account.
 
-**Experimental, never tried with a real account yet:** stickers with sound (older WhatsApp versions may not show them), taking a photo with the camera, creating communities, sending places, voice calls with one person (use headphones, there is no echo cancellation), Meta AI, and saving contacts to your phone. Video and group calls ring, but have to be answered on the phone.
+**Experimental, never tried with a real account yet:** stickers with sound (older WhatsApp versions may not show them), taking a photo with the camera, creating communities and events, sending places, previews on links you send, voice calls with one person (use headphones, there is no echo cancellation), Meta AI, and saving contacts to your phone. Video and group calls ring, but have to be answered on the phone.
 
-**Not supported:** video calls, creating events, live locations, pictures in channels, locking single chats, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone.
+**Not supported:** video calls, live locations, pictures in channels, locking single chats, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
 
 ## Privacy
 
 - Walrust connects from your PC straight to WhatsApp. There is no Walrust server, account, analytics or crash reporting.
-- Your session, messages and files are kept in `%LOCALAPPDATA%\Walrust`. They are **not encrypted** by Walrust, so anyone who can use your Windows account can read them.
-- The app lock hides the window behind a password. It does not encrypt those files.
+- Your session, messages and files are kept in `%LOCALAPPDATA%\Walrust`. The databases with your **session and messages are encrypted** (XTS-AES-256) with a key that Windows seals for your account. A copied file or another Windows account cannot read them. Programs that run as you can still ask Windows for the key.
+- **Downloaded photos, videos and documents are not encrypted**, so that other programs can open them.
+- The app lock hides the window behind a password. It does not add encryption.
+- Files of status updates are deleted when you leave the update, close Walrust, or the update ends.
 - Logging out deletes the session, messages, downloaded files and API key.
-- **Translate and summarise send text to Google**, only when you press them: that message, or the newest messages of that chat. Senders become P1, P2 and so on, but names and numbers written inside messages stay. On the free tier Google may use the text to improve its products. Without an API key nothing is ever sent.
+- **Translate, summarise and transcribe send content to Google**, only when you press them: that message, that voice message, or the messages you chose to sum up. Senders become P1, P2 and so on, but names and numbers written inside messages stay. On the free tier Google may use the text to improve its products. Without an API key nothing is ever sent.
 - The API key is stored with Windows' own encryption for your account.
 - Once a day Walrust asks GitHub for the newest version. GitHub sees your IP address, as with any website, and nothing else about you. You can turn this off under Settings, About.
 - Stickers you save are also saved in WhatsApp on your phone, as in the official app.
 - The camera is on only while its page is open, without the microphone. A photo is a temporary file until you send it, and is deleted when Walrust closes.
-- Your location is asked from Windows only when you press the button, and sent only when you press send. No map is loaded.
+- Camera, location and microphone are asked for before their first use, and can be turned off under Settings, Privacy.
+- Your location is asked from Windows only when you press the button, and sent only when you press send. The map comes from OpenStreetMap, which sees your IP address and the part of the map you look at, only while that page is open.
+- **Links you write are opened by Walrust** to get their title and picture, so that website sees your IP address. No cookies are sent. You can turn this off under Settings, Privacy. Links others send are never opened by themselves: their preview comes with the message.
 - Photos are made smaller before sending, which also removes the location stored in them. Documents are sent unchanged.
 
 ## Install
 
 Download [walrust-windows-x64.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip), unzip it and open `walrust.exe`. Made for 64-bit Windows 11; not tested on Windows 10.
+
+**Coming from 0.4 or older?** The first start encrypts your chats, which older versions then cannot read. There is no way back without signing in again.
 
 ### When the download is blocked
 
@@ -106,7 +118,7 @@ A release build takes a while; `--profile quick` is faster but makes a bigger fi
 |---|---|
 | Protocol | [whatsapp-rust](https://crates.io/crates/whatsapp-rust), pinned to one version |
 | Window | [Slint](https://slint.dev) with its software renderer, which used about 8 MB in our prototype against 135 MB with the GPU one |
-| Messages | SQLite with full-text search |
+| Messages | SQLite with full-text search, encrypted on disk |
 
 The window never touches the network or the database. It sends commands to a backend on another thread and gets updates back. The demo is a second backend with made-up chats, which the tests also use.
 
