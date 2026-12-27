@@ -34,7 +34,7 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 |---|---|---|
 | Idle RAM | 38.0 MB on Windows 11 (private memory) | about 200 MB on Linux (PSS) |
 | Runs on | Windows | Windows, macOS, Linux |
-| Windows download (zip) | 20 MB | 34.8 MB |
+| Windows download (zip) | 21.8 MB | 34.8 MB |
 | Graphics card | not needed | OpenGL 2.1 |
 | Post status, create communities | yes, communities are experimental | not yet |
 | Video calls | not yet, voice calls are experimental | yes, groups are experimental |
