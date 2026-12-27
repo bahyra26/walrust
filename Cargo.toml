@@ -68,7 +68,7 @@ slint = { version = "=1.19.1", default-features = false, features = [
 windows = { version = "0.62", features = [
     "Data_Pdf", "Data_Xml_Dom", "Devices_Geolocation", "Foundation", "Graphics_DirectX_Direct3D11", "Graphics_Imaging", "UI_Notifications",
     "Media_Capture", "Media_Capture_Frames", "Media_Core", "Media_Editing", "Media_MediaProperties", "Media_Playback", "Media_Transcoding", "Storage", "Storage_FileProperties", "Storage_Streams",
-    "Win32_Foundation", "Win32_Media_Audio", "Win32_Security_Cryptography",
+    "Win32_Foundation", "Win32_Media_Audio", "Win32_Security_Cryptography", "Win32_System_Memory",
     # Videos shown in the window.
     "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT_Direct3D11",
 ] }

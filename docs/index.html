@@ -99,6 +99,32 @@ pre{margin:0;background:#0b2219;color:#d9f3e6;border-radius:12px;padding:20px;ov
 footer{background:var(--sea);color:#e3f5ec}
 footer .in{display:flex;flex-wrap:wrap;gap:20px 40px;align-items:center}
 footer img{width:64px}footer p{flex:1 1 320px;font-size:15px}
+.peekbox{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(28px,5vw,72px);align-items:center}
+.app{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);height:430px;border-radius:16px;overflow:hidden;background:#161717;color:#fafafa;box-shadow:0 22px 54px #04261a4d;font-size:15px}
+.app ul{list-style:none;margin:0;padding:8px;border-right:1px solid #2c2f2f;overflow:hidden}
+.app li button{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:2px 11px;align-items:center;width:100%;font:inherit;text-align:left;color:inherit;background:none;border:0;border-radius:11px;padding:10px 9px;cursor:pointer}
+.app li button:hover,.app li button[aria-expanded=true]{background:#2a2d2d}
+.app li i{grid-row:1/3;width:40px;height:40px;border-radius:50%;background:var(--c);display:grid;place-items:center;font-style:normal;font-weight:650}
+.app li b,.app li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.app li span{color:#a9b1ae;font-size:13.5px}
+.app li em{grid-column:3;grid-row:1/3;font-style:normal;font-size:12px;font-weight:700;background:#1daa61;color:#06231a;border-radius:11px;min-width:22px;padding:2px 6px;text-align:center}
+.app .rest{display:grid;place-items:center;padding:20px;text-align:center;color:#a9b1ae}
+.card{position:absolute;right:16px;top:20px;bottom:20px;width:min(300px,62%);display:none;grid-template-rows:auto 1fr auto;background:#1d1f1f;border:1px solid #363a3a;border-radius:14px;box-shadow:0 16px 40px #000a}
+.card.on{display:grid}
+.card header{all:unset;display:flex;gap:10px;align-items:center;padding:11px 13px;border-bottom:1px solid #363a3a}
+.card header small{display:block;color:#a9b1ae;font-size:12.5px}.card header button{margin-left:auto}
+.card button{font:inherit;color:inherit;background:none;border:0;border-radius:8px;min-height:36px;min-width:36px;cursor:pointer}.card button:hover{background:#ffffff17}
+.card .msgs{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#555a59 transparent;padding:12px;display:flex;flex-direction:column;gap:6px;overscroll-behavior:contain}
+.card .msgs p{background:#2a2d2d;border-radius:9px;padding:7px 11px;align-self:flex-start;max-width:88%}.card .msgs p.me{background:#144d37;align-self:flex-end}
+.card footer{all:unset;display:block;border-top:1px solid #363a3a;padding:5px}.card footer button{width:100%;color:#3fcf97;font-weight:650}
+.quiet{display:inline-flex;align-items:center;gap:9px;margin-top:22px;font-weight:600}
+.quiet::before{content:"";width:11px;height:11px;border-radius:50%;background:var(--go)}
+@media(max-width:820px){.peekbox{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.app{grid-template-columns:minmax(0,1fr)}.app .rest{display:none}.app ul{border:0}.card{left:14px;right:14px;width:auto}}
+@media(prefers-reduced-motion:no-preference){.card.on{animation:pop .22s cubic-bezier(.2,1.1,.4,1);transform-origin:0 30%}}
+.real{max-width:none;display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:26px;padding-top:22px;border-top:1px solid var(--line);color:var(--soft);font-size:16px}
+.real b{color:var(--ink)}
+.vs tbody tr{transition:background-color .15s}.vs tbody tr:hover{background:color-mix(in srgb,var(--go) 7%,transparent)}
+.vsbox{overflow-x:auto}
 @media(max-width:820px){.list{grid-template-columns:repeat(2,minmax(0,1fr))}.two,.try{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:820px){.deep svg{--w:calc(var(--s)*.6)!important;opacity:calc(var(--o,.2)*.6)}}
 @media(max-width:620px){.leap{display:none}.hero{grid-template-columns:minmax(0,1fr)}.hero div{padding-bottom:0}.walrus{width:92%;justify-self:center}.list{grid-template-columns:minmax(0,1fr)}nav a.x{display:none}}
@@ -138,13 +164,13 @@ header.still *{animation-play-state:paused}
   <symbol id="k" viewBox="0 0 120 300" preserveAspectRatio="xMidYMax meet"><g fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round"><path d="M60 300c-30-50 26-90 0-140s22-84 2-150"/><path d="M28 300c-22-40 14-66-4-104s10-52 0-84"/><path d="M94 300c22-34-16-62 4-96s-10-42 2-70"/></g></symbol>
 </defs></svg>
 <header>
-  <nav><b>Walrust</b><a class="x" href="#fitur" data-t="nav1">Fitur</a><a class="x" href="#tema" data-t="nav2">Tema</a><a class="x" href="#privasi" data-t="nav3">Privasi</a><a href="https://github.com/bahyra26/walrust">GitHub</a><span class="set"><button id="lang" aria-label="Switch to English">EN</button><button id="night" aria-pressed="false" data-t="night">Mode malam</button></span></nav>
+  <nav><b>Walrust</b><a class="x" href="#fitur" data-t="nav1">Fitur</a><a class="x" href="#intip" data-t="nav4">Intip</a><a class="x" href="#tema" data-t="nav2">Tema</a><a class="x" href="#privasi" data-t="nav3">Privasi</a><a href="https://github.com/bahyra26/walrust">GitHub</a><span class="set"><button id="lang" aria-label="Switch to English">EN</button><button id="night" aria-pressed="false" data-t="night">Mode malam</button></span></nav>
   <div class="hero">
     <div>
       <h1 data-t="h1">Chat jalan terus, laptop tetap enteng</h1>
       <p data-t="sub">Walrust adalah aplikasi WhatsApp tidak resmi untuk Windows. Ukurannya kecil, hemat memori, gratis, dan kodenya terbuka.</p>
       <span class="go"><a class="btn" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip" data-t="get">Unduh untuk Windows</a><a class="btn ghost" href="https://github.com/bahyra26/walrust" data-t="code">Lihat kodenya</a></span>
-      <p class="small" data-t="req">Untuk Windows 11 64-bit. Di Windows 10 seharusnya jalan, tapi belum diuji. Zip <!--zip-->20 MB, tidak perlu dipasang. Lebih suka dipasang? <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe">Ambil installernya</a>.</p>
+      <p class="small" data-t="req">Untuk Windows 11 64-bit. Di Windows 10 seharusnya jalan, tapi belum diuji. Zip <!--zip-->20 MB, tidak perlu dipasang.</p>
     </div>
     <div class="walrus" id="walrus"><canvas aria-hidden="true"></canvas>
     <svg viewBox="0 0 520 430" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Kartun walrus berbaring di atas bongkahan es sambil mengirim chat">
@@ -184,25 +210,28 @@ header.still *{animation-play-state:paused}
   </div>
   <p class="times" data-p="-40" data-t="times">Sekitar 16 kali lebih hemat. Sisanya buat tab browser, game, atau kerjaanmu.</p>
   <p class="note" data-p="-52" data-t="how">Memori saat dibiarkan terbuka, di PC yang sama dan dengan akun yang sama, berisi sekitar 100 ribu pesan. Diukur 27 Desember 2026. <a href="https://github.com/bahyra26/walrust#memory">Cara mengukurnya</a>.</p>
+  <p class="real" data-t="real"><span><b>Diam (0.5):</b> 43 MB</span><span><b>Sedang dipakai (versi uji 0.6):</b> 105 sampai 130 MB</span><span>Versi 0.6 mengembalikan memori gambar setelah jendelanya kamu tinggal satu menit.</span></p>
   <h3 class="versus" data-t="vs">Dibanding ZapFast</h3>
-  <p class="lead" data-t="vsp"><a href="https://github.com/crmne/zapfast">ZapFast</a> juga ditulis dengan Rust dan memakai pustaka WhatsApp yang sama. Dia lebih matang dan jalan di lebih banyak sistem. Walrust fokus jadi seringan mungkin di Windows.</p>
-  <table class="vs"><thead><tr><td></td><th scope="col">Walrust</th><th scope="col">ZapFast 0.22</th></tr></thead><tbody>
+  <p class="lead" data-t="vsp"><a href="https://github.com/crmne/zapfast">ZapFast</a> juga ditulis dengan Rust dan memakai pustaka WhatsApp yang sama. Dia lebih matang dan jalan di lebih banyak sistem. Pilih ZapFast kalau kamu butuh video call atau beberapa nomor. Pilih Walrust kalau kamu di Windows dan mau yang seringan mungkin.</p>
+  <div class="vsbox"><table class="vs"><thead><tr><td></td><th scope="col">Walrust</th><th scope="col">ZapFast 0.22.2</th></tr></thead><tbody>
     <tr><th scope="row" data-t="v1">Sistem</th><td data-t="v1a">Windows</td><td data-t="v1b">Windows, macOS, Linux</td></tr>
     <tr><th scope="row" data-t="v2">RAM saat diam</th><td data-t="v2a">43,4 MB di Windows</td><td data-t="v2b">sekitar 200 MB di Linux</td></tr>
     <tr><th scope="row" data-t="v3">Unduhan Windows (zip)</th><td data-t="v3a"><!--zip-->20 MB</td><td data-t="v3b">34,8 MB</td></tr>
     <tr><th scope="row" data-t="v4">Kartu grafis</th><td data-t="v4a">tidak perlu</td><td data-t="v4b">OpenGL 2.1</td></tr>
     <tr><th scope="row" data-t="v5">Buat status dan komunitas</th><td data-t="v5a">bisa, komunitas masih percobaan</td><td data-t="v5b">belum</td></tr>
-    <tr><th scope="row" data-t="v6">Video call</th><td data-t="v6a">belum</td><td data-t="v6b">bisa</td></tr>
+    <tr><th scope="row" data-t="v6">Video call</th><td data-t="v6a">belum, telepon suara masih percobaan</td><td data-t="v6b">bisa, grup masih percobaan</td></tr>
     <tr><th scope="row" data-t="v7">Beberapa nomor sekaligus</th><td data-t="v7a">belum</td><td data-t="v7b">bisa</td></tr>
     <tr><th scope="row" data-t="v8">Bahasa tampilan</th><td data-t="v8a">3</td><td data-t="v8b">18</td></tr>
-  </tbody></table>
+      <tr><th scope="row" data-t="v9">Balas pesan bertombol dari bisnis</th><td data-t="v9a">belum</td><td data-t="v9b">bisa</td></tr>
+    <tr><th scope="row" data-t="v10">Database chat</th><td data-t="v10a">terenkripsi, kunci dijaga Windows</td><td data-t="v10b">terenkripsi, kunci dijaga sistem</td></tr>
+  </tbody></table></div>
   <p class="note" data-t="vsn">Kedua angka RAM diukur di PC, sistem, dan cara yang berbeda, jadi bukan adu langsung. Data ZapFast dari <a href="https://zapfast.rocks/benchmarks/">pengukuran</a> dan <a href="https://zapfast.rocks/what-is-zapfast/">daftar fiturnya</a> sendiri, dibaca 27 Desember 2026.</p>
 </div></section>
 <section class="band ice" id="fitur"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-240" style="--x:2%;--y:60%;--s:60px;--w:60px;--o:0.18"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-150" style="--x:95%;--y:14%;--s:44px;--w:44px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-90" style="--x:50%;--y:88%;--s:24px;--w:24px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-320" style="--x:84%;--y:80%;--s:130px;--w:130px;--o:0.17"><g class="swim"><use href="#f"/></g></svg><svg viewBox="0 0 40 40" data-p="-360" style="--x:38%;--y:6%;--s:90px;--w:90px;--o:0.12"><g><use href="#b"/></g></svg></div><div class="in">
   <h2 data-t="f">Yang biasa kamu pakai, ada di sini</h2>
   <div class="list">
     <div data-p="-20"><h3 data-t="f1">Chat dan grup</h3><p data-t="f1p">Riwayat dari HP ikut masuk. Balas, beri reaksi, sebut nama, teruskan, edit, sampai hapus untuk semua. Link tampil lengkap dengan gambar dan judulnya.</p></div>
-    <div data-p="-60"><h3 data-t="f2">Stiker, foto, video, PDF</h3><p data-t="f2p">Foto, video, dan PDF dibuka langsung di dalam aplikasi. Stiker diam, bergerak, atau bersuara. Simpan yang kamu suka, atau bikin sendiri dari foto, GIF, dan video.</p></div>
+    <div data-p="-60"><h3 data-t="f2">Stiker, foto, video, PDF</h3><p data-t="f2p">Mulai versi 0.6, video dan PDF juga dibuka langsung di dalam aplikasi. Stiker diam, bergerak, atau bersuara. Simpan yang kamu suka, atau bikin sendiri dari foto, GIF, dan video.</p></div>
     <div data-p="-100"><h3 data-t="f3">Status, saluran, komunitas</h3><p data-t="f3p">Tonton dan balas status teman, ikuti saluran, dan pindah antargrup komunitasmu dengan sekali klik.</p></div>
     <div data-p="-20"><h3 data-t="f4">Kunci dengan kata sandi</h3><p data-t="f4p">Ditinggal sebentar? Tekan Ctrl+L. Notifikasi ikut menyembunyikan isi pesannya.</p></div>
     <div data-p="-60"><h3 data-t="f5">Terjemahkan, rangkum, transkrip</h3><p data-t="f5p">Rangkum chat dari tanggal dan jam yang kamu pilih, atau ubah pesan suara jadi teks. Pakai API key Google Gemini milikmu.</p></div>
@@ -213,7 +242,23 @@ header.still *{animation-play-state:paused}
   </div>
   <p class="no" data-p="-70" data-t="no"><b>Masih percobaan:</b> stiker bersuara, buat komunitas dan acara, kamera, kirim lokasi, preview di link yang kamu kirim, telepon suara, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> video call.</p>
 </div></section>
-<section class="band" id="tema"><div class="deep" aria-hidden="true"><svg viewBox="0 0 120 60" data-p="-260" style="--x:4%;--y:84%;--s:110px;--w:110px;--o:0.16"><g class="swim"><use href="#f"/></g></svg><svg viewBox="0 0 40 40" data-p="-190" style="--x:46%;--y:20%;--s:50px;--w:50px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-110" style="--x:52%;--y:70%;--s:26px;--w:26px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-400" style="--x:93%;--y:6%;--s:100px;--w:100px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 300" data-p="-60" style="--x:-3%;--y:46%;--s:150px;--w:150px;--o:0.12"><g class="sway"><use href="#k"/></g></svg></div><div class="in try">
+<section class="band" id="intip"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-200" style="--x:3%;--y:12%;--s:54px;--w:54px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-240" style="--x:40%;--y:84%;--s:100px;--w:100px;--o:0.16"><g class="swim"><use href="#f"/></g></svg><svg viewBox="0 0 40 40" data-p="-120" style="--x:95%;--y:70%;--s:30px;--w:30px"><g><use href="#b"/></g></svg></div><div class="in peekbox">
+  <div>
+    <h2 data-t="k">Intip chat tanpa ketahuan</h2>
+    <p class="lead" data-t="kp">Tahan Alt lalu klik sebuah chat. Isinya muncul di jendela kecil dan bisa digulir sampai pesan lama. Pengirimnya tidak dapat centang biru. Hadir di versi 0.6.</p>
+    <p class="quiet" id="quiet" data-t="k0">Coba klik salah satu chat</p>
+  </div>
+  <div class="app" id="app">
+    <ul>
+      <li><button data-who="0" aria-expanded="false"><i style="--c:#1d5fa8">D</i><b>Dina</b><span data-t="ka">Kamu di mana?</span><em>3</em></button></li>
+      <li><button data-who="1" aria-expanded="false"><i style="--c:#8a3f1c">B</i><b>Bagas</b><span data-t="kb">Charger-ku ketinggalan</span><em>1</em></button></li>
+      <li><button data-who="2" aria-expanded="false"><i style="--c:#6b3fa0">P</i><b data-t="kg">Panitia Acara</b><span data-t="kc">Rani: Konsumsi sudah beres</span><em>4</em></button></li>
+    </ul>
+    <div class="rest" aria-hidden="true"><p data-t="kr">Chat yang sedang kamu buka tetap di tempatnya</p></div>
+    <div class="card" id="card" role="dialog" aria-label="Dina"><header><div><b id="who">Dina</b><small data-t="ks">Pengirim tidak tahu kamu melihat ini</small></div><button id="shut" aria-label="Tutup">✕</button></header><div class="msgs" id="msgs" tabindex="0"></div><footer><button id="read" data-t="km">Tandai sudah dibaca</button></footer></div>
+  </div>
+</div></section>
+<section class="band ice" id="tema"><div class="deep" aria-hidden="true"><svg viewBox="0 0 120 60" data-p="-260" style="--x:4%;--y:84%;--s:110px;--w:110px;--o:0.16"><g class="swim"><use href="#f"/></g></svg><svg viewBox="0 0 40 40" data-p="-190" style="--x:46%;--y:20%;--s:50px;--w:50px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-110" style="--x:52%;--y:70%;--s:26px;--w:26px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-400" style="--x:93%;--y:6%;--s:100px;--w:100px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 300" data-p="-60" style="--x:-3%;--y:46%;--s:150px;--w:150px;--o:0.12"><g class="sway"><use href="#k"/></g></svg></div><div class="in try">
   <div>
     <h2 data-t="th">Bikin sesuai seleramu</h2>
     <p class="lead" data-t="thp">Klik warnanya, lihat hasilnya. Suka? Salin kodenya, tempel di Pengaturan, bagian Tampilan, atau kirim ke teman.</p>
@@ -226,7 +271,7 @@ header.still *{animation-play-state:paused}
     <div class="low"><span data-t="c4">Tulis pesan</span><svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5.5M6 11l6-6 6 6"/></svg></div>
   </div>
 </div></section>
-<section class="band ice" id="privasi"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-380" style="--x:34%;--y:66%;--s:120px;--w:120px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-170" style="--x:6%;--y:76%;--s:40px;--w:40px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-110" style="--x:24%;--y:86%;--s:22px;--w:22px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-140" style="--x:96%;--y:30%;--s:34px;--w:34px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-220" style="--x:3%;--y:48%;--s:84px;--w:84px;--o:0.16"><g class="swim"><use href="#f"/></g></svg></div><div class="in two">
+<section class="band" id="privasi"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-380" style="--x:34%;--y:66%;--s:120px;--w:120px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-170" style="--x:6%;--y:76%;--s:40px;--w:40px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-110" style="--x:24%;--y:86%;--s:22px;--w:22px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-140" style="--x:96%;--y:30%;--s:34px;--w:34px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-220" style="--x:3%;--y:48%;--s:84px;--w:84px;--o:0.16"><g class="swim"><use href="#f"/></g></svg></div><div class="in two">
   <div><h2 data-t="p">Chatmu bukan urusan kami</h2></div>
   <dl data-p="-90">
     <dt data-t="p1">Tidak ada server Walrust</dt><dd data-t="p1d">PC-mu terhubung langsung ke WhatsApp. Tidak ada akun tambahan, iklan, atau pelacak.</dd>
@@ -236,7 +281,7 @@ header.still *{animation-play-state:paused}
     <dt data-t="p4">Ini aplikasi tidak resmi</dt><dd data-t="p4d">WhatsApp bisa membatasi atau memblokir akun yang memakainya. Coba dulu dengan nomor cadangan.</dd>
   </dl>
 </div></section>
-<section class="band" id="coba"><div class="deep" aria-hidden="true"><svg viewBox="0 0 120 300" data-p="-70" style="--x:92%;--y:28%;--s:190px;--w:190px;--o:0.16"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 120 300" data-p="-150" style="--x:80%;--y:52%;--s:120px;--w:120px;--o:0.12"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 40 40" data-p="-130" style="--x:44%;--y:14%;--s:30px;--w:30px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-320" style="--x:40%;--y:78%;--s:84px;--w:84px;--o:0.13"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-240" style="--x:58%;--y:82%;--s:100px;--w:100px;--o:0.17"><g class="swim"><use href="#f"/></g></svg></div><div class="in two">
+<section class="band ice" id="coba"><div class="deep" aria-hidden="true"><svg viewBox="0 0 120 300" data-p="-70" style="--x:92%;--y:28%;--s:190px;--w:190px;--o:0.16"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 120 300" data-p="-150" style="--x:80%;--y:52%;--s:120px;--w:120px;--o:0.12"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 40 40" data-p="-130" style="--x:44%;--y:14%;--s:30px;--w:30px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-320" style="--x:40%;--y:78%;--s:84px;--w:84px;--o:0.13"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-240" style="--x:58%;--y:82%;--s:100px;--w:100px;--o:0.17"><g class="swim"><use href="#f"/></g></svg></div><div class="in two">
   <div><h2 data-t="g">Pasang dalam semenit</h2>
     <p class="lead" data-t="gp">Unduh, ekstrak, buka <code>walrust.exe</code>, lalu scan kode QR dengan HP. Windows mungkin memberi peringatan karena aplikasi ini belum punya tanda tangan digital: klik Info selengkapnya, lalu Tetap jalankan.</p>
     <p class="lead" data-t="gb">Unduhannya ditahan browser? Buka daftar unduhan, pilih Simpan. <a href="https://github.com/bahyra26/walrust#when-the-download-is-blocked">Cara memastikan file-nya asli</a>.</p>
@@ -261,16 +306,18 @@ const until=(c,to,from,n)=>{for(let i=0;i<=20;i++){const m=mix(to,c,i/20);if(con
 // Indonesian is written in the page itself.
 const id={light:'Terang',dark:'Gelap',copied:'Tersalin',press:'Tekan Ctrl+C',day:'Mode terang'};
 const en={
-nav1:'Features',nav2:'Themes',nav3:'Privacy',night:'Dark mode',day:'Light mode',light:'Light',dark:'Dark',copy:'Copy code',copied:'Copied',press:'Press Ctrl+C',
+nav1:'Features',nav4:'Peek',nav2:'Themes',nav3:'Privacy',night:'Dark mode',day:'Light mode',light:'Light',dark:'Dark',copy:'Copy code',copied:'Copied',press:'Press Ctrl+C',
 h1:'Keep chatting, keep your laptop light',sub:'Walrust is an unofficial WhatsApp app for Windows. It is small, easy on memory, free, and open source.',
-get:'Download for Windows',code:'See the code',req:'For 64-bit Windows 11. It should run on Windows 10, but that is not tested. 20 MB zip, nothing to install. Prefer to install it? <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe">Get the installer</a>.',
+get:'Download for Windows',code:'See the code',req:'For 64-bit Windows 11. It should run on Windows 10, but that is not tested. 20 MB zip, nothing to install.',
 shot:'The chats in this picture are made up. Want to look around without an account? Run <code>walrust.exe --demo</code>.',
 mem:'Leave the RAM for everything else',times:'About 16 times lighter. Keep the rest for your tabs, games, or work.',how:'Memory while open and idle, on the same PC and with the same account of about 100,000 messages. Measured on December 27, 2026. <a href="https://github.com/bahyra26/walrust#memory">How it was measured</a>.',
-vs:'Compared with ZapFast',vsp:'<a href="https://github.com/crmne/zapfast">ZapFast</a> is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Walrust aims to be as light as possible on Windows.',vsn:'The two RAM figures come from different PCs, systems and methods, so this is not a direct contest. What is said about ZapFast comes from its own <a href="https://zapfast.rocks/benchmarks/">measurements</a> and <a href="https://zapfast.rocks/what-is-zapfast/">list of features</a>, read on December 27, 2026.',
-v1:'Runs on',v1a:'Windows',v1b:'Windows, macOS, Linux',v2:'Idle RAM',v2a:'43.4 MB on Windows',v2b:'about 200 MB on Linux',v3:'Windows download (zip)',v3a:'20 MB',v3b:'34.8 MB',v4:'Graphics card',v4a:'not needed',v4b:'OpenGL 2.1',v5:'Post status, create communities',v5a:'yes, communities are experimental',v5b:'not yet',v6:'Video calls',v6a:'not yet',v6b:'yes',v7:'Several numbers at once',v7a:'not yet',v7b:'yes',v8:'Interface languages',v8a:'3',v8b:'18',
+vs:'Compared with ZapFast',vsp:'<a href="https://github.com/crmne/zapfast">ZapFast</a> is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose ZapFast if you need video calls or several numbers. Choose Walrust if you use Windows and want it as light as possible.',vsn:'The two RAM figures come from different PCs, systems and methods, so this is not a direct contest. What is said about ZapFast comes from its own <a href="https://zapfast.rocks/benchmarks/">measurements</a> and <a href="https://zapfast.rocks/what-is-zapfast/">list of features</a>, read on December 27, 2026.',
+v1:'Runs on',v1a:'Windows',v1b:'Windows, macOS, Linux',v2:'Idle RAM',v2a:'43.4 MB on Windows',v2b:'about 200 MB on Linux',v3:'Windows download (zip)',v3a:'20 MB',v3b:'34.8 MB',v4:'Graphics card',v4a:'not needed',v4b:'OpenGL 2.1',v5:'Post status, create communities',v5a:'yes, communities are experimental',v5b:'not yet',v6:'Video calls',v6a:'not yet, voice calls are experimental',v6b:'yes, groups are experimental',v7:'Several numbers at once',v7a:'not yet',v7b:'yes',v8:'Interface languages',v8a:'3',v8b:'18',v9:'Answer messages with buttons from businesses',v9a:'not yet',v9b:'yes',v10:'Chat database',v10a:'encrypted, key kept by Windows',v10b:'encrypted, key kept by the system',
+real:'<span><b>Idle (0.5):</b> 43 MB</span><span><b>In use (0.6 test build):</b> 105 to 130 MB</span><span>Version 0.6 gives picture memory back one minute after you leave the window.</span>',
+k:'Peek at a chat, unnoticed',kp:'Hold Alt and click a chat. It opens in a small window that scrolls back to old messages. The sender gets no blue ticks. Coming in version 0.6.',k0:'Try clicking one of the chats',ka:'Where are you?',kb:'I forgot my charger',kg:'Event Team',kc:'Rani: Food is sorted',kr:'The chat you have open stays where it is',ks:'The sender is not told you saw this',km:'Mark as read',
 f:'The things you use every day are here',
 f1:'Chats and groups',f1p:'Your history comes along from your phone. Reply, react, mention, forward, edit, or delete for everyone. Links show their picture and title.',
-f2:'Stickers, photos, videos, PDFs',f2p:'Photos, videos and PDF files open right in the app. Stickers that stand still, move, or make a sound. Save the ones you like, or make your own from photos, GIFs, and videos.',
+f2:'Stickers, photos, videos, PDFs',f2p:'From version 0.6 on, videos and PDF files open right in the app too. Stickers that stand still, move, or make a sound. Save the ones you like, or make your own from photos, GIFs, and videos.',
 f3:'Status, channels, communities',f3p:"Watch and answer your friends' statuses, follow channels, and move between the groups of your communities with one click.",
 f4:'Locked with a password',f4p:'Stepping away? Press Ctrl+L. Notifications stop showing what was written, too.',
 f5:'Translate, summarize, transcribe',f5p:'Sum up a chat between the dates and times you choose, or turn a voice message into text. Uses your own Google Gemini API key.',
@@ -300,6 +347,7 @@ function speak(code){
   $('lang').textContent=code=='en'?'ID':'EN';$('lang').setAttribute('aria-label',code=='en'?'Ganti ke bahasa Indonesia':'Switch to English');
   for(const b of document.querySelectorAll('.bars b'))b.textContent=b.textContent.replace(/[.,]/g,code=='en'?'.':',');
   night(root.dataset.night=='1');show();
+  $('app').dispatchEvent(new Event('speak'));
 }
 function night(on){
   root.dataset.night=on?1:0;root.style.colorScheme=on?'dark':'light';
@@ -326,6 +374,27 @@ root.dataset.night=dark?1:0;
 speak(kept('lang')??(/^(id|ms|jv|su)/.test(navigator.language)?'id':'en'));
 $('lang').onclick=()=>{const to=root.lang=='en'?'id':'en';keep('lang',to);speak(to)};
 $('night').onclick=()=>{const on=root.dataset.night!='1';keep('night',on?1:0);night(on);dark=on;show()};
+
+// Peeking at a chat: made up, like all chats here.
+const talks={id:[['Dina',['Udah berangkat?','-Bentar, masih beresin tas','Oke, aku tunggu di depan','Bawa jaket ya, dingin','Udah sampai nih','Kamu di mana?']],['Bagas',['-Rapatnya jadi jam 7','Siap','Eh, bisa pinjam punyamu?','Charger-ku ketinggalan']],['Panitia Acara',['Dina: Spanduk sudah dicetak','-Mantap, makasih!','Bagas: Kursi datang jam 5','Dina: Sound sudah dites','Yoga: Aku jaga parkir','Rani: Konsumsi sudah beres']]],
+en:[['Dina',['Have you left yet?','-Almost, still packing','Okay, I will wait outside','Bring a jacket, it is cold','I am here now','Where are you?']],['Bagas',['-The meeting is at 7','Got it','Could I borrow yours?','I forgot my charger']],['Event Team',['Dina: The banner is printed','-Great, thank you!','Bagas: Chairs arrive at 5','Dina: The sound is tested','Yoga: I will watch the parking','Rani: Food is sorted']]]};
+const quiet={id:['Centangnya tetap abu-abu: belum terbaca','Baru sekarang pengirimnya tahu'],en:['The ticks stay grey: not read yet','Only now is the sender told']};
+const card=$('card'),people=[...document.querySelectorAll('#app li button')];
+let seen=-1;
+function shut(){card.classList.remove('on');for(const b of people)b.setAttribute('aria-expanded',false);const b=people[seen];seen=-1;return b}
+for(const b of people)b.onclick=()=>{
+  shut();seen=+b.dataset.who;b.setAttribute('aria-expanded',true);
+  const [who,says]=talks[root.lang=='en'?'en':'id'][seen];
+  $('who').textContent=who;card.setAttribute('aria-label',who);
+  $('msgs').replaceChildren(...says.map(s=>{const p=document.createElement('p');p.textContent=s.replace(/^-/,'');if(s[0]=='-')p.className='me';return p}));
+  $('read').hidden=!b.querySelector('em');
+  card.classList.add('on');$('msgs').scrollTop=1e4;$('quiet').textContent=quiet[root.lang=='en'?'en':'id'][b.querySelector('em')?0:1];
+};
+$('app').addEventListener('speak',()=>{const at=seen;if(at>=0)people[at].click()});
+people[0].click();
+$('shut').onclick=()=>shut()?.focus();
+$('read').onclick=()=>{const b=shut();b?.querySelector('em')?.remove();b?.focus();$('quiet').textContent=quiet[root.lang=='en'?'en':'id'][1]};
+$('app').onkeydown=e=>{if(e.key=='Escape'&&seen>=0){e.preventDefault();shut()?.focus()}};
 
 // Near things pass by faster than far ones, with the page and a little with the pointer.
 const calm=matchMedia('(prefers-reduced-motion:reduce)');

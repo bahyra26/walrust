@@ -8,6 +8,7 @@ pub mod lang;
 pub mod look;
 pub mod map;
 pub mod media;
+pub mod memory;
 pub mod model;
 pub mod net;
 pub mod pdf;

@@ -87,6 +87,12 @@ pub(super) struct Stickers {
 }
 
 impl Stickers {
+    /// Lets go of all but those that are on screen.
+    pub(super) fn rest(&mut self) {
+        let beat = self.last_beat;
+        self.shown.retain(|_, reel| reel.used > beat);
+    }
+
     pub(super) fn new(commands: UnboundedSender<Command>, window: slint::Weak<AppWindow>) -> Self {
         Self {
             commands,

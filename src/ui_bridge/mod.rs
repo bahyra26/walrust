@@ -235,6 +235,9 @@ struct State {
     /// Who is typing, per chat.
     typing: HashMap<String, Vec<String>>,
     focused: bool,
+    /// Counts how often the window was entered or left.
+    visits: u32,
+    drawn: Rc<RefCell<pictures::Drawn>>,
     /// Members of the open group; loaded at the first "@".
     members: Option<Vec<Mention>>,
     /// Members now offered, and the text being replaced.
@@ -282,6 +285,13 @@ impl App {
             state.bridge(|b| b.set_making_sticker(true));
             state.picked_for_maker(file, false);
         }
+    }
+
+    /// As if the window was left alone for a while.
+    #[doc(hidden)]
+    pub fn rest_for_test(&self) -> impl Fn() + use<> {
+        let state = self.state.clone();
+        move || state.upgrade().expect("the app runs").borrow_mut().rest()
     }
 
     /// As if Escape was pressed while nothing in the window had the keys.
@@ -346,6 +356,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     let papers = Rc::new(RefCell::new(Papers::default()));
     let restart = Rc::new(Cell::new(false));
     let tray = if desktop { Some(Tray::new()?) } else { None };
+    let drawn = Rc::new(RefCell::new(pictures::Drawn::default()));
     let state = Rc::new(RefCell::new(State {
         window: window.as_weak(),
         queue: queue.clone(),
@@ -432,6 +443,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         compose: Compose::New,
         typing: HashMap::new(),
         focused: false,
+        visits: 0,
+        drawn: drawn.clone(),
         members: None,
         offered: vec![],
         mentioned: vec![],
@@ -457,7 +470,6 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     window
         .global::<Bridge>()
         .on_paper_page(move |page, width, _| papers.borrow_mut().get(page, width));
-    let drawn = RefCell::new(pictures::Drawn::default());
     window
         .global::<Bridge>()
         .on_fine(move |photo, w, h, whole, corner| {

@@ -217,6 +217,8 @@ impl State {
                 messages,
             } => self.peeked(&chat, before, messages),
             UiUpdate::Rested(turn) => self.rested(turn),
+            UiUpdate::Alone(visit) if visit == self.visits && !self.focused => self.rest(),
+            UiUpdate::Alone(_) => {}
             UiUpdate::ChatsChanged(chats) => {
                 self.refresh_peek(&chats);
                 self.send(Command::LoadChats);

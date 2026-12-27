@@ -1122,6 +1122,8 @@ pub enum UiUpdate {
     },
     /// The pointer has rested on a chat; counts the chats it was on.
     Rested(u32),
+    /// The window was left a while ago; counts how often.
+    Alone(u32),
     Settings(Settings),
     /// Whose account this is.
     Me {

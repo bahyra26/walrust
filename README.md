@@ -16,7 +16,11 @@ WhatsApp Desktop runs the WhatsApp website inside a browser engine. Walrust draw
 | Walrust, a test build of 0.5 | 1 | 43.4 MB | 88.1 MB | 0.0% |
 | WhatsApp Desktop 2.2649.103.0 | 9 | 688.6 MB | 1,561.4 MB | 0.3% |
 
-Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, counting every child process. The account has about 100,000 messages, and Walrust had been in use for a few hours. With the sample chats of `--demo`, Walrust 0.5 used 11.6 MB. Your numbers will differ. Measure them with both apps open:
+Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, counting every child process. The account has about 100,000 messages, and Walrust had been in use for a few hours. With the sample chats of `--demo`, Walrust 0.5 used 11.6 MB. Your numbers will differ.
+
+**In use it takes more.** A 0.6 test build with the same account held 105 to 130 MB in two readings during its first hour of normal use. Decoded pictures are kept for a while so that scrolling stays smooth, each kind up to a limit: photos 32 MB, stickers 32 MB, profile photos about 13 MB. From 0.6 on, most of that is given back one minute after you leave the window.
+
+Measure them with both apps open:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File bench\compare.ps1
@@ -24,16 +28,18 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 
 ### Compared with ZapFast
 
-[ZapFast](https://github.com/crmne/zapfast) is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems; Walrust aims to be as light as possible on Windows, with the layout of WhatsApp.
+[ZapFast](https://github.com/crmne/zapfast) is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose it if you need video calls or several numbers. Walrust aims to be as light as possible on Windows, with the layout of WhatsApp.
 
-| | Walrust | ZapFast 0.22 |
+| | Walrust | ZapFast 0.22.2 |
 |---|---|---|
 | Idle RAM | 43.4 MB on Windows 11 (private memory) | about 200 MB on Linux (PSS) |
 | Runs on | Windows | Windows, macOS, Linux |
 | Windows download (zip) | 20 MB | 34.8 MB |
 | Graphics card | not needed | OpenGL 2.1 |
 | Post status, create communities | yes, communities are experimental | not yet |
-| Video calls | not yet | yes |
+| Video calls | not yet, voice calls are experimental | yes, groups are experimental |
+| Answer messages with buttons from businesses | not yet | yes |
+| Chat database | encrypted, key kept by Windows | encrypted, key kept by the system |
 | Several numbers at once | not yet | yes |
 | Interface languages | 3 | 18 |
 | Licence | GPL-3.0 | MIT |
@@ -41,6 +47,8 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 The two RAM figures come from different PCs, systems and ways of counting, so they are not a direct contest. What is said about ZapFast comes from its own [measurements](https://zapfast.rocks/benchmarks/) and [documentation](https://zapfast.rocks/what-is-zapfast/), read on 27 December 2026.
 
 ## What works
+
+This is the code as it is now. Not in the 0.5 download yet: peeking at a chat, videos and PDF files inside Walrust, the small map in the chat, and saving straight to Downloads.
 
 - Sign in by scanning a QR code
 - Private and group chats, with history from your phone
@@ -102,7 +110,7 @@ Most of these were tested with made-up chats only. Messages, history and sign-in
 
 ## Install
 
-Download [walrust-windows-x64.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip), unzip it and open `walrust.exe`. Or take the installer, [walrust-setup.exe](https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe): it adds Walrust to the Start menu, needs no administrator, and can be removed under Settings, Apps.
+Download [walrust-windows-x64.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip), unzip it and open `walrust.exe`. From 0.6 on there is also an installer, `walrust-setup.exe`: it adds Walrust to the Start menu, needs no administrator, and can be removed under Settings, Apps.
 
 Made and tested on 64-bit Windows 11. It should also run on Windows 10 from version 1703 on, as it uses nothing newer without a fallback, but nobody has tried it there yet: please [tell us](https://github.com/bahyra26/walrust/issues) how it goes.
 

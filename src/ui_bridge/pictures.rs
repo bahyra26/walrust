@@ -94,13 +94,25 @@ impl Pictures {
             image: to_image(&p),
         };
         self.shown.insert(id, shown);
-        while self.shown.values().map(|s| s.bytes).sum::<usize>() > PICTURE_CACHE {
+        self.keep(PICTURE_CACHE);
+    }
+
+    /// Lets go of those that were not used for the longest time, but never of the last one.
+    fn keep(&mut self, most: usize) {
+        while self.shown.len() > 1 && self.shown.values().map(|s| s.bytes).sum::<usize>() > most {
             let oldest = self.shown.iter().min_by_key(|(_, s)| s.used);
-            let Some((&oldest, _)) = oldest.filter(|(old, _)| **old != id) else {
+            let Some(oldest) = oldest.map(|(id, _)| *id) else {
                 break;
             };
             self.shown.remove(&oldest);
         }
+    }
+
+    /// Nobody looks at the window: what is on screen fits into this, the rest is loaded
+    /// again when it is needed.
+    pub(super) fn rest(&mut self) {
+        self.keep(PICTURE_CACHE / 8);
+        self.round.clear();
     }
 
     /// The file of a small preview is here now.
@@ -167,12 +179,20 @@ impl Avatars {
         self.clock += 1;
         let image = picture.map_or_else(Image::default, round_image);
         self.shown.insert(id, (image, self.clock));
-        if self.shown.len() > AVATAR_CACHE
+        self.keep(AVATAR_CACHE);
+    }
+
+    fn keep(&mut self, most: usize) {
+        while self.shown.len() > most
             && let Some(oldest) = self.shown.iter().min_by_key(|(_, s)| s.1)
         {
             let oldest = oldest.0.clone();
             self.shown.remove(&oldest);
         }
+    }
+
+    pub(super) fn rest(&mut self) {
+        self.keep(AVATAR_CACHE / 4);
     }
 
     pub(super) fn clear(&mut self) {
@@ -224,6 +244,10 @@ struct Kept {
 const DRAWN_CACHE: usize = 12 << 20;
 
 impl Drawn {
+    pub(super) fn rest(&mut self) {
+        self.kept.clear();
+    }
+
     /// `corner` is how round its corners are.
     pub(super) fn get(
         &mut self,

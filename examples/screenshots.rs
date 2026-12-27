@@ -69,6 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let app = ui_bridge::start(Box::new(DemoBackend::new(700)?), false)?;
     let make_sticker = app.sticker_for_test();
+    let rest = app.rest_for_test();
     let lost_escape = app.escape_for_test();
     let window = &app.window;
     window.window().set_size(LogicalSize::new(1080., 720.));
@@ -1242,6 +1243,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             248 => {
                 save(&w, dir.join("99-three.ppm"));
+            }
+            249 => {}
+            250 => {
+                println!("resting");
+                rest();
+            }
+            251 => {}
+            252 => {
+                // Whatever was let go is loaded again when it is needed.
+                b.invoke_open_chat("demo-6".into());
+            }
+            253 => {}
+            254 => {
+                let rows = b.get_rows();
+                let album = rows.iter().find(|r| r.media == 7).expect("two");
+                let photo = album.album.row_data(0).unwrap().id;
+                assert!(b.invoke_picture(photo, 0).image.size().width > 0);
                 step = 15;
             }
             _ => slint::quit_event_loop().expect("event loop is running"),

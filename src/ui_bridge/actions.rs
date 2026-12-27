@@ -5,6 +5,9 @@ use crate::lang::t;
 use crate::say;
 
 /// Large profile photos: as WhatsApp keeps them.
+/// So long after the window was left.
+const ALONE: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub(super) const FACE_SIDE: u32 = 640;
 
 impl State {
@@ -434,10 +437,22 @@ impl State {
         }
         // Fails only while closing.
         let _ = self.commands.send(Command::Focus(focused));
+        self.visits = self.visits.wrapping_add(1);
         if !focused {
             self.leave_hovered();
+            let (queue, visit) = (self.queue.clone(), self.visits);
+            slint::Timer::single_shot(ALONE, move || queue.send(UiUpdate::Alone(visit)));
         }
         self.mark_seen();
+    }
+
+    /// Gives back the memory of pictures that nobody looks at.
+    pub(super) fn rest(&mut self) {
+        self.pictures.borrow_mut().rest();
+        self.avatars.borrow_mut().rest();
+        self.stickers.borrow_mut().rest();
+        self.drawn.borrow_mut().rest();
+        crate::memory::give_back();
     }
 
     /// Brings the window to the front, also from the tray.
