@@ -96,6 +96,13 @@ code{font:15px/1.6 "Cascadia Code",Consolas,monospace;overflow-wrap:anywhere}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:clamp(28px,5vw,72px)}
 dl{margin:0}dt{font-weight:650;font-size:18px}dd{margin:4px 0 24px;color:var(--soft)}
 pre{margin:0;background:#0b2219;color:#d9f3e6;border-radius:12px;padding:20px;overflow-x:auto}
+.safe{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(28px,4vw,56px);align-items:start;margin-top:34px}
+.safe video{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:16px;background:#0b2219;box-shadow:0 18px 44px #04261a33}
+.safe ol{margin:0;padding:0;list-style:none;counter-reset:n;display:grid;gap:20px}
+.safe li{counter-increment:n;position:relative;padding-left:52px;color:var(--soft)}.safe li b{display:block;color:var(--ink);font-size:18px}
+.safe li::before{content:counter(n);position:absolute;left:0;top:1px;width:36px;height:36px;border-radius:11px;background:#ffc93c;color:#10251d;display:grid;place-items:center;font-weight:750}
+.safe code{overflow-wrap:anywhere}
+.warn{margin-top:30px;max-width:none;padding-top:22px;border-top:1px solid var(--line);color:var(--soft)}.warn b{color:var(--ink)}
 footer{background:var(--sea);color:#e3f5ec}
 footer .in{display:flex;flex-wrap:wrap;gap:20px 40px;align-items:center}
 footer img{width:64px}footer p{flex:1 1 320px;font-size:15px}
@@ -125,7 +132,7 @@ footer img{width:64px}footer p{flex:1 1 320px;font-size:15px}
 .real b{color:var(--ink)}
 .vs tbody tr{transition:background-color .15s}.vs tbody tr:hover{background:color-mix(in srgb,var(--go) 7%,transparent)}
 .vsbox{overflow-x:auto}
-@media(max-width:820px){.list{grid-template-columns:repeat(2,minmax(0,1fr))}.two,.try{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:820px){.list{grid-template-columns:repeat(2,minmax(0,1fr))}.two,.try,.safe{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:820px){.deep svg{--w:calc(var(--s)*.6)!important;opacity:calc(var(--o,.2)*.6)}}
 @media(max-width:620px){.leap{display:none}.hero{grid-template-columns:minmax(0,1fr)}.hero div{padding-bottom:0}.walrus{width:92%;justify-self:center}.list{grid-template-columns:minmax(0,1fr)}nav a.x{display:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
@@ -169,8 +176,8 @@ header.still *{animation-play-state:paused}
     <div>
       <h1 data-t="h1">Chat jalan terus, laptop tetap enteng</h1>
       <p data-t="sub">Walrust adalah aplikasi WhatsApp tidak resmi untuk Windows. Ukurannya kecil, hemat memori, gratis, dan kodenya terbuka.</p>
-      <span class="go"><a class="btn" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip" data-t="get">Unduh untuk Windows</a><a class="btn ghost" href="https://github.com/bahyra26/walrust" data-t="code">Lihat kodenya</a></span>
-      <p class="small" data-t="req">Untuk Windows 11 64-bit. Di Windows 10 seharusnya jalan, tapi belum diuji. Zip <!--zip-->21,8 MB, tidak perlu dipasang. Lebih suka dipasang? <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe">Ambil installernya</a>.</p>
+      <span class="go"><a class="btn" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a><a class="btn ghost" href="https://github.com/bahyra26/walrust" data-t="code">Lihat kodenya</a></span>
+      <p class="small" data-t="req">Satu installer untuk Windows 10 dan 11, juga percobaan untuk Windows 7 dan 8. 28,7 MB, tidak butuh admin. Lebih suka tanpa dipasang? Ambil zip untuk <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 dan 11</a> atau <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, dan 32-bit</a>.</p>
     </div>
     <div class="walrus" id="walrus"><canvas aria-hidden="true"></canvas>
     <svg viewBox="0 0 520 430" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Kartun walrus berbaring di atas bongkahan es sambil mengirim chat">
@@ -212,14 +219,14 @@ header.still *{animation-play-state:paused}
   <p class="note" data-p="-52" data-t="how">Memori saat dibiarkan terbuka, di PC yang sama dan dengan akun yang sama, berisi sekitar 100 ribu pesan. Diukur 27 Desember 2026. <a href="https://github.com/bahyra26/walrust#memory">Cara mengukurnya</a>.</p>
   <p class="real" data-t="real"><span><b>Diam:</b> 38 MB</span><span><b>Sedang dipakai:</b> 108 sampai 138 MB</span><span>Semenit setelah jendelanya kamu tinggal, sebagian besar dikembalikan ke Windows.</span></p>
   <h3 class="versus" data-t="vs">Dibanding ZapFast</h3>
-  <p class="lead" data-t="vsp"><a href="https://github.com/crmne/zapfast">ZapFast</a> juga ditulis dengan Rust dan memakai pustaka WhatsApp yang sama. Dia lebih matang dan jalan di lebih banyak sistem. Pilih ZapFast kalau kamu butuh video call atau beberapa nomor. Pilih Walrust kalau kamu di Windows dan mau yang seringan mungkin.</p>
+  <p class="lead" data-t="vsp"><a href="https://github.com/crmne/zapfast">ZapFast</a> juga ditulis dengan Rust dan memakai pustaka WhatsApp yang sama. Dia lebih matang dan jalan di lebih banyak sistem. Pilih ZapFast kalau kamu butuh panggilan grup atau beberapa nomor. Pilih Walrust kalau kamu di Windows dan mau yang seringan mungkin.</p>
   <div class="vsbox"><table class="vs"><thead><tr><td></td><th scope="col">Walrust</th><th scope="col">ZapFast 0.22.2</th></tr></thead><tbody>
-    <tr><th scope="row" data-t="v1">Sistem</th><td data-t="v1a">Windows</td><td data-t="v1b">Windows, macOS, Linux</td></tr>
+    <tr><th scope="row" data-t="v1">Sistem</th><td data-t="v1a">Windows 10 dan 11, percobaan di 7 dan 8</td><td data-t="v1b">Windows, macOS, Linux</td></tr>
     <tr><th scope="row" data-t="v2">RAM saat diam</th><td data-t="v2a">38 MB di Windows</td><td data-t="v2b">sekitar 200 MB di Linux</td></tr>
-    <tr><th scope="row" data-t="v3">Unduhan Windows (zip)</th><td data-t="v3a"><!--zip-->21,8 MB</td><td data-t="v3b">34,8 MB</td></tr>
+    <tr><th scope="row" data-t="v3">Unduhan Windows (zip)</th><td data-t="v3a"><!--zip-->20,9 MB</td><td data-t="v3b">34,8 MB</td></tr>
     <tr><th scope="row" data-t="v4">Kartu grafis</th><td data-t="v4a">tidak perlu</td><td data-t="v4b">OpenGL 2.1</td></tr>
     <tr><th scope="row" data-t="v5">Buat status dan komunitas</th><td data-t="v5a">bisa, komunitas masih percobaan</td><td data-t="v5b">belum</td></tr>
-    <tr><th scope="row" data-t="v6">Video call</th><td data-t="v6a">belum, telepon suara masih percobaan</td><td data-t="v6b">bisa, grup masih percobaan</td></tr>
+    <tr><th scope="row" data-t="v6">Telepon dan video call</th><td data-t="v6a">dengan satu orang, masih percobaan</td><td data-t="v6b">bisa, grup masih percobaan</td></tr>
     <tr><th scope="row" data-t="v7">Beberapa nomor sekaligus</th><td data-t="v7a">belum</td><td data-t="v7b">bisa</td></tr>
     <tr><th scope="row" data-t="v8">Bahasa tampilan</th><td data-t="v8a">3</td><td data-t="v8b">18</td></tr>
       <tr><th scope="row" data-t="v9">Balas pesan bertombol dari bisnis</th><td data-t="v9a">belum</td><td data-t="v9b">bisa</td></tr>
@@ -238,9 +245,9 @@ header.still *{animation-play-state:paused}
     <div data-p="-100"><h3 data-t="f6">Kontak dan bahasa</h3><p data-t="f6p">Simpan nomor baru dan muncul juga di HP. Tampilannya bisa Indonesia, Inggris, atau Spanyol.</p></div>
     <div data-p="-20"><h3 data-t="f7">Hemat kuota atau HD</h3><p data-t="f7p">Pilih kualitas foto yang dikirim, dan tentukan sendiri apa yang boleh diunduh otomatis.</p></div>
     <div data-p="-60"><h3 data-t="f8">Sebesar yang nyaman</h3><p data-t="f8p">Atur ukuran tampilan dari 80% sampai 150%, atau tekan Ctrl dan + kapan saja.</p></div>
-    <div data-p="-100"><h3 data-t="f9">Telepon dan favorit</h3><p data-t="f9p">Riwayat panggilan ikut masuk, yang tak terjawab diberi tanda, dan orang terdekat ada di paling atas.</p></div>
+    <div data-p="-100"><h3 data-t="f9">Telepon dan favorit</h3><p data-t="f9p">Telepon atau video call dengan satu orang, terenkripsi end-to-end. Riwayat panggilan ikut masuk, yang tak terjawab diberi tanda, dan orang terdekat ada di paling atas.</p></div>
   </div>
-  <p class="no" data-p="-70" data-t="no"><b>Masih percobaan:</b> stiker bersuara, buat komunitas dan acara, kamera, kirim lokasi, preview di link yang kamu kirim, telepon suara, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> video call.</p>
+  <p class="no" data-p="-70" data-t="no"><b>Masih percobaan:</b> stiker bersuara, buat komunitas dan acara, kamera, kirim lokasi, preview di link yang kamu kirim, telepon dan video call, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> panggilan grup.</p>
 </div></section>
 <section class="band" id="intip"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-200" style="--x:3%;--y:12%;--s:54px;--w:54px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-240" style="--x:40%;--y:84%;--s:100px;--w:100px;--o:0.16"><g class="swim"><use href="#f"/></g></svg><svg viewBox="0 0 40 40" data-p="-120" style="--x:95%;--y:70%;--s:30px;--w:30px"><g><use href="#b"/></g></svg></div><div class="in peekbox">
   <div>
@@ -283,13 +290,26 @@ header.still *{animation-play-state:paused}
 </div></section>
 <section class="band ice" id="coba"><div class="deep" aria-hidden="true"><svg viewBox="0 0 120 300" data-p="-70" style="--x:92%;--y:28%;--s:190px;--w:190px;--o:0.16"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 120 300" data-p="-150" style="--x:80%;--y:52%;--s:120px;--w:120px;--o:0.12"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 40 40" data-p="-130" style="--x:44%;--y:14%;--s:30px;--w:30px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-320" style="--x:40%;--y:78%;--s:84px;--w:84px;--o:0.13"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-240" style="--x:58%;--y:82%;--s:100px;--w:100px;--o:0.17"><g class="swim"><use href="#f"/></g></svg></div><div class="in two">
   <div><h2 data-t="g">Pasang dalam semenit</h2>
-    <p class="lead" data-t="gp">Unduh, ekstrak, buka <code>walrust.exe</code>, lalu scan kode QR dengan HP. Windows mungkin memberi peringatan karena aplikasi ini belum punya tanda tangan digital: klik Info selengkapnya, lalu Tetap jalankan.</p>
-    <p class="lead" data-t="gb">Unduhannya ditahan browser? Buka daftar unduhan, pilih Simpan. <a href="https://github.com/bahyra26/walrust#when-the-download-is-blocked">Cara memastikan file-nya asli</a>.</p>
-    <p class="go" style="margin-top:26px"><a class="btn solid" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip" data-t="get">Unduh untuk Windows</a></p></div>
+    <p class="lead" data-t="gp">Unduh installernya, buka, lalu scan kode QR dengan HP. Installer memilih sendiri versi yang cocok dengan Windows kamu.</p>
+    <p class="lead" data-t="gb">Ditahan browser atau diblokir Windows? <a href="#blokir">Ini cara aman mengatasinya</a>.</p>
+    <p class="go" style="margin-top:26px"><a class="btn solid" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a></p></div>
   <div data-p="-90"><p class="lead" style="margin:0 0 16px" data-t="dev">Suka ngoprek? Bangun sendiri dengan <a href="https://rustup.rs">Rust</a>, lalu <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md">bantu bikin lebih bagus</a>.</p>
   <pre><code>git clone https://github.com/bahyra26/walrust
 cd walrust
 cargo run --profile quick -- --demo</code></pre></div>
+</div></section>
+<section class="band" id="blokir"><div class="in">
+  <h2 data-t="b">Diblokir Windows? Tenang dulu</h2>
+  <p class="lead" data-t="bp">Walrust belum punya sertifikat berbayar, jadi browser dan Windows belum mengenalnya. Peringatannya berarti "belum dikenal", bukan "ada virus". Ikuti tiga langkah ini.</p>
+  <div class="safe">
+    <video id="film" controls preload="none" playsinline width="1280" height="720" poster="video/pasang-id.jpg" src="video/pasang-id.mp4"></video>
+    <ol>
+      <li><b data-t="b1">Simpan unduhannya</b><span data-t="b1p">Di daftar unduhan Edge, klik titik tiga, pilih Simpan, lalu Tetap simpan. Di Chrome, buka daftar unduhan dan pilih Simpan.</span></li>
+      <li><b data-t="b2">Cek file-nya asli</b><span data-t="b2p">Di PowerShell, dari folder unduhan, jalankan <code>Get-FileHash walrust-setup.exe</code> (atau nama zip-nya). Cocokkan dengan kode di <a href="https://github.com/bahyra26/walrust/releases/latest">halaman rilis</a>. Kalau beda, hapus file-nya.</span></li>
+      <li><b data-t="b3">Buka dari layar biru</b><span data-t="b3p">Buka installernya, atau ekstrak zip-nya dan buka <code>walrust.exe</code>. Klik Info selengkapnya, lalu Tetap jalankan.</span></li>
+    </ol>
+  </div>
+  <p class="warn" data-t="bw"><b>Jangan matikan antivirus.</b> Kalau antivirusmu menyebut nama virus tertentu, jangan buka file-nya dan <a href="https://github.com/bahyra26/walrust/security">laporkan ke kami</a>. Kalau yang memblokir Smart App Control, fitur itu tidak bisa mengecualikan satu aplikasi: pakai PC lain, atau bangun sendiri dari kodenya.</p>
 </div></section>
 </main>
 <footer class="band"><div class="deep" aria-hidden="true"><svg viewBox="0 0 120 300" data-p="-60" style="--x:86%;--y:10%;--s:170px;--w:170px;--o:0.2"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 40 40" data-p="-150" style="--x:62%;--y:30%;--s:40px;--w:40px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-90" style="--x:70%;--y:64%;--s:22px;--w:22px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 300" data-p="-120" style="--x:74%;--y:40%;--s:110px;--w:110px;--o:0.14"><g class="sway"><use href="#k"/></g></svg></div><div class="in"><img src="logo.png" alt=""><p data-t="foot">Walrust berlisensi GPL-3.0. Tidak dibuat oleh dan tidak berafiliasi dengan WhatsApp atau Meta. WhatsApp adalah merek dagang pemiliknya.</p><a href="https://github.com/bahyra26/walrust">github.com/bahyra26/walrust</a></div></footer>
@@ -308,11 +328,11 @@ const id={light:'Terang',dark:'Gelap',copied:'Tersalin',press:'Tekan Ctrl+C',day
 const en={
 nav1:'Features',nav4:'Peek',nav2:'Themes',nav3:'Privacy',night:'Dark mode',day:'Light mode',light:'Light',dark:'Dark',copy:'Copy code',copied:'Copied',press:'Press Ctrl+C',
 h1:'Keep chatting, keep your laptop light',sub:'Walrust is an unofficial WhatsApp app for Windows. It is small, easy on memory, free, and open source.',
-get:'Download for Windows',code:'See the code',req:'For 64-bit Windows 11. It should run on Windows 10, but that is not tested. 21.8 MB zip, nothing to install. Prefer to install it? <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe">Get the installer</a>.',
+get:'Download for Windows',code:'See the code',req:'One installer for Windows 10 and 11, and as a trial for Windows 7 and 8. 28.7 MB, no administrator needed. Rather not install it? Take the zip for <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 and 11</a> or <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, and 32-bit</a>.',
 shot:'The chats in this picture are made up. Want to look around without an account? Run <code>walrust.exe --demo</code>.',
 mem:'Leave the RAM for everything else',times:'About 13 times lighter. Keep the rest for your tabs, games, or work.',how:'Memory while open and idle, on the same PC and with the same account of about 100,000 messages. Measured on December 27, 2026. <a href="https://github.com/bahyra26/walrust#memory">How it was measured</a>.',
-vs:'Compared with ZapFast',vsp:'<a href="https://github.com/crmne/zapfast">ZapFast</a> is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose ZapFast if you need video calls or several numbers. Choose Walrust if you use Windows and want it as light as possible.',vsn:'The two RAM figures come from different PCs, systems and methods, so this is not a direct contest. What is said about ZapFast comes from its own <a href="https://zapfast.rocks/benchmarks/">measurements</a> and <a href="https://zapfast.rocks/what-is-zapfast/">list of features</a>, read on December 27, 2026.',
-v1:'Runs on',v1a:'Windows',v1b:'Windows, macOS, Linux',v2:'Idle RAM',v2a:'38 MB on Windows',v2b:'about 200 MB on Linux',v3:'Windows download (zip)',v3a:'21.8 MB',v3b:'34.8 MB',v4:'Graphics card',v4a:'not needed',v4b:'OpenGL 2.1',v5:'Post status, create communities',v5a:'yes, communities are experimental',v5b:'not yet',v6:'Video calls',v6a:'not yet, voice calls are experimental',v6b:'yes, groups are experimental',v7:'Several numbers at once',v7a:'not yet',v7b:'yes',v8:'Interface languages',v8a:'3',v8b:'18',v9:'Answer messages with buttons from businesses',v9a:'not yet',v9b:'yes',v10:'Chat database',v10a:'encrypted, key kept by Windows',v10b:'encrypted, key kept by the system',
+vs:'Compared with ZapFast',vsp:'<a href="https://github.com/crmne/zapfast">ZapFast</a> is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose ZapFast if you need group calls or several numbers. Choose Walrust if you use Windows and want it as light as possible.',vsn:'The two RAM figures come from different PCs, systems and methods, so this is not a direct contest. What is said about ZapFast comes from its own <a href="https://zapfast.rocks/benchmarks/">measurements</a> and <a href="https://zapfast.rocks/what-is-zapfast/">list of features</a>, read on December 27, 2026.',
+v1:'Runs on',v1a:'Windows 10 and 11, as a trial 7 and 8',v1b:'Windows, macOS, Linux',v2:'Idle RAM',v2a:'38 MB on Windows',v2b:'about 200 MB on Linux',v3:'Windows download (zip)',v3a:'20.9 MB',v3b:'34.8 MB',v4:'Graphics card',v4a:'not needed',v4b:'OpenGL 2.1',v5:'Post status, create communities',v5a:'yes, communities are experimental',v5b:'not yet',v6:'Voice and video calls',v6a:'with one person, experimental',v6b:'yes, groups are experimental',v7:'Several numbers at once',v7a:'not yet',v7b:'yes',v8:'Interface languages',v8a:'3',v8b:'18',v9:'Answer messages with buttons from businesses',v9a:'not yet',v9b:'yes',v10:'Chat database',v10a:'encrypted, key kept by Windows',v10b:'encrypted, key kept by the system',
 real:'<span><b>Idle:</b> 38 MB</span><span><b>In use:</b> 108 to 138 MB</span><span>One minute after you leave the window, most of it goes back to Windows.</span>',
 k:'Peek at a chat, unnoticed',kp:'Hold Alt and click a chat. It opens in a small window that scrolls back to old messages. The sender gets no blue ticks.',k0:'Try clicking one of the chats',ka:'Where are you?',kb:'I forgot my charger',kg:'Event Team',kc:'Rani: Food is sorted',kr:'The chat you have open stays where it is',ks:'The sender is not told you saw this',km:'Mark as read',
 f:'The things you use every day are here',
@@ -323,9 +343,9 @@ f4:'Locked with a password',f4p:'Stepping away? Press Ctrl+L. Notifications stop
 f5:'Translate, summarize, transcribe',f5p:'Sum up a chat between the dates and times you choose, or turn a voice message into text. Uses your own Google Gemini API key.',
 f7:'Data saver or HD',f7p:'Choose the quality of photos you send, and decide what may be downloaded automatically.',
 f8:'As large as you like',f8p:'Set the size of everything from 80% to 150%, or press Ctrl and + at any time.',
-f9:'Calls and favorites',f9p:'Your call history comes along, missed calls are marked, and your closest people are at the top.',
+f9:'Calls and favorites',f9p:'Voice and video calls with one person, encrypted end to end. Your call history comes along, missed calls are marked, and your closest people are at the top.',
 f6:'Contacts and languages',f6p:'Save a new number and it shows up on your phone. The app speaks Indonesian, English, and Spanish.',
-no:'<b>Experimental:</b> stickers with sound, creating communities and events, the camera, sending places, previews on links you send, voice calls, Meta AI, and saving contacts have not been tested with a real account. <b>Not there yet:</b> video calls.',
+no:'<b>Experimental:</b> stickers with sound, creating communities and events, the camera, sending places, previews on links you send, voice and video calls, Meta AI, and saving contacts have not been tested with a real account. <b>Not there yet:</b> group calls.',
 th:'Make it yours',thp:'Pick a color and see what happens. Like it? Copy the code and paste it in Settings, under Appearance, or send it to a friend.',
 c1:'Still on for 7 tomorrow?',c2:'Yes, I will bring cables and markers',c3:'Sampai ketemu di balai warga!<small>See you at the community hall!</small>',c4:'Type a message',
 p:'Your chats are none of our business',
@@ -334,7 +354,12 @@ p2:'Chats are encrypted on your PC',p2d:'Messages and your session are stored en
 p5:'It asks first',p5d:'Camera, location, and microphone are used only after you allow them. Files of statuses are deleted after watching, and view-once messages open only on your phone.',
 p3:'AI only when you ask',p3d:'Pressing Translate, Summarize, or Transcribe sends that message to Google. Senders become P1, P2, and so on.',
 p4:'This is an unofficial app',p4d:'WhatsApp may restrict or ban accounts that use it. Try it with a spare number first.',
-g:'Up and running in a minute',gp:'Download, unzip, open <code>walrust.exe</code>, and scan the QR code with your phone. Windows may warn you because the app is not signed yet: click More info, then Run anyway.',gb:'Did your browser hold the download back? Open the list of downloads and choose Keep. <a href="https://github.com/bahyra26/walrust#when-the-download-is-blocked">How to check that the file is genuine</a>.',
+g:'Up and running in a minute',gp:'Download the installer, open it, and scan the QR code with your phone. It finds out by itself which version fits your Windows.',gb:'Held back by your browser or blocked by Windows? <a href="#blokir">Here is the safe way through</a>.',
+b:'Blocked by Windows? Do not worry',bp:'Walrust has no paid certificate yet, so browsers and Windows do not know it. The warning means "unknown", not "infected". Follow these three steps.',
+b1:'Keep the download',b1p:'In the list of downloads in Edge, click the three dots, choose Keep, then Keep anyway. In Chrome, open the list of downloads and choose Keep.',
+b2:'Check that it is genuine',b2p:'In PowerShell, from your downloads folder, run <code>Get-FileHash walrust-setup.exe</code> (or the name of the zip). Compare it with the code on the <a href="https://github.com/bahyra26/walrust/releases/latest">release page</a>. If it differs, delete the file.',
+b3:'Open it from the blue screen',b3p:'Open the installer, or unzip the zip and open <code>walrust.exe</code>. Click More info, then Run anyway.',
+bw:'<b>Do not turn off your antivirus.</b> If it names a specific virus, do not open the file, and <a href="https://github.com/bahyra26/walrust/security">tell us</a>. If Smart App Control is what blocks it, that cannot make an exception for one app: use another PC, or build it from the source.',
 dev:'Like to tinker? Build it yourself with <a href="https://rustup.rs">Rust</a>, then <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md">help make it better</a>.',
 foot:'Walrust is licensed under GPL-3.0. It is not made by or affiliated with WhatsApp or Meta. WhatsApp is a trademark of its owner.'};
 for(const e of document.querySelectorAll('[data-t]'))id[e.dataset.t]??=e.innerHTML;
@@ -346,6 +371,8 @@ function speak(code){
   for(const e of document.querySelectorAll('[data-t]'))e.innerHTML=word(e.dataset.t);
   $('lang').textContent=code=='en'?'ID':'EN';$('lang').setAttribute('aria-label',code=='en'?'Ganti ke bahasa Indonesia':'Switch to English');
   for(const b of document.querySelectorAll('.bars b'))b.textContent=b.textContent.replace(/[.,]/g,code=='en'?'.':',');
+  const film=$('film'),spoken=code=='en'?'en':'id';
+  if(!film.src.endsWith(`-${spoken}.mp4`)){film.poster=`video/pasang-${spoken}.jpg`;film.src=`video/pasang-${spoken}.mp4`}
   night(root.dataset.night=='1');show();
   $('app').dispatchEvent(new Event('speak'));
 }
