@@ -16,7 +16,9 @@ WhatsApp Desktop runs the WhatsApp website inside a browser engine. Walrust draw
 | Walrust, a test build of 0.6 | 1 | 38.0 MB | 41.5 MB | 0.0% |
 | WhatsApp Desktop 2.2649.103.0 | 9 | 500.5 MB | 1,255.9 MB | 0.3% |
 
-Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, counting every child process. The account has about 100,000 messages, and Walrust had been opened 11 minutes before, used, and then left alone for a few minutes. With the sample chats of `--demo`, it used 12.1 MB. Your numbers will differ.
+Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, counting every child process. The account has about 100,000 messages, and Walrust had been opened 11 minutes before, used, and then left alone for a few minutes. Your numbers will differ.
+
+With the sample chats of `--demo`, 0.7.2 uses 12.1 MB, about the same as 0.7.1 with 12.0 MB (median of 3 starts, 28 December 2026).
 
 **In use it takes more:** 108 to 138 MB (committed) with the same account while chats, photos and stickers were being opened. Pictures are kept for a while so that scrolling stays smooth. One minute after you leave the window most of that goes back to Windows: in this test it fell from 122 to 39 MB.
 
@@ -45,6 +47,21 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 | Licence | GPL-3.0 | MIT |
 
 The two RAM figures come from different PCs, systems and ways of counting, so they are not a direct contest. What is said about ZapFast comes from its own [measurements](https://zapfast.rocks/benchmarks/) and [documentation](https://zapfast.rocks/what-is-zapfast/), read on 27 December 2026.
+
+## What is new in 0.7.2
+
+These are in the code already, but **not in the download yet**. To try them, [build Walrust yourself](#build).
+
+- Link your phone with its number and a code, if scanning the QR code does not work
+- Finds its way back sooner after a long time offline or a broken network, and says why there is no connection
+- Mention everyone with `@all`, see who mentioned you in the chat list, and jump to those messages
+- Lock single chats: they move to a folder behind your password, and are left out of search, starred messages and notifications
+- Group permissions for admins: who may write, change the group info and add people, and who asked to join. A group photo can be changed by everyone who is allowed to
+- Choose the microphone, speaker and camera, also in the middle of a call. Turn voice or video calls off on this PC only
+- A video call stays in sight in a small window above other apps
+- Sound waves while you record, with a warning if the microphone hears nothing
+- Slide from one photo to the next, by dragging or on the touchpad
+- A page while your chats are loading, with the progress of the history from your phone
 
 ## What works
 
@@ -85,14 +102,16 @@ Most of these were tested with made-up chats only. Messages, history and sign-in
 
 **Experimental, never tried with a real account yet:** stickers with sound (older WhatsApp versions may not show them), taking a photo with the camera, creating communities and events, sending places, previews on links you send, voice and video calls with one person (use headphones, there is no echo cancellation), Meta AI, and saving contacts to your phone. Group calls ring, but have to be answered on the phone.
 
-**Not supported:** group calls, live locations, pictures in channels, locking single chats, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
+The new things in 0.7.2 were tested with made-up chats only as well, and so were reconnecting and locked chats on the phone side.
+
+**Not supported:** group calls (being worked on), several accounts at once, live locations, pictures in channels, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
 
 ## Privacy
 
 - Walrust connects from your PC straight to WhatsApp. There is no Walrust server, account, analytics or crash reporting.
 - Your session, messages and files are kept in `%LOCALAPPDATA%\Walrust`. The databases with your **session and messages are encrypted** (XTS-AES-256) with a key that Windows seals for your account. A copied file or another Windows account cannot read them. Programs that run as you can still ask Windows for the key.
 - **Downloaded photos, videos and documents are not encrypted**, so that other programs can open them.
-- The app lock hides the window behind a password. It does not add encryption.
+- The app lock hides the window behind a password, and locked chats in the same way. It does not add encryption.
 - **Calls are end-to-end encrypted**, sound and picture alike, by the same library that encrypts the messages. Walrust never records them, and the camera goes off as soon as you turn it off, hang up or close the window.
 - Files of status updates are deleted when you leave the update, close Walrust, or the update ends.
 - Logging out deletes the session, messages, downloaded files and API key.
@@ -118,7 +137,7 @@ Most of these were tested with made-up chats only. Messages, history and sign-in
 | Windows | State |
 |---|---|
 | 11 | Made and tested on it |
-| 10 | The automatic tests run on Windows Server 2022, its close relative. Nobody has told us yet how it goes on Windows 10 itself |
+| 10 | The automatic tests run on Windows Server 2022, its close relative. [A user reports](https://github.com/bahyra26/walrust/issues/1) that it runs well on Windows 10 |
 | 7 SP1, 8, 8.1, and 32-bit | **A trial, never started on a real PC with Windows 7 yet.** Its tests run on a newer Windows with everything switched off that Windows 7 lacks |
 | Vista, XP | Not possible: Rust and the window library need functions that these do not have |
 
@@ -170,7 +189,17 @@ The window never touches the network or the database. It sends commands to a bac
 
 ## Contributing
 
-Themes, fixes and translations are welcome. A new colour is one line of code: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Walrust is open so that anybody can read it, fix it and make it better. **You do not have to be a Rust expert**, and you never need a WhatsApp account to try a change: `--demo` shows the whole app with made-up chats.
+
+| You can | A good first step |
+|---|---|
+| Write Rust or Slint | Pick something from the [list of things to do](CONTRIBUTING.md#what-you-can-help-with), such as Linux, several accounts or messages with buttons |
+| Speak another language | [Translate one text file](CONTRIBUTING.md#add-a-language) |
+| Use Windows 7, 8 or 10 | [Tell us](https://github.com/bahyra26/walrust/issues/new/choose) how Walrust runs on it |
+| Design | [Add a colour](CONTRIBUTING.md#add-a-colour), which is one line of code, or draw a chat background |
+| Spot things that bother you | [Report a bug or suggest something](https://github.com/bahyra26/walrust/issues/new/choose) |
+
+Fork the repository, change something, and open a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) shows how, step by step, in English; questions in Indonesian are just as welcome.
 
 ## Licence
 
