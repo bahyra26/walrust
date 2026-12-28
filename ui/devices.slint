@@ -1,0 +1,93 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, TextButton } from "theme.slint";
+import { Bridge, DeviceRow } from "bridge.slint";
+
+component Row inherits Rectangle {
+    in property <string> name;
+    in property <bool> on;
+    callback clicked();
+    height: 40px;
+    border-radius: 10px;
+    background: hit.has-hover ? Theme.hover : transparent;
+    border-width: keys.has-focus ? 2px : 0px;
+    border-color: Theme.ink;
+    accessible-role: radio-button;
+    accessible-label: root.name;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Rectangle {
+        x: 10px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        border-width: root.on ? 5px : 2px;
+        border-color: root.on ? Theme.accent : Theme.muted;
+    }
+    Text { x: 40px; width: parent.width - 50px; text: root.name; color: Theme.ink; font-size: 14px; overflow: elide; accessible-role: none; }
+}
+
+component List inherits VerticalLayout {
+    in property <string> title;
+    // As the backend knows it: 0 microphone, 1 speaker, 2 camera.
+    in property <int> kind;
+    in property <int> chosen;
+    in property <[DeviceRow]> devices;
+    padding-bottom: 8px;
+    Text { text: root.title; color: Theme.muted; font-size: 13px; font-weight: 600; }
+    Rectangle { height: 4px; }
+    Row { name: @tr("Ikuti Windows"); on: root.chosen == 0; clicked => { Bridge.choose-device(root.kind, 0); } }
+    for d in root.devices: Row { name: d.name; on: root.chosen == d.id; clicked => { Bridge.choose-device(root.kind, d.id); } }
+}
+
+// What calls and recordings hear, speak and see with.
+export component DeviceLists inherits VerticalLayout {
+    init => { Bridge.look-for-devices(); }
+    // One may be plugged in while this is open.
+    Timer { interval: 3s; running: true; triggered => { Bridge.look-for-devices(); } }
+    spacing: 8px;
+    List { title: @tr("Mikrofon"); kind: 0; chosen: Bridge.settings.mic; devices: Bridge.mics; }
+    List { title: @tr("Speaker panggilan"); kind: 1; chosen: Bridge.settings.speaker; devices: Bridge.speakers; }
+    List { title: @tr("Kamera"); kind: 2; chosen: Bridge.settings.webcam; devices: Bridge.webcams; }
+}
+
+// The same in the middle of a call.
+export component DeviceSheet inherits Rectangle {
+    background: #000000.with-alpha(0.5);
+    accessible-role: groupbox;
+    accessible-label: @tr("Mikrofon, speaker, dan kamera");
+    init => { done.focus(); }
+    TouchArea { clicked => { Bridge.devices-open = false; } }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { Bridge.devices-open = false; return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(420px, parent.width - 32px);
+            height: min(content.preferred-height + 86px, parent.height - 32px);
+            border-radius: 16px;
+            background: Theme.panel;
+            TouchArea { }
+            VerticalLayout {
+                padding: 20px;
+                padding-bottom: 14px;
+                spacing: 10px;
+                scroll := ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    content := VerticalLayout { width: scroll.visible-width; padding-right: 8px; alignment: start; DeviceLists { } }
+                }
+                HorizontalLayout { alignment: end; done := TextButton { label: @tr("Selesai"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.devices-open = false; } } }
+            }
+        }
+    }
+}

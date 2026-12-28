@@ -1,8 +1,9 @@
 export struct ChatRow {
     id: string, name: string, initials: string, tint: int, preview: string, is-draft: bool,
-    time: string, unread: int, typing: bool,
+    // `tagged`: one of the unread messages mentions us.
+    time: string, unread: int, tagged: bool, typing: bool,
     // Of our own last message, as in `MessageRow`; -2 if it is not ours.
-    status: int, marked: bool, pinned: bool, archived: bool, muted: bool,
+    status: int, marked: bool, pinned: bool, archived: bool, locked: bool, muted: bool,
     // The community of a group. `roof` is a community itself, which only lists its groups.
     parent: string, roof: bool, parent-id: string, parent-initials: string, parent-tint: int,
     // Who wrote the last message of a group, and what it is, as in `Signs`.
@@ -33,6 +34,8 @@ export struct StoryView {
     index: int, count: int, state: int,
 }
 export struct AccountRow { id: int, name: string, number: string, current: bool, photo: image }
+// What members of a group may do, as in `Rules`.
+export struct GroupRules { locked: bool, quiet: bool, approval: bool, open: bool }
 export struct PersonRow { id: string, name: string, number: string, initials: string, tint: int }
 // A line of three photos and videos, or the name of a month.
 // stage: 0 rings here, 1 calling, 2 rings there, 3 connecting, 4 talking
@@ -123,7 +126,10 @@ export struct Settings {
     peek: bool,
     // Our own sound when a message comes in.
     sound: bool,
+    // What calls use, as `DeviceRow.id`, which calls ring here, and the small window.
+    mic: int, speaker: int, webcam: int, voice-calls: bool, video-calls: bool, mini: bool,
 }
+export struct DeviceRow { id: int, name: string }
 // Colours made from the chosen one, for light and dark.
 export struct Look {
     light-accent: color, light-on: color, light-mine: color,
@@ -143,6 +149,13 @@ export global Bridge {
     // Groups and chats in the archive with something new.
     in property <int> unread-groups;
     in property <int> unread-archived;
+    // Chats behind the password. `folder-asks`: it is asked for to see them.
+    in property <int> locked-chats;
+    in property <int> unread-locked;
+    in property <bool> folder-asks;
+    callback open-folder();
+    callback leave-folder-alone();
+    callback lock-chat(id: string, on: bool);
     in property <[ResultRow]> results;
     in property <[MessageRow]> rows;
     in property <string> current-id;
@@ -157,9 +170,30 @@ export global Bridge {
     in property <image> qr;
     in property <bool> has-qr;
     in property <bool> qr-expired;
+    // Why there is no code to scan, if it does not come.
+    in property <string> qr-trouble;
+    // Linking with a number: the code to type on the phone, or why there is none.
+    in property <string> link-code;
+    in property <string> link-trouble;
+    in property <bool> linking;
+    callback link-number(number: string);
+    callback forget-link-code();
+    // Why there is no connection.
+    in property <string> trouble;
+    // Before the chats are there: at the start, and while the phone sends its history.
+    in property <bool> ready;
+    in property <string> not-started;
+    in property <bool> syncing;
+    in property <int> sync-percent;
+    in property <bool> sync-long;
+    callback skip-sync();
     in property <bool> typing;
-    // Names offered while writing "@".
-    in property <[string]> mentions;
+    // The people offered while writing "@".
+    in property <[PersonRow]> mentions;
+    // How many messages that mention us wait further up or down.
+    in property <int> tag-count;
+    callback next-tag();
+    callback tags-seen();
     in property <bool> forwarding;
     in property <[ForwardRow]> forward-chats;
     in property <int> forward-picked;
@@ -183,7 +217,12 @@ export global Bridge {
     in property <string> lock-problem;
     callback lock();
     callback unlock(word: string);
-    callback set-lock(old: string, new: string);
+    // The page for the password: 0 closed, 1 to make one, 2 to change it, 3 to remove it.
+    in property <int> lock-form;
+    in property <string> lock-form-problem;
+    callback open-lock-form(kind: int);
+    callback close-lock-form();
+    callback save-lock(old: string, new: string, same: string);
     in-out property <bool> settings-open;
     // -1 for the list of pages
     in-out property <int> settings-page: -1;
@@ -500,6 +539,9 @@ export global Bridge {
     in property <bool> viewer-can-save;
     // Counted up with every photo that is opened.
     in property <int> viewer-shown;
+    // Whether the chat has photos before and after it.
+    in property <bool> viewer-older;
+    in property <bool> viewer-newer;
     in property <bool> viewer-starred;
     in property <bool> viewer-pinned;
     in property <bool> viewer-mine;
@@ -508,7 +550,7 @@ export global Bridge {
     in property <string> viewer-time;
     callback viewer-do(action: string);
 
-    // 0 all, 1 unread, 2 groups, 3 archived, 4 messages with a star, 5 channels, 6 status, 7 communities, 8 calls
+    // 0 all, 1 unread, 2 groups, 3 archived, 4 messages with a star, 5 channels, 6 status, 7 communities, 8 calls, 9 locked
     in property <int> filter;
     // Stars that the phone told of, but whose messages are not on this PC.
     in property <int> stars-elsewhere;
@@ -553,6 +595,14 @@ export global Bridge {
     callback forget-contact(id: string);
     callback open-meta();
     callback start-call(id: string, video: bool);
+    // What there is for calls; 0 microphone, 1 speaker, 2 camera.
+    in property <[DeviceRow]> mics;
+    in property <[DeviceRow]> speakers;
+    in property <[DeviceRow]> webcams;
+    callback look-for-devices();
+    callback choose-device(kind: int, id: int);
+    in-out property <bool> devices-open;
+    callback open-mini();
     callback answer-call(camera: bool);
     // Also declines one that rings.
     callback end-call();
@@ -576,6 +626,20 @@ export global Bridge {
     in property <string> info-community;
     in property <int> info-community-groups;
     in property <bool> members-open;
+    // Whether we may change the name, photo and description, and add people.
+    in property <bool> info-can-edit;
+    in property <bool> info-can-add;
+    in property <GroupRules> info-rules;
+    // Those who asked to join.
+    in property <[MemberRow]> info-requests;
+    in property <bool> rules-open;
+    callback open-rules();
+    callback close-rules();
+    // 0 only admins edit, 1 only admins write, 2 admins let people in, 3 members add others
+    callback set-rule(rule: int, on: bool);
+    callback admit(id: string, on: bool);
+    // Only admins may write in the open group.
+    in property <bool> silent;
     in property <[MemberRow]> member-list;
     callback open-members();
     callback close-members();
@@ -583,6 +647,9 @@ export global Bridge {
     // Groups we share with this person.
     in property <[CommonRow]> info-common;
     in property <bool> info-muted;
+    in property <bool> info-locked;
+    // It is in the list of chats, or in the folder.
+    in property <bool> info-lockable;
     in property <bool> info-favorite;
     callback toggle-favorite(id: string);
     callback export-chat(id: string);
@@ -660,12 +727,7 @@ export global Bridge {
     in property <[MenuRow]> account-menu;
     in property <length> account-menu-height;
     callback account-picked(action: string);
-    // Linking with a code instead of the QR code.
-    in-out property <string> pair-code;
-    in-out property <bool> pair-waiting;
-    callback request-pair-code(phone: string);
     // Just linked, and the chats are not here yet.
-    in-out property <bool> loading-chats;
     in property <[PrivacyRow]> privacy;
     in property <[PersonRow]> blocked;
     callback save-name(name: string);
@@ -712,6 +774,9 @@ export global Bridge {
     in property <string> speed: "1x";
     in property <bool> recording;
     in property <string> recorded-time;
+    // How loud the last moments were, from 0 to 1, and whether nothing was heard at all.
+    in property <[float]> recorded-levels;
+    in property <bool> recorded-nothing;
     callback play(row: int);
     callback seek(part: float);
     callback next-speed();

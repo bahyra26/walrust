@@ -1,7 +1,7 @@
 //! Translating and summing up with Google's Gemini. Nothing is sent unless the user asks
 //! for it, with a key of their own. Neither texts nor the key are ever logged.
 use crate::lang::t;
-use crate::model::{Message, Secret, Wish};
+use crate::model::{EVERYONE, Message, Secret, Wish};
 use crate::net::agent;
 use crate::view;
 use base64::Engine as _;
@@ -110,7 +110,7 @@ pub fn digest(messages: &[Message], to: i32) -> Option<Question> {
             false => number(&m.sender_name),
         };
         let mut body = view::one_line(m.kind, &m.body);
-        for mention in &m.mentions {
+        for mention in m.mentions.iter().filter(|m| m.address != EVERYONE) {
             let shown = format!("@{}", mention.name);
             body = body.replace(&shown, &format!("@{}", number(&mention.name)));
         }
@@ -297,6 +297,7 @@ mod tests {
             },
             sender_name: sender.into(),
             stranger: false,
+            tags_me: false,
             address: sender.into(),
             kind: Kind::Text,
             media: None,

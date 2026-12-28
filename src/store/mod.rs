@@ -5,9 +5,9 @@ mod tests;
 
 use crate::lang::t;
 use crate::model::{
-    Chat, Common, Community, Cursor, Kept, Kind, Media, MediaInfo, Member, Mention, Message,
-    MessageKey, NewMessage, Outcome, Paper, PastCall, Pinned, Place, Poll, PollOption, Preview,
-    Quote, STATUS, STICKERS, Settings, Span, Status, Sticker, Theme,
+    Chat, Common, Community, Cursor, EVERYONE, Kept, Kind, Media, MediaInfo, Member, Mention,
+    Message, MessageKey, NewMessage, Outcome, Paper, PastCall, Pinned, Place, Poll, PollOption,
+    Preview, Quote, Rules, STATUS, STICKERS, Settings, Span, Status, Sticker, Theme,
 };
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::path::Path;
@@ -64,6 +64,22 @@ pub fn by_name(name: &str) -> (bool, bool, String) {
 /// `@<user>` as it appears in the text for `address`.
 pub fn mention_token(address: &str) -> String {
     format!("@{}", address.split('@').next().unwrap_or(address))
+}
+
+/// Puts `new` in the place of `token` wherever that is not just the start of a longer word.
+pub fn replace_word(text: &str, token: &str, new: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(token) {
+        let after = &rest[at + token.len()..];
+        out.push_str(&rest[..at]);
+        out.push_str(match after.starts_with(char::is_alphanumeric) {
+            true => token,
+            false => new,
+        });
+        rest = after;
+    }
+    out + rest
 }
 
 /// `name`, numbered if somebody else in `taken` has the same one. Otherwise a message
@@ -265,14 +281,15 @@ impl Store {
         // Whatever cannot move is already there under `pn`, so the rest can go.
         for sql in [
             "INSERT INTO chats (id, name, is_group, members, expiration, unread, unsent_reads, draft,
-                 muted_until, pinned, archived, marked, started, pinned_message)
+                 muted_until, pinned, archived, locked, marked, started, pinned_message)
              SELECT ?2, name, is_group, members, expiration, unread, unsent_reads, draft,
-                 muted_until, pinned, archived, marked, started, pinned_message
+                 muted_until, pinned, archived, locked, marked, started, pinned_message
              FROM chats WHERE id = ?1
              ON CONFLICT (id) DO UPDATE SET unread = unread + excluded.unread,
                  unsent_reads = unsent_reads + excluded.unsent_reads,
                  pinned = max(pinned, excluded.pinned), marked = max(marked, excluded.marked),
                  archived = max(archived, excluded.archived),
+                 locked = max(locked, excluded.locked),
                  muted_until = max(muted_until, excluded.muted_until),
                  started = max(started, excluded.started),
                  pinned_message = CASE WHEN pinned_message = '' THEN excluded.pinned_message ELSE pinned_message END,
@@ -493,6 +510,40 @@ impl Store {
             .prepare_cached("UPDATE chats SET admins = ?2 WHERE id = ?1")?
             .execute(params![chat, admins.join(" ")])?;
         Ok(())
+    }
+
+    pub fn set_rules(&self, chat: &str, rules: Rules) -> Result<()> {
+        self.db
+            .prepare_cached("UPDATE chats SET rules = ?2 WHERE id = ?1 AND rules <> ?2")?
+            .execute(params![chat, rules.to_i64()])?;
+        Ok(())
+    }
+
+    pub fn rules(&self, chat: &str) -> Result<Rules> {
+        self.db
+            .prepare_cached("SELECT rules FROM chats WHERE id = ?1")?
+            .query_row([chat], |r| r.get(0))
+            .optional()
+            .map(|bits| Rules::from_i64(bits.unwrap_or(0)))
+    }
+
+    /// Whether we are an admin of the group; `None` while it is not known who is in it.
+    pub fn is_admin(&self, chat: &str) -> Result<Option<bool>> {
+        let mut members = self
+            .db
+            .prepare_cached("SELECT person, address, admin FROM members WHERE chat = ?1")?;
+        let mut rows = members.query([chat])?;
+        let mut known = None;
+        while let Some(r) = rows.next()? {
+            let us = self.is_me(&r.get::<_, String>(0)?) || self.is_me(&r.get::<_, String>(1)?);
+            known = Some(known == Some(true) || us && r.get(2)?);
+        }
+        Ok(known)
+    }
+
+    /// Whether only admins may write there, and we are not one.
+    pub fn is_silent(&self, chat: &str) -> Result<bool> {
+        Ok(self.rules(chat)?.quiet && self.is_admin(chat)? == Some(false))
     }
 
     /// `true` also while the admins are unknown.
@@ -805,6 +856,12 @@ impl Store {
                 "microphone" => found.microphone = value != 0,
                 "peek" => found.peek = value != 0,
                 "sound" => found.sound = value != 0,
+                "mic" => found.mic = value as i32,
+                "speaker" => found.speaker = value as i32,
+                "webcam" => found.webcam = value as i32,
+                "voice_calls" => found.voice_calls = value != 0,
+                "video_calls" => found.video_calls = value != 0,
+                "mini" => found.mini = value != 0,
                 "font" => found.font = value as i32,
                 "text_size" => found.text_size = value.clamp(80, 160) as u32,
                 _ => {}
@@ -823,7 +880,9 @@ impl Store {
              ('blink', ?18), ('zoom', ?19), ('camera', ?20), ('location', ?21),
              ('microphone', ?22), ('cards', ?23), ('quality', ?24),
              ('auto_photos', ?25), ('auto_audio', ?26), ('auto_videos', ?27),
-             ('auto_documents', ?28), ('peek', ?29), ('sound', ?30)",
+             ('auto_documents', ?28), ('peek', ?29), ('mic', ?30), ('speaker', ?31),
+             ('webcam', ?32), ('voice_calls', ?33), ('video_calls', ?34), ('mini', ?35),
+             ('sound', ?36)",
             params![
                 s.theme as i64,
                 s.notify,
@@ -854,6 +913,12 @@ impl Store {
                 s.auto_videos,
                 s.auto_documents,
                 s.peek,
+                s.mic,
+                s.speaker,
+                s.webcam,
+                s.voice_calls,
+                s.video_calls,
+                s.mini,
                 s.sound
             ],
         )?;
@@ -896,6 +961,19 @@ impl Store {
             params![chat, archived],
         )?;
         Ok(())
+    }
+
+    pub fn set_chat_locked(&self, chat: &str, locked: bool) -> Result<()> {
+        self.db
+            .prepare_cached("UPDATE chats SET locked = ?2 WHERE id = ?1")?
+            .execute(params![chat, locked])?;
+        Ok(())
+    }
+
+    pub fn has_locked_chats(&self) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM chats WHERE locked")?
+            .exists([])
     }
 
     pub fn is_archived(&self, chat: &str) -> Result<bool> {
@@ -1091,6 +1169,23 @@ impl Store {
                 Kind::Document as i64
             ],
         )
+    }
+
+    /// The photo at this place, after the one before and followed by the one after it.
+    pub fn beside(&self, chat: &str, at: Cursor) -> Result<Vec<Message>> {
+        let photo = "m.chat = ?1 AND m.kind = ?2 AND m.revoked = 0 AND (m.timestamp, m.row)";
+        let one = |side: &str, order: &str| {
+            self.select(
+                &format!(
+                    "{photo} {side} (?3, ?4) ORDER BY m.timestamp {order}, m.row {order} LIMIT 1"
+                ),
+                params![chat, Kind::Image as i64, at.timestamp, at.row],
+            )
+        };
+        let mut found = one("<", "DESC")?;
+        found.extend(one("=", "ASC")?);
+        found.extend(one(">", "ASC")?);
+        Ok(found)
     }
 
     /// Saved stickers, the latest first.
@@ -1521,7 +1616,8 @@ impl Store {
     /// Newest first; of one chat, or of all.
     pub fn starred(&self, chat: Option<&str>) -> Result<Vec<Message>> {
         self.select(
-            "m.starred AND m.revoked = 0 AND (?1 IS NULL OR m.chat = ?1)
+            "m.starred AND m.revoked = 0 AND (m.chat = ?1 OR ?1 IS NULL
+                 AND m.chat NOT IN (SELECT id FROM chats WHERE locked))
              ORDER BY m.timestamp DESC, m.row DESC LIMIT 1000",
             [chat],
         )
@@ -1607,12 +1703,41 @@ impl Store {
         Ok(())
     }
 
-    pub fn set_draft(&self, chat: &str, text: &str) -> Result<()> {
+    pub fn set_draft(&self, chat: &str, text: &str, mentions: &[Mention]) -> Result<()> {
+        let mentions = mentions.iter().map(|m| {
+            let name = m.name.replace(['\t', '\n'], " ");
+            format!("{}\t{name}", m.address)
+        });
+        let mentions: Vec<_> = mentions.collect();
         self.db.execute(
-            "UPDATE chats SET draft = ?2 WHERE id = ?1",
-            params![chat, text],
+            "UPDATE chats SET draft = ?2, draft_mentions = ?3 WHERE id = ?1",
+            params![chat, text, mentions.join("\n")],
         )?;
         Ok(())
+    }
+
+    /// Whether we are among those a message mentions, by their addresses.
+    fn names_us(&self, mentions: &str) -> bool {
+        let mut mentions = mentions.split_whitespace();
+        mentions.any(|m| m == EVERYONE || self.is_me(m))
+    }
+
+    /// Which of the newest `unread` messages from others mention us, oldest first.
+    fn tags(&self, chat: &str, unread: u32) -> Result<Vec<Cursor>> {
+        let mut found = self
+            .db
+            .prepare_cached(
+                "SELECT timestamp, row, mentions FROM (SELECT timestamp, row, mentions
+                     FROM messages WHERE chat = ?1 AND sender <> ''
+                     ORDER BY timestamp DESC, row DESC LIMIT ?2) WHERE mentions <> ''",
+            )?
+            .query_map(params![chat, unread], |r| {
+                let (timestamp, row) = (r.get(0)?, r.get(1)?);
+                Ok((Cursor { timestamp, row }, r.get::<_, String>(2)?))
+            })?
+            .collect::<Result<Vec<_>>>()?;
+        found.retain(|(_, mentions)| self.names_us(mentions));
+        Ok(found.into_iter().rev().map(|f| f.0).collect())
     }
 
     /// Marks the chat read here and queues its read receipts. Returns whether it was unread.
@@ -1904,6 +2029,13 @@ impl Store {
         Ok(found)
     }
 
+    /// Whether it is known who is in the group, not just how many.
+    pub fn has_member_list(&self, chat: &str) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM members WHERE chat = ?1")?
+            .exists([chat])
+    }
+
     pub fn has_members(&self, chat: &str) -> Result<bool> {
         self.db
             .prepare_cached("SELECT 1 FROM chats WHERE id = ?1 AND members > 0")?
@@ -1918,7 +2050,7 @@ impl Store {
                  c.unread, c.draft, m.body, m.kind, m.timestamp, m.mentions, c.marked, c.pinned > 0,
                  c.archived, c.muted_until, t.row, t.timestamp, t.kind, t.body, t.mentions,
                  t.sender, t.id, m.sender, m.status, c.parent, c.community,
-                 coalesce(p.name, '') = '', m.to_status
+                 coalesce(p.name, '') = '', c.draft_mentions, c.rules, c.locked, m.to_status
              FROM chats c LEFT JOIN messages t ON t.row = (SELECT row FROM messages
                  WHERE c.pinned_message <> '' AND chat = c.id AND id = c.pinned_message
                      AND revoked = 0 LIMIT 1) LEFT JOIN people p ON p.id = c.id LEFT JOIN messages m ON m.row = (
@@ -1974,19 +2106,36 @@ impl Store {
                 Some(sender) if is_group && !sender.is_empty() => self.person_name(sender)?,
                 _ => String::new(),
             };
+            let unread = r.get(3)?;
+            let tags = match is_group && unread > 0 {
+                true => self.tags(&id, unread)?,
+                false => vec![],
+            };
+            let quiet = Rules::from_i64(r.get(26)?).quiet && self.is_admin(&id)? == Some(false);
+            let draft_mentions: String = r.get(25)?;
+            let draft_mentions = draft_mentions.lines().filter_map(|l| l.split_once('\t'));
             found.push(Chat {
-                last_to_status: r.get::<_, Option<bool>>(25)?.unwrap_or_default(),
+                last_to_status: r.get::<_, Option<bool>>(28)?.unwrap_or_default(),
+                tags,
+                quiet,
+                draft_mentions: draft_mentions
+                    .map(|(address, name)| Mention {
+                        address: address.into(),
+                        name: name.into(),
+                    })
+                    .collect(),
                 pinned_message,
                 last_sender,
                 last_status,
                 id,
                 name,
                 is_group,
-                unread: r.get(3)?,
+                unread,
                 draft: r.get(4)?,
                 marked: r.get(9)?,
                 pinned: r.get(10)?,
                 archived: r.get(11)?,
+                locked: r.get(27)?,
                 muted_until: r.get(12)?,
                 last_body,
                 parent: r.get(22)?,
@@ -2003,6 +2152,12 @@ impl Store {
         let mut found: Vec<Mention> = Vec::new();
         for address in mentions.split_whitespace() {
             if found.iter().any(|m| m.address == address) {
+                continue;
+            }
+            if address == EVERYONE {
+                let all = Mention::everyone();
+                *body = replace_word(body, &mention_token(address), &format!("@{}", all.name));
+                found.push(all);
                 continue;
             }
             let name = unused_name(self.person_name(address)?, address, &found);
@@ -2095,7 +2250,9 @@ impl Store {
         }
         let sql = format!(
             "SELECT {MESSAGE_COLUMNS} FROM {MESSAGES} JOIN messages_fts f ON f.rowid = m.row
-             WHERE messages_fts MATCH ?1 AND m.chat = coalesce(?3, m.chat) ORDER BY m.timestamp DESC, m.row DESC LIMIT ?2"
+             WHERE messages_fts MATCH ?1 AND (m.chat = ?3 OR ?3 IS NULL
+                 AND m.chat NOT IN (SELECT id FROM chats WHERE locked))
+             ORDER BY m.timestamp DESC, m.row DESC LIMIT ?2"
         );
         let found = self
             .db
@@ -2192,6 +2349,7 @@ impl Store {
                 m.stranger = !self.is_saved(&m.key.sender)?;
             }
             if let Some(raw) = m.mentions.pop() {
+                m.tags_me = !m.key.from_me() && self.names_us(&raw.address);
                 m.mentions = self.name_mentions(&mut m.body, &raw.address)?;
             }
             if m.kind == Kind::Poll {
@@ -2272,6 +2430,7 @@ fn read_message(r: &Row) -> Result<Message> {
             address: r.get(12)?,
             name: String::new(),
         }],
+        tags_me: false,
         status: Status::from_i64(r.get(8)?),
         edited: r.get(9)?,
         revoked: r.get(10)?,

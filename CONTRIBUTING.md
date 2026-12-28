@@ -15,6 +15,33 @@ cargo run --example screenshots -- shots    # clicks through the app and saves p
 
 Work in the demo whenever you can. If you need a real account, use a spare number: unofficial clients can get an account banned.
 
+### Your first pull request
+
+1. Press **Fork** on [GitHub](https://github.com/bahyra26/walrust), then get your copy: `git clone https://github.com/YOUR-NAME/walrust`
+2. Make a branch: `git switch -c what-it-does`
+3. Change something and look at it with `cargo run -- --demo`. The first build takes a few minutes, later ones are quicker.
+4. Run the three checks: `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test`.
+5. Push your branch and open a pull request. Say what changes for the user, and add a screenshot if it can be seen.
+
+Small pull requests are read sooner. If a check fails or you are stuck, open it anyway and ask. The automatic checks start once we have looked at the pull request.
+
+## What you can help with
+
+| What | Where to begin | Size |
+|---|---|---|
+| A new language | [Add a language](#add-a-language) | small |
+| A colour or a chat background | [Add a colour](#add-a-colour) | small |
+| Trying it on Windows 7, 8, 8.1, 10 or a 32-bit PC | Install it, then [tell us](https://github.com/bahyra26/walrust/issues/new/choose) what works and what does not | small |
+| Using it with a screen reader or only the keyboard | `accessible-*` in `ui/` | small to medium |
+| `whatsapp:` links that open the right chat | `src/single.rs`, `src/main.rs` | medium |
+| Answering messages with buttons and lists from businesses | `src/backend/wa/ingest.rs`, `ui/conversation.slint` | medium |
+| Pictures in channels | `src/backend/wa/status.rs` | medium |
+| Echo cancellation in calls | `Line` in `src/voice.rs` | large |
+| Linux | `src/voice.rs`, `src/camera.rs`, `src/toast.rs` and `src/vault.rs` use Windows directly | large |
+| Several accounts at once ([#1](https://github.com/bahyra26/walrust/issues/1)) | `src/backend/wa/mod.rs`, one data folder for each account | large |
+
+Somebody has offered to work on Linux and several accounts, and group calls are being made for 0.8.0. For these three, and for everything large, please open an issue first so that the work is not done twice.
+
 ## Add a colour
 
 One line in `PRESETS` in [`src/look.rs`](src/look.rs):
@@ -46,6 +73,7 @@ Copy `lang/en/LC_MESSAGES/walrust.po` to a folder named after the language code 
 | `src/ai.rs`, `src/update.rs` | Translation and summaries; looking for a new version and installing it |
 | `src/older.rs`, `src/plain.rs`, `scripts/build.ps1` | The program for Windows 7 to 8.1 and 32-bit PCs, and what it does without newer Windows |
 | `src/sticker.rs`, `src/camera.rs`, `src/place.rs` | Stickers, photos from the camera, places |
+| `src/voice.rs`, `src/faces.rs`, `src/devices.rs` | Sound and picture of calls, and the devices to choose from |
 
 A new feature usually needs a `Command` and a `UiUpdate` in `src/model.rs`, both backends, and a test.
 
@@ -53,6 +81,7 @@ A new feature usually needs a `Command` and a `UiUpdate` in `src/model.rs`, both
 
 - No server of ours, no analytics, no crash reports. Nothing leaves the PC except to WhatsApp, to Google when the user asks for a translation, summary or transcript, to GitHub to ask for the newest version, to OpenStreetMap while the user chooses a place, and to the page of a link that the user writes, for its preview.
 - Ask before the first use of camera, location or microphone.
+- What is behind the password stays there: no names or words from locked chats in search, notifications or logs.
 - Never log message text, phone numbers, QR codes or keys.
 - No bulk or automatic messages.
 - No code, icons, sounds or texts copied from WhatsApp.

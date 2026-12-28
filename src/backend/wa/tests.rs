@@ -973,6 +973,91 @@ fn nobody_can_delete_our_message_in_a_direct_chat() {
 }
 
 #[test]
+fn everyone_and_names_typed_by_hand_are_mentioned() {
+    with_engine(|e, updates| {
+        e.store.set_me(&[ME.into(), ME_LID.into()]);
+        e.store.upsert_chat(GROUP, "Grup", true).unwrap();
+        e.store.link(RANI_LID, RANI).unwrap();
+        e.store.set_person(RANI, "Rani Putri").unwrap();
+        let member = |id: &str, admin| Member {
+            id: id.into(),
+            admin,
+            ..Default::default()
+        };
+        let few = [member("1@lid", false), member(RANI_LID, false)];
+        e.store.set_member_list(GROUP, &few).unwrap();
+        e.command(Command::LoadMembers { chat: GROUP.into() })
+            .unwrap();
+        let offered = |updates: &std::sync::mpsc::Receiver<UiUpdate>| {
+            let mut told = updates.try_iter().filter_map(|u| match u {
+                UiUpdate::Members { members, .. } => Some(members),
+                _ => None,
+            });
+            told.next().unwrap()
+        };
+        let list = offered(updates);
+        assert_eq!(list[0], Mention::everyone());
+        assert_eq!(list[1].name, "Rani Putri");
+        e.command(Command::SendText {
+            chat: GROUP.into(),
+            text: "@semua dan @rani, kumpul".into(),
+            quoted: None,
+            mentions: vec![Mention::everyone()],
+        })
+        .unwrap();
+        let m = e.all(GROUP).remove(0);
+        assert_eq!(m.body, "@semua dan @Rani Putri, kumpul");
+        assert_eq!(
+            to_wire(m.body, m.mentions).0,
+            format!("@all dan {}, kumpul", mention_token(RANI_LID))
+        );
+        assert!(!m.tags_me, "our own message");
+        // Typed, but not picked: just a word.
+        assert_eq!(to_wire("@semua".into(), vec![]).1, Vec::<String>::new());
+        // In a big group only admins may.
+        let many = (0..40).map(|n| member(&format!("9{n}@lid"), n == 0));
+        let mut many: Vec<_> = many.collect();
+        many.push(member("1@lid", false));
+        e.store.set_member_list(GROUP, &many).unwrap();
+        e.show_members(GROUP).unwrap();
+        assert_ne!(offered(updates)[0], Mention::everyone());
+        many.last_mut().unwrap().admin = true;
+        e.store.set_member_list(GROUP, &many).unwrap();
+        e.show_members(GROUP).unwrap();
+        assert_eq!(offered(updates)[0], Mention::everyone());
+    });
+}
+
+#[test]
+fn who_mentions_us_is_heard_in_a_quiet_group() {
+    with_engine(|e, updates| {
+        e.store.set_me(&[ME.into(), ME_LID.into()]);
+        e.store.upsert_chat(GROUP, "Grup", true).unwrap();
+        e.store.set_muted(GROUP, i64::MAX).unwrap();
+        let mut say = |id: &str, text: &str, people: &[&str], all: bool| {
+            let mut context = wa::ContextInfo::default();
+            context.mentioned_jid = people.iter().map(|p| p.to_string()).collect();
+            context.non_jid_mentions = all.then_some(1);
+            let m = wa::Message::text_with_context(text, context);
+            e.receive(inbound(GROUP, "628333@s.whatsapp.net", "", id, m));
+            let heard = |u: UiUpdate| matches!(u, UiUpdate::Arrived { .. });
+            let heard = updates.try_iter().any(heard);
+            (heard, e.store.chats().unwrap()[0].tags.len())
+        };
+        assert_eq!(say("A", "halo", &[], false), (false, 0));
+        assert_eq!(say("B", "@1 halo", &["1@lid"], false), (true, 1));
+        assert_eq!(say("C", "@2 halo", &["2@lid"], false), (false, 1));
+        assert_eq!(say("D", "@all halo", &[], true), (true, 2));
+        let chat = e.store.chats().unwrap().remove(0);
+        assert_eq!((chat.unread, chat.last_body.as_str()), (4, "@semua halo"));
+        let first = e.store.messages(GROUP, None, 10).unwrap()[1].cursor;
+        assert_eq!(chat.tags[0], first, "the oldest comes first");
+        e.store.mark_read(GROUP).unwrap();
+        assert_eq!(e.store.chats().unwrap()[0].tags, vec![]);
+    });
+}
+
+#[test]
 fn people_with_the_same_name_are_mentioned_separately() {
     with_engine(|e, _| {
         e.store.upsert_chat(GROUP, "Grup", true).unwrap();
@@ -1233,6 +1318,101 @@ fn chats_follow_what_the_phone_does_with_them() {
     });
 }
 
+/// A group in which Rani is an admin and we are what `own` says.
+fn group(own: whatsapp_rust::ParticipantType) -> whatsapp_rust::GroupMetadata {
+    use whatsapp_rust::{GroupMetadata, GroupParticipant, ParticipantType};
+    let person = |id: &str, kind| {
+        let mut person = GroupParticipant::new(jid(id));
+        person.participant_type = kind;
+        person
+    };
+    let mut group = GroupMetadata::new(jid(GROUP));
+    group.subject = Some("Arisan".into());
+    group.participants = vec![person(RANI, ParticipantType::Admin), person(ME, own)];
+    group
+}
+
+#[test]
+fn a_group_for_admins_takes_nothing_from_its_members() {
+    use crate::model::Rules;
+    use whatsapp_rust::{MemberAddMode, ParticipantType};
+    with_engine(|e, updates| {
+        e.store.set_me(&[ME.into(), ME_LID.into()]);
+        let mut told = group(ParticipantType::Member);
+        told.is_announcement = true;
+        told.membership_approval = true;
+        told.member_add_mode = Some(MemberAddMode::AllMemberAdd);
+        e.groups_told(vec![told.clone()], vec![]).unwrap();
+        let expected = Rules {
+            locked: false,
+            quiet: true,
+            approval: true,
+            open: true,
+        };
+        assert_eq!(e.store.rules(GROUP).unwrap(), expected);
+        assert!(e.store.is_silent(GROUP).unwrap());
+        while updates.try_recv().is_ok() {}
+        e.text(GROUP, "halo");
+        assert!(e.all(GROUP).is_empty());
+        assert!(updates.try_iter().any(|u| matches!(u, UiUpdate::Error(_))));
+
+        // An admin may, and so may everybody once the rule is gone.
+        let mut admin = group(ParticipantType::Admin);
+        admin.is_announcement = true;
+        e.groups_told(vec![admin], vec![]).unwrap();
+        e.text(GROUP, "dari admin");
+        told.is_announcement = false;
+        e.groups_told(vec![told], vec![]).unwrap();
+        e.text(GROUP, "dari anggota");
+        let written: Vec<_> = e.all(GROUP).into_iter().map(|m| m.body).collect();
+        assert_eq!(written, ["dari admin", "dari anggota"]);
+    });
+}
+
+#[test]
+fn who_asks_to_join_is_told_by_name() {
+    with_engine(|e, updates| {
+        e.store.set_person(RANI, "Rani").unwrap();
+        // The request came from the other id of somebody we know.
+        let asking = vec![(jid(RANI_LID), Some(jid(RANI))), (jid("5@lid"), None)];
+        e.requests_told(GROUP.into(), asking).unwrap();
+        let told = updates.try_iter().find_map(|u| match u {
+            UiUpdate::Requests { chat, people } => Some((chat, people)),
+            _ => None,
+        });
+        let (chat, people) = told.unwrap();
+        assert_eq!((chat.as_str(), people.len()), (GROUP, 2));
+        // The answer goes to the id that asked.
+        let first = (people[0].id.as_str(), people[0].name.as_str());
+        assert_eq!(first, (RANI_LID, "Rani"));
+        assert_eq!(people[1].number, "", "not a number we could know");
+    });
+}
+
+#[test]
+fn a_chat_locked_on_the_phone_is_locked_here() {
+    use whatsapp_rust::types::events::LockChatUpdate;
+    with_engine(|e, _| {
+        e.receive(inbound(RANI, RANI, "", "A", wa::Message::text("rahasia")));
+        let mut tell = |locked| {
+            let mut action = wa::sync_action_value::LockChatAction::default();
+            action.locked = Some(locked);
+            let event = LockChatUpdate::builder()
+                .jid(jid(RANI))
+                .timestamp(whatsapp_rust::time::from_secs(T).unwrap())
+                .action(Box::new(action))
+                .from_full_sync(false)
+                .build();
+            e.input(From::Event(Arc::new(Event::LockChatUpdate(event))))
+                .unwrap();
+            let found = e.store.search(None, "rahasia", 9).unwrap().len();
+            (e.store.chats().unwrap()[0].locked, found)
+        };
+        assert_eq!(tell(true), (true, 0));
+        assert_eq!(tell(false), (false, 1));
+    });
+}
+
 #[test]
 fn a_pin_told_before_its_chat_is_kept() {
     use whatsapp_rust::types::events::PinUpdate;
@@ -1277,7 +1457,7 @@ fn being_logged_out_is_believed_only_the_second_time() {
         assert_eq!(e.end, None, "nothing is deleted");
         e.sent_away(ConnectFailureReason::LoggedOut).unwrap();
         assert_eq!(e.end, Some(End::Doubted));
-        e.doubted = true;
+        e.past.doubted = true;
         e.sent_away(ConnectFailureReason::LoggedOut).unwrap();
         assert_eq!(e.end, Some(End::LoggedOut));
     });
@@ -1523,7 +1703,7 @@ fn a_link_is_sent_with_the_card_that_was_shown() {
 }
 
 #[test]
-fn the_user_can_only_hurry_a_connection_that_whatsapp_allows() {
+fn the_user_can_hurry_a_connection_but_not_all_the_time() {
     with_engine(|e, updates| {
         let tries = |e: &mut Engine| {
             e.command(Command::Reconnect).unwrap();
@@ -1535,9 +1715,149 @@ fn the_user_can_only_hurry_a_connection_that_whatsapp_allows() {
         e.online = false;
         assert!(tries(e));
         assert!(!tries(e), "too soon");
-        e.pushed = None;
-        e.refused = true;
-        assert!(!tries(e), "WhatsApp said no");
+        // The library gave up for good: only a new session connects.
+        assert_eq!(e.end, None);
+        e.input(From::Event(replaced())).unwrap();
+        e.input(From::Ended).unwrap();
+        assert_eq!((e.end.take(), e.again_at), (None, None), "not by itself");
+        assert!(offline(updates, Trouble::Replaced));
+        assert!(tries(e));
+        let at = e.again_at.unwrap();
+        assert!(at > Instant::now(), "too soon after the last time");
+        e.tick(at, T).unwrap();
+        assert_eq!(e.end, Some(End::Restart));
+    });
+}
+
+fn replaced() -> Arc<Event> {
+    use whatsapp_rust::types::events::StreamReplaced;
+    Arc::new(Event::StreamReplaced(StreamReplaced::builder().build()))
+}
+
+fn offline(updates: &std::sync::mpsc::Receiver<UiUpdate>, why: Trouble) -> bool {
+    let away = UiUpdate::Connection(Connection::Offline(why));
+    updates.try_iter().any(|u| u == away)
+}
+
+#[test]
+fn a_session_that_ends_by_itself_starts_again_each_time_later() {
+    with_engine(|e, _| {
+        for pause in AGAIN.iter().chain([&300]) {
+            e.input(From::Ended).unwrap();
+            let left = e.again_at.take().unwrap() - Instant::now();
+            let pause = Duration::from_secs(*pause);
+            assert!(left <= pause && left + Duration::from_secs(2) > pause);
+            assert_eq!(e.end, None, "nothing is deleted");
+        }
+        e.answered();
+        e.input(From::Ended).unwrap();
+        assert!(e.again_at.unwrap() < Instant::now() + Duration::from_secs(6));
+        // While logging out its answer is waited for instead.
+        (e.again_at, e.logging_out) = (None, true);
+        e.input(From::Ended).unwrap();
+        assert_eq!(e.again_at, None);
+    });
+}
+
+#[test]
+fn a_version_that_is_too_old_is_looked_up_once() {
+    use whatsapp_rust::types::events::ClientOutdated;
+    with_engine(|e, updates| {
+        let old = || Arc::new(Event::ClientOutdated(ClientOutdated::builder().build()));
+        e.input(From::Event(old())).unwrap();
+        e.input(From::Ended).unwrap();
+        assert_eq!(e.end.take(), Some(End::Outdated));
+        e.past.outdated = true;
+        e.input(From::Ended).unwrap();
+        assert_eq!((e.end.take(), e.again_at), (None, None));
+        assert!(offline(updates, Trouble::Outdated));
+    });
+}
+
+#[test]
+fn it_is_told_why_there_is_no_connection() {
+    with_engine(|e, updates| {
+        let own = |last| Some(std::net::IpAddr::from([192, 168, 1, last]));
+        let start = Instant::now();
+        let after = |s| start + Duration::from_secs(s);
+        (e.away_since, e.hurried) = (start, start);
+        e.look_around(after(4), [own(2), None], false);
+        assert_eq!(updates.try_iter().count(), 0, "it may still come");
+        e.look_around(after(16), [own(2), None], false);
+        assert!(offline(updates, Trouble::Unreachable));
+        e.look_around(after(20), [None, None], false);
+        assert!(offline(updates, Trouble::NoInternet));
+        e.look_around(after(24), [None, None], false);
+        assert_eq!(updates.try_iter().count(), 0, "said already");
+        // Another network: at once, not when the library feels like it.
+        e.look_around(after(28), [own(77), None], false);
+        assert_eq!(e.hurried, after(28));
+        assert!(
+            updates
+                .try_iter()
+                .any(|u| u == UiUpdate::Connection(Connection::Connecting))
+        );
+        // Nobody answers, so waiting longer each time is of no use.
+        e.look_around(after(60), [own(77), None], false);
+        assert_eq!(e.hurried, after(28));
+        e.look_around(after(74), [own(77), None], true);
+        assert_eq!(
+            e.hurried,
+            after(28),
+            "a server answered, and may want a pause"
+        );
+        e.look_around(after(78), [own(77), None], false);
+        assert_eq!(e.hurried, after(78));
+        // With the network back also a session that had ended.
+        e.over = true;
+        e.look_around(after(82), [None, None], false);
+        e.look_around(after(86), [own(5), None], false);
+        assert_eq!(e.end.take(), Some(End::Restart));
+    });
+}
+
+#[tokio::test]
+async fn commands_wait_while_the_data_cannot_be_opened() {
+    let folder = std::env::temp_dir().join(format!("walrust-lock-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let held = lock(&folder).unwrap();
+    assert!(lock_soon(&folder, Duration::ZERO).await.is_err());
+    let (tx, next) = mpsc::unbounded_channel();
+    let mut orders = Orders {
+        held: VecDeque::new(),
+        next,
+    };
+    for c in [Command::LoadChats, Command::Reconnect, Command::LoadLock] {
+        tx.send(c).unwrap();
+    }
+    // Until the user asks, not for the whole time.
+    assert!(orders.pause(Duration::from_secs(600)).await);
+    drop(held);
+    assert!(lock_soon(&folder, Duration::ZERO).await.is_ok());
+    assert!(matches!(orders.recv().await, Some(Command::LoadChats)));
+    assert!(matches!(orders.recv().await, Some(Command::LoadLock)));
+    drop(tx);
+    assert!(!orders.pause(Duration::from_secs(600)).await);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_number_is_linked_once_whatsapp_talks_to_us() {
+    use crate::model::Secret;
+    with_engine(|e, updates| {
+        let ask = |e: &mut Engine, n: &str| e.command(Command::LinkNumber(Secret(n.into())));
+        ask(e, "halo").unwrap();
+        assert!(matches!(
+            updates.try_recv(),
+            Ok(UiUpdate::LinkCodeFailed(_))
+        ));
+        ask(e, "+62 812-3456-7890").unwrap();
+        assert_eq!(e.past.number, Some(Secret("6281234567890".into())));
+        assert_eq!(e.end, None);
+        // The codes ran out and the library stopped: a new session asks for it.
+        e.over = true;
+        ask(e, "+62 812-3456-7890").unwrap();
+        assert_eq!(e.end, Some(End::Restart));
     });
 }
 

@@ -4,11 +4,27 @@ use super::*;
 use crate::lang::t;
 use crate::say;
 
-/// Large profile photos: as WhatsApp keeps them.
 /// So long after the window was left.
 const ALONE: std::time::Duration = std::time::Duration::from_secs(60);
+/// Tenths of a second that are drawn while something is recorded.
+const BARS: usize = 60;
 
+/// Large profile photos: as WhatsApp keeps them.
 pub(super) const FACE_SIDE: u32 = 640;
+
+/// What a notification may say while the app is locked, or only the chat it is about.
+pub(super) fn may_tell<'a>(
+    (app, chat): (bool, bool),
+    title: &'a str,
+    body: &'a str,
+) -> (&'a str, &'a str) {
+    // Behind a password nothing is told but that there is something.
+    match (app, chat) {
+        (true, _) => ("Walrust", t("Pesan baru")),
+        (_, true) => ("Walrust", t("Pesan baru di chat terkunci")),
+        _ => (title, body),
+    }
+}
 
 impl State {
     /// Changes something about the open chat.
@@ -313,6 +329,15 @@ impl State {
         self.send(Command::SaveSettings(new));
     }
 
+    pub(super) fn open_settings(&mut self) {
+        self.bridge(|b| {
+            b.set_autostart(crate::autostart::is_on());
+            b.set_settings_open(true);
+        });
+        self.send(Command::LoadPrivacy);
+        self.load_me();
+    }
+
     pub(super) fn follow_settings(&mut self) {
         self.speak();
         self.show_settings();
@@ -385,6 +410,8 @@ impl State {
             .as_ref()
             .map(|(id, p)| (*id, p.paused(), p.progress()));
         let recorded = self.recorder.as_ref().map(|r| view::length(r.seconds()));
+        let nothing = self.recorder.as_ref().is_some_and(Recorder::hears_nothing);
+        let levels = self.recorder.as_ref().map(|r| r.levels(BARS));
         self.bridge(|b| {
             let (id, paused, (at, total)) = playing.unwrap_or((-1, true, (0., 0.)));
             b.set_playing_id(id as i32);
@@ -394,6 +421,11 @@ impl State {
             b.set_speed(format!("{}x", self.speed).replace('.', ",").into());
             b.set_recording(recorded.is_some());
             b.set_recorded_time(recorded.unwrap_or_default().into());
+            b.set_recorded_nothing(nothing);
+            let levels = levels.unwrap_or_default();
+            replace(b.get_recorded_levels(), levels, |m| {
+                b.set_recorded_levels(m)
+            });
         });
     }
 
@@ -455,6 +487,7 @@ impl State {
 
     /// Gives back the memory of pictures that nobody looks at.
     pub(super) fn rest(&mut self) {
+        self.close_folder();
         self.pictures.borrow_mut().rest();
         self.avatars.borrow_mut().rest();
         self.stickers.borrow_mut().rest();
@@ -484,7 +517,12 @@ impl State {
         } else {
             t("Pesan baru").into()
         };
-        if is_group {
+        if is_group && m.tags_me {
+            body = match self.shows_words() {
+                true => say!("{who} menyebut kamu: {body}", who = m.sender_name, body),
+                false => say!("{who} menyebut kamu", who = m.sender_name),
+            };
+        } else if is_group {
             body = format!("{}: {body}", m.sender_name);
         }
         self.notice(&m.key.chat, chat_name, &body);
@@ -508,11 +546,8 @@ impl State {
         if self.settings.sound && !hushed {
             crate::chime::play();
         }
-        // Behind the password nothing is told but that there is something.
-        let (title, body) = match self.guard.locked {
-            true => ("Walrust", t("Pesan baru")),
-            false => (title, body),
-        };
+        let locked = (self.guard.locked, self.is_locked(chat));
+        let (title, body) = may_tell(locked, title, body);
         let Some(toasts) = &self.toasts else {
             return self.plain_notice(false);
         };
@@ -605,6 +640,10 @@ impl State {
         });
         // Somebody else may have called meanwhile.
         self.show_call(shown.or_else(|| self.rings.last().map(|(_, card)| card.clone())));
+        if !self.talking {
+            self.bridge(|b| b.set_devices_open(false));
+        }
+        self.follow_mini();
     }
 
     /// New pictures of the call. Late ones of a camera that is off are not shown.
@@ -615,7 +654,9 @@ impl State {
                 b.set_call_mine(super::pictures::to_image(&picture));
             }
             if let Some(picture) = theirs.filter(|_| b.get_call().sees) {
-                b.set_call_theirs(super::pictures::to_image(&picture));
+                let image = super::pictures::to_image(&picture);
+                self.show_mini_face(&image);
+                b.set_call_theirs(image);
             }
         });
     }
@@ -723,6 +764,9 @@ impl State {
     pub(super) fn choose_filter(&mut self, filter: i32) {
         self.leave_hovered();
         self.filter = view::Filter::from_index(filter);
+        if self.filter != view::Filter::Locked {
+            self.close_folder();
+        }
         self.results.clear();
         if self.filter != view::Filter::Starred {
             self.starred_in = None;
@@ -785,7 +829,14 @@ impl State {
             b.set_viewing(true);
         });
         self.viewer_sharp = false;
+        if self.viewed().is_none() {
+            self.gallery.push(m.clone());
+        }
         self.viewer_marks();
+        self.send(Command::LoadBeside {
+            chat: m.key.chat.clone(),
+            at: m.cursor,
+        });
         self.send(Command::LoadPicture {
             row,
             side: self.longest_side(),
@@ -886,6 +937,7 @@ impl State {
         self.name_choices();
         self.show_chats();
         self.show_messages();
+        self.show_subtitle();
         self.show_stories();
         self.send(Command::LoadPrivacy);
     }
@@ -936,6 +988,12 @@ impl State {
             microphone: s.microphone,
             peek: s.peek,
             sound: s.sound,
+            mic: s.mic,
+            speaker: s.speaker,
+            webcam: s.webcam,
+            voice_calls: s.voice_calls,
+            video_calls: s.video_calls,
+            mini: s.mini,
         };
         let light = crate::look::look(s.accent, false);
         let dark = crate::look::look(s.accent, true);
@@ -1067,8 +1125,11 @@ impl State {
     pub(super) fn close_viewer(&mut self) {
         self.viewing = None;
         self.viewing_avatar = None;
+        self.gallery.clear();
         self.bridge(|b| {
             b.set_viewing(false);
+            b.set_viewer_older(false);
+            b.set_viewer_newer(false);
             b.set_viewer_image(Image::default());
         });
         self.focus_back();
@@ -1217,9 +1278,17 @@ impl State {
 
     pub(super) fn offer(&mut self, members: Vec<Mention>) {
         self.offered = members;
-        let names = self.offered.iter().map(|m| m.name.as_str().into());
-        let names: Vec<slint::SharedString> = names.collect();
-        self.bridge(|b| b.set_mentions(ModelRc::new(VecModel::from(names))));
+        let rows = self.offered.iter().cloned().map(|m| {
+            let everyone = m.address == model::EVERYONE;
+            let mut row = super::connect::person_row(m);
+            if everyone {
+                row.number = t("Beri tahu semua anggota").into();
+                row.initials = "@".into();
+            }
+            row
+        });
+        let rows: Vec<_> = rows.collect();
+        self.bridge(|b| b.set_mentions(ModelRc::new(VecModel::from(rows))));
     }
 
     pub(super) fn offer_mentions(&mut self, text: &str, cursor: i32) {
@@ -1235,11 +1304,12 @@ impl State {
         let done = |m: &Mention| query.strip_prefix(m.name.as_str()) == Some(" ");
         match &self.members {
             _ if self.mentioned.iter().any(done) => self.offer(vec![]),
-            Some(members) => {
+            Some(members) if !members.is_empty() || !query.is_empty() => {
                 let found = view::matching_members(members, query);
                 self.offer(found.into_iter().cloned().collect());
             }
-            None => {
+            // Not known yet; with each new "@" they are asked for again.
+            _ => {
                 self.members = Some(vec![]);
                 self.send(Command::LoadMembers {
                     chat: self.current.clone(),
@@ -1290,7 +1360,7 @@ impl State {
             None if chat.id == model::STATUS => t("Hilang sendiri setelah 24 jam").into(),
             None if view::is_channel(&chat.id) => t("Info saluran").into(),
             None if chat.is_group => match self.group_names.get(&chat.id) {
-                Some(names) => names.clone(),
+                Some(names) => format!("{names}, {}", t("Kamu")),
                 None => t("Info grup").into(),
             },
             None => {
@@ -1337,6 +1407,9 @@ impl State {
     }
 
     pub(super) fn open(&mut self, id: &str, target: Option<Cursor>) {
+        if self.is_hidden(id) {
+            return self.open_folder(Some((id.into(), target)));
+        }
         // Closed for good: it would take the keys.
         self.peek.stays = false;
         self.leave_hovered();
@@ -1365,13 +1438,16 @@ impl State {
             self.attachments.clear();
             self.show_attachments();
             self.members = None;
-            self.mentioned.clear();
+            self.mentioned = chat.draft_mentions.clone();
+            self.tags = chat.tags.clone();
+            self.show_tags();
             self.writing = Default::default();
             self.offer(vec![]);
             self.show_subtitle();
             self.show_pinned();
             self.bridge(|b| {
                 b.set_read_only(view::is_channel(id));
+                b.set_silent(chat.quiet);
                 b.set_can_call(["@s.whatsapp.net", "@lid"].iter().any(|s| id.ends_with(s)));
                 b.set_mode(ComposerMode::New);
                 b.set_current_name(chat.name.as_str().into());
@@ -1430,14 +1506,32 @@ impl State {
 
     pub(super) fn save_draft(&mut self, text: &str) {
         let chat = self.current.clone();
+        let mut mentions = self.mentioned.clone();
+        mentions.retain(|m| text.contains(&format!("@{}", m.name)));
         // Kept here too, so switching away and back does not wait for the database.
         if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat) {
             c.draft = text.into();
+            c.draft_mentions = mentions.clone();
         }
         self.send(Command::SaveDraft {
             chat,
             text: text.into(),
+            mentions,
         });
+    }
+
+    pub(super) fn show_tags(&self) {
+        self.bridge(|b| b.set_tag_count(self.tags.len() as i32));
+    }
+
+    /// On to the next message that mentions us.
+    pub(super) fn next_tag(&mut self) {
+        if !self.tags.is_empty() {
+            let next = self.tags.remove(0);
+            self.show_tags();
+            let chat = self.current.clone();
+            self.open(&chat, Some(next));
+        }
     }
 
     pub(super) fn submit(&mut self, text: &str) {
@@ -1557,7 +1651,10 @@ impl State {
         self.bridge(|b| b.set_card_shape(0));
         self.offer(vec![]);
         self.set_mode(Compose::New, "", "");
-        let draft = self.chat().map_or(String::new(), |c| c.draft.clone());
+        let (draft, mentions) = self.chat().map_or(Default::default(), |c| {
+            (c.draft.clone(), c.draft_mentions.clone())
+        });
+        self.mentioned = mentions;
         if let Some(w) = self.window.upgrade() {
             w.invoke_set_composer(draft.into());
         }

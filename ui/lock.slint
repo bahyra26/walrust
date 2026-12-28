@@ -2,10 +2,109 @@ import { Theme, Logo, Icon, Field, TextButton } from "theme.slint";
 import { Bridge } from "bridge.slint";
 import { Glyphs } from "menu.slint";
 
+// Asks for the password to see the locked chats.
+export component FolderAsks inherits Rectangle {
+    background: #000000.with-alpha(0.5);
+    accessible-role: groupbox;
+    accessible-label: @tr("Chat terkunci");
+    TouchArea { clicked => { Bridge.leave-folder-alone(); } }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { Bridge.leave-folder-alone(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(360px, parent.width - 32px);
+            height: content.preferred-height;
+            border-radius: 16px;
+            background: Theme.panel;
+            TouchArea { }
+            content := VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                HorizontalLayout { alignment: center; Icon { width: 34px; height: 34px; commands: Glyphs.lock; stroke: Theme.accent; } }
+                Text { text: @tr("Chat terkunci"); color: Theme.ink; font-size: 18px; font-weight: 700; horizontal-alignment: center; }
+                Text { text: @tr("Masukkan kata sandi Walrust untuk membukanya."); color: Theme.muted; font-size: 13.5px; wrap: word-wrap; horizontal-alignment: center; }
+                word := Field { hint: @tr("Kata sandi"); secret: true; init => { self.take-focus(); } accepted => { Bridge.unlock(self.text); self.text = ""; } }
+                if Bridge.lock-problem != "": Text { text: Bridge.lock-problem; color: Theme.danger; font-size: 13.5px; wrap: word-wrap; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    TextButton { label: @tr("Batal"); clicked => { Bridge.leave-folder-alone(); } }
+                    TextButton { label: @tr("Buka"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.unlock(word.text); word.text = ""; } }
+                }
+            }
+        }
+    }
+}
+
+// Makes, changes or removes the password. It stays open until that worked.
+export component LockForm inherits Rectangle {
+    property <int> kind: Bridge.lock-form;
+    // A place to begin with, and one after the other with Enter.
+    function save() { Bridge.save-lock(old.text, new.text, same.text); }
+    background: #000000.with-alpha(0.5);
+    accessible-role: groupbox;
+    accessible-label: title.text;
+    init => { if root.kind == 1 { new.take-focus(); } else { old.take-focus(); } }
+    TouchArea { }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { Bridge.close-lock-form(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(400px, parent.width - 32px);
+            height: content.preferred-height;
+            border-radius: 16px;
+            background: Theme.panel;
+            content := VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                HorizontalLayout { alignment: center; Icon { width: 34px; height: 34px; commands: Glyphs.lock; stroke: Theme.accent; } }
+                title := Text { text: root.kind == 1 ? @tr("Buat kata sandi") : root.kind == 2 ? @tr("Ganti kata sandi") : @tr("Matikan kunci"); color: Theme.ink; font-size: 18px; font-weight: 700; horizontal-alignment: center; }
+                Text { text: root.kind == 3 ? @tr("Walrust bisa dibuka siapa saja yang memakai PC ini.") : @tr("Diminta setiap Walrust dibuka, dan untuk membuka Chat terkunci. Kata sandi yang lupa tidak bisa dilihat lagi."); color: Theme.muted; font-size: 13.5px; wrap: word-wrap; horizontal-alignment: center; }
+                // The space between them goes away with those that are not needed.
+                VerticalLayout {
+                    Rectangle {
+                        visible: root.kind != 1;
+                        height: self.visible ? 52px : 0px;
+                        old := Field { y: 0px; height: 40px; secret: true; hint: @tr("Kata sandi sekarang"); accepted => { if root.kind == 3 { root.save(); } else { new.take-focus(); } } }
+                    }
+                    Rectangle {
+                        visible: root.kind != 3;
+                        height: self.visible ? 52px : 0px;
+                        new := Field { y: 0px; height: 40px; secret: true; hint: root.kind == 1 ? @tr("Kata sandi, minimal 4 karakter") : @tr("Kata sandi baru"); accepted => { same.take-focus(); } }
+                    }
+                    Rectangle {
+                        visible: root.kind != 3;
+                        height: self.visible ? 40px : 0px;
+                        same := Field { y: 0px; height: 40px; secret: true; hint: @tr("Ulangi kata sandi"); accepted => { root.save(); } }
+                    }
+                }
+                if Bridge.lock-form-problem != "": Text { text: Bridge.lock-form-problem; color: Theme.danger; font-size: 13.5px; wrap: word-wrap; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    TextButton { label: @tr("Batal"); clicked => { Bridge.close-lock-form(); } }
+                    TextButton {
+                        label: root.kind == 3 ? @tr("Matikan kunci") : @tr("Simpan");
+                        fill: root.kind == 3 ? Theme.danger : Theme.accent;
+                        ink: root.kind != 3 ? Theme.on-accent : Theme.dark ? #2b0804 : white;
+                        clicked => { root.save(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Covers everything until the password is right.
 export component LockScreen inherits Rectangle {
     callback ask-log-out();
     property <bool> forgot;
+    property <string> typed;
+    function enter() { Bridge.unlock(root.typed); root.typed = ""; }
     background: Theme.canvas;
     accessible-role: groupbox;
     accessible-label: @tr("Walrust terkunci");
@@ -17,9 +116,13 @@ export component LockScreen inherits Rectangle {
         if Bridge.lock-known: Text { text: @tr("Walrust terkunci"); color: Theme.ink; font-size: 22px; font-weight: 700; horizontal-alignment: center; }
         if Bridge.lock-known: HorizontalLayout {
             alignment: center;
-            word := Field { width: 280px; hint: @tr("Kata sandi"); secret: true; init => { self.take-focus(); } accepted => { Bridge.unlock(self.text); self.text = ""; } }
+            word := Field { width: 280px; hint: @tr("Kata sandi"); secret: true; text <=> root.typed; init => { self.take-focus(); } accepted => { root.enter(); } }
         }
-        if Bridge.lock-known: Text { text: Bridge.lock-problem; color: Theme.danger; font-size: 13.5px; horizontal-alignment: center; }
+        if Bridge.lock-known: HorizontalLayout {
+            alignment: center;
+            TextButton { width: 280px; height: 40px; label: @tr("Masuk"); fill: Theme.accent; ink: Theme.on-accent; clicked => { root.enter(); } }
+        }
+        if Bridge.lock-known && Bridge.lock-problem != "": Text { text: Bridge.lock-problem; color: Theme.danger; font-size: 13.5px; horizontal-alignment: center; }
         if Bridge.lock-known: HorizontalLayout {
             alignment: center;
             TextButton { label: @tr("Lupa kata sandi?"); height: 34px; fill: transparent; ink: Theme.muted; clicked => { root.forgot = !root.forgot; } }

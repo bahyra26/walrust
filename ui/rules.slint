@@ -1,0 +1,55 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, IconButton, Avatar, Sheet } from "theme.slint";
+import { Bridge } from "bridge.slint";
+import { Switch } from "settings.slint";
+
+// What members may do in a group, and who asked to join. For its admins.
+export component RulesPage inherits Sheet {
+    title: @tr("Izin grup");
+    can-go-back: true;
+    back => { Bridge.close-rules(); }
+    closed => { Bridge.close-rules(); }
+    scroll := ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: words.preferred-height;
+        words := VerticalLayout {
+            width: scroll.visible-width;
+            padding: 14px;
+            padding-top: 0px;
+            spacing: 4px;
+            alignment: start;
+            Text { text: @tr("Anggota boleh"); color: Theme.muted; font-size: 13px; font-weight: 600; }
+            Switch { title: @tr("Mengubah info grup"); detail: @tr("Nama, foto, dan deskripsi"); on: !Bridge.info-rules.locked; toggled(on) => { Bridge.set-rule(0, !on); } }
+            Switch { title: @tr("Mengirim pesan"); detail: @tr("Kalau mati, hanya admin yang bisa menulis"); on: !Bridge.info-rules.quiet; toggled(on) => { Bridge.set-rule(1, !on); } }
+            Switch { title: @tr("Menambah anggota"); on: Bridge.info-rules.open; toggled(on) => { Bridge.set-rule(3, on); } }
+            Rectangle { height: 10px; }
+            Text { text: @tr("Admin"); color: Theme.muted; font-size: 13px; font-weight: 600; }
+            Switch { title: @tr("Menyetujui anggota baru"); detail: @tr("Yang mau bergabung harus disetujui admin dulu"); on: Bridge.info-rules.approval; toggled(on) => { Bridge.set-rule(2, on); } }
+            if Bridge.info-rules.approval: VerticalLayout {
+                padding-top: 10px;
+                spacing: 4px;
+                Text { text: Bridge.info-requests.length == 0 ? @tr("Belum ada permintaan bergabung") : @tr("Minta bergabung"); color: Theme.muted; font-size: 13px; font-weight: 600; }
+                for who in Bridge.info-requests: Rectangle {
+                    height: 56px;
+                    accessible-role: list-item;
+                    accessible-label: who.name + " " + who.number;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 4px;
+                        spacing: 12px;
+                        VerticalLayout { alignment: center; Avatar { width: 40px; height: 40px; chat: who.id; initials: who.initials; tint: who.tint; } }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text { text: who.name; color: Theme.ink; font-size: 14.5px; overflow: elide; accessible-role: none; }
+                            if who.number != "": Text { text: who.number; color: Theme.muted; font-size: 12.5px; overflow: elide; accessible-role: none; }
+                        }
+                        VerticalLayout { alignment: center; IconButton { label: @tr("Tolak ") + who.name; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; tint: Theme.danger; clicked => { Bridge.admit(who.id, false); } } }
+                        VerticalLayout { alignment: center; IconButton { label: @tr("Setujui ") + who.name; icon: "M 5 12.5 L 10 17.5 L 19 7"; tint: Theme.accent; clicked => { Bridge.admit(who.id, true); } } }
+                    }
+                }
+            }
+        }
+    }
+}

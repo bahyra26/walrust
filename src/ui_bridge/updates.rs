@@ -110,17 +110,16 @@ impl State {
                 let c = match c {
                     model::Connection::Connecting => Connection::Connecting,
                     model::Connection::Online => Connection::Online,
-                    model::Connection::Offline => Connection::Offline,
+                    model::Connection::Offline(why) => {
+                        self.bridge(|b| b.set_trouble(begin::trouble(why).into()));
+                        Connection::Offline
+                    }
                     model::Connection::LoggedOut => Connection::LoggedOut,
                 };
                 self.bridge(|b| {
-                    if c == Connection::LoggedOut {
-                        b.set_loading_chats(false);
-                        b.set_pair_code("".into());
-                        b.set_pair_waiting(false);
-                    }
                     b.set_connection(c);
                     b.set_qr_expired(false);
+                    b.set_qr_trouble("".into());
                     if c == Connection::LoggedOut {
                         b.set_current_id("".into());
                     } else {
@@ -132,38 +131,19 @@ impl State {
                 Ok(image) => self.bridge(|b| {
                     b.set_qr(image);
                     b.set_qr_expired(false);
+                    b.set_qr_trouble("".into());
                     b.set_has_qr(true);
                 }),
                 Err(e) => self.error(&say!("Kode QR gagal dibuat: {e}", e)),
             },
-            UiUpdate::PairingCode(code) => self.bridge(|b| {
-                // Read in two halves, as the phone shows it.
-                let code = match code.split_at_checked(4) {
-                    Some((a, rest)) if !rest.is_empty() => format!("{a}-{rest}"),
-                    _ => code,
-                };
-                b.set_pair_code(code.into());
-                b.set_pair_waiting(false);
-            }),
-            UiUpdate::Linked => {
-                self.logged_out = false;
-                self.bridge(|b| {
-                    b.set_loading_chats(true);
-                    b.set_connection(Connection::Connecting);
-                });
-                // A phone without chats sends none; do not wait for them forever.
-                let window = self.window.clone();
-                slint::Timer::single_shot(std::time::Duration::from_secs(60), move || {
-                    if let Some(w) = window.upgrade() {
-                        w.global::<Bridge>().set_loading_chats(false);
-                    }
-                });
-            }
             UiUpdate::PairingExpired => self.bridge(|b| b.set_qr_expired(true)),
+            UiUpdate::NotStarted(why) => self.not_started(&why),
+            UiUpdate::NoCode(why) => self.no_code(why),
+            UiUpdate::LinkCode(code) => self.link_code(&code),
+            UiUpdate::LinkCodeFailed(why) => self.link_code_failed(&why),
+            UiUpdate::Linked => self.linked(),
+            UiUpdate::History(percent) => self.history_told(percent),
             UiUpdate::Chats(mut chats) => {
-                if chats.iter().any(|c| c.id != model::STATUS) {
-                    self.bridge(|b| b.set_loading_chats(false));
-                }
                 // What is being written here is newer than what was stored when asked.
                 if let Some(open) = self.chat()
                     && let Some(c) = chats.iter_mut().find(|c| c.id == open.id)
@@ -174,12 +154,14 @@ impl State {
                 self.remove_read_notifications();
                 self.show_chats();
                 self.show_current();
+                self.show_info_marks();
                 self.show_peek_mark();
                 self.show_pinned();
                 self.mark_seen();
                 if let Some(id) = self.to_open.take() {
                     self.open(&id, None);
                 }
+                self.chats_there();
             }
             UiUpdate::ChatMoved { from, to } => {
                 if self.current == from {
@@ -203,13 +185,13 @@ impl State {
                 self.show_subtitle();
             }
             UiUpdate::Members { chat, members } => {
-                let mut names: Vec<_> = members.iter().map(|m| m.name.as_str()).collect();
+                let people = members.iter().filter(|m| m.address != model::EVERYONE);
+                let mut names: Vec<_> = people.map(|m| m.name.as_str()).collect();
                 if !names.is_empty() {
                     // The line has no room for more anyway.
                     names.sort_by_cached_key(|n| crate::store::by_name(n));
                     names.truncate(40);
-                    let names = names.join(", ") + ", " + crate::lang::t("Kamu");
-                    self.group_names.insert(chat.clone(), names);
+                    self.group_names.insert(chat.clone(), names.join(", "));
                     self.show_subtitle();
                 }
                 if chat == self.current {
@@ -315,10 +297,15 @@ impl State {
                 }
             }
             UiUpdate::Info(info) => self.info_loaded(info),
+            UiUpdate::Requests { chat, people } => self.requests_loaded(&chat, &people),
             UiUpdate::Blocked { id, blocked } => self.blocked(&id, blocked),
-            UiUpdate::Tick => self.lock_if_unused(),
+            UiUpdate::Tick => {
+                self.look_ready();
+                self.lock_if_unused();
+            }
             UiUpdate::Lock(set) => self.lock_known(set),
             UiUpdate::Unlocked(right) => self.unlocked(right),
+            UiUpdate::LockRefused { wrong, why } => self.lock_refused(wrong, &why),
             UiUpdate::ContactSaved => self.contact_saved(),
             UiUpdate::Invite(link) => {
                 if let Some(w) = self.window.upgrade() {
@@ -335,6 +322,9 @@ impl State {
                     b.set_me_username(username.into());
                 }
             }),
+            UiUpdate::Devices(found) => self.show_devices(found),
+            UiUpdate::LeaveMini => self.leave_mini(),
+            UiUpdate::Beside { at, photos } => self.beside_loaded(at, photos),
             UiUpdate::Privacy {
                 about,
                 items,
@@ -666,7 +656,16 @@ impl State {
             self.marks.from_start = !more && !view::is_channel(&self.current);
             self.messages = page;
         } else {
+            let last = self.messages.last().map(|m| m.cursor);
             merge_newest(&mut self.messages, since, page);
+            if !end {
+                let new = self.messages.iter().rev();
+                let new = new.take_while(|m| last.is_some_and(|l| m.cursor > l));
+                let mut new: Vec<_> = new.filter(|m| m.tags_me).map(|m| m.cursor).collect();
+                new.reverse();
+                self.tags.extend(new);
+                self.show_tags();
+            }
         }
         let fresh = std::mem::take(&mut self.opened_unread);
         if fresh > 0 && before.is_none() {
@@ -696,11 +695,16 @@ impl State {
         if self.current.is_empty() {
             return;
         }
+        // Locked on the phone while it was open here.
+        if self.is_hidden(&self.current) {
+            return self.close_chat();
+        }
         match self.chat() {
             Some(chat) => {
                 let (name, initials) = (chat.name.clone(), view::chat_face(chat));
-                let parent = chat.parent.clone();
+                let (parent, quiet) = (chat.parent.clone(), chat.quiet);
                 self.bridge(|b| {
+                    b.set_silent(quiet);
                     b.set_current_name(name.into());
                     b.set_current_initials(initials.into());
                     b.set_current_community(parent.into());
@@ -728,6 +732,9 @@ impl State {
         let archived = |c: &&Chat| c.unread > 0 && c.archived && !view::is_apart(c);
         let archived = self.chats.iter().filter(archived).count() as i32;
         let waiting = self.chats.iter().filter(waiting).count();
+        let locked = self.chats.iter().filter(|c| c.locked).count() as i32;
+        let new = |c: &&Chat| c.locked && (c.unread > 0 || c.marked);
+        let unread_locked = self.chats.iter().filter(new).count() as i32;
         self.bridge(|b| {
             let community = b.get_community_id();
             let ours = view::branch_rows(&self.chats, &self.typing, &community, &now);
@@ -743,6 +750,8 @@ impl State {
             });
             b.set_unread_groups(groups);
             b.set_unread_archived(archived);
+            b.set_locked_chats(locked);
+            b.set_unread_locked(unread_locked);
             b.set_unread_chats(waiting as i32);
             // As tall as `ChatItem`: beside messages that were found, the list takes only
             // the room it needs.
@@ -912,6 +921,19 @@ mod tests {
     }
 
     #[test]
+    fn a_notification_about_something_locked_says_neither_who_nor_what() {
+        let told = |locked| actions::may_tell(locked, "Rani", "rahasia");
+        assert_eq!(told((false, false)), ("Rani", "rahasia"));
+        for locked in [(true, false), (false, true), (true, true)] {
+            let (title, body) = told(locked);
+            assert!(
+                title == "Walrust" && !body.contains("rahasia"),
+                "{locked:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_reload_replaces_what_it_covers_and_keeps_older_pages() {
         let message = |row: i64, body: &str| Message {
             cursor: Cursor {
@@ -925,6 +947,7 @@ mod tests {
             },
             sender_name: String::new(),
             stranger: false,
+            tags_me: false,
             address: String::new(),
             kind: model::Kind::Text,
             media: None,

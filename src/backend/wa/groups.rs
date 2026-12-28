@@ -1,5 +1,7 @@
 //! Groups: making, joining and changing them.
 use super::*;
+use crate::model::{MOST_FOR_EVERYONE, Rule, Rules};
+use whatsapp_rust::{MemberAddMode, MembershipApprovalMode};
 
 /// Groups in one question, and how long to wait before the next.
 const REGROUP: usize = 50;
@@ -74,17 +76,11 @@ impl Engine<'_> {
 
     /// Everybody but us in the group on screen, as far as they are known.
     pub(super) fn show_members(&self, chat: &str) -> Result<()> {
-        let mut members = self.store.member_list(chat)?;
+        let members = self.store.member_list(chat)?;
         if !members.is_empty() {
-            members.retain(|m| !m.me);
-            members.sort_by_cached_key(|m| crate::store::by_name(&m.name));
-            let mention = |m: Member| Mention {
-                address: m.id,
-                name: m.name,
-            };
             (self.updates)(UiUpdate::Members {
                 chat: chat.into(),
-                members: members.into_iter().map(mention).collect(),
+                members: to_mention(members),
             });
         }
         Ok(())
@@ -143,6 +139,59 @@ impl Engine<'_> {
         });
     }
 
+    /// Who waits to be let in. Only admins are told.
+    pub(super) fn load_requests(&self, chat: &str) -> Result<()> {
+        let Ok(jid) = chat.parse::<Jid>() else {
+            return Ok(());
+        };
+        let asked = self.store.rules(chat)?.approval && self.store.is_admin(chat)? == Some(true);
+        if !self.online || !asked {
+            (self.updates)(UiUpdate::Requests {
+                chat: chat.into(),
+                people: vec![],
+            });
+            return Ok(());
+        }
+        let chat = chat.to_string();
+        self.ask(|client| async move {
+            let found = client.groups().get_membership_requests(&jid).await.ok()?;
+            let mut people = vec![];
+            for request in found {
+                let known = client.get_lid_pn_entry(&request.jid).await.ok().flatten();
+                let number = known.map(|k| Jid::new(&*k.phone_number, Server::Pn));
+                people.push((request.jid, number));
+            }
+            Some(From::Requests(chat, people))
+        });
+        Ok(())
+    }
+
+    pub(super) fn requests_told(
+        &mut self,
+        chat: String,
+        people: Vec<(Jid, Option<Jid>)>,
+    ) -> Result<()> {
+        self.ingest(|i| {
+            let mut known = people
+                .iter()
+                .filter_map(|(id, pn)| Some((id, pn.as_ref()?)));
+            known.try_for_each(|(id, number)| i.link(id, number))
+        })?;
+        let member = |(jid, _): &(Jid, Option<Jid>)| {
+            let id = ingest::id(jid);
+            let person = self.store.canonical(&id)?;
+            Ok(Member {
+                name: self.store.person_name(&person)?,
+                number: crate::view::number(&person),
+                id,
+                ..Default::default()
+            })
+        };
+        let people = people.iter().map(member).collect::<Result<_>>()?;
+        (self.updates)(UiUpdate::Requests { chat, people });
+        Ok(())
+    }
+
     pub(super) fn load_invite(&self, chat: &str) {
         let (true, Ok(jid)) = (self.connected_or_error(), chat.parse::<Jid>()) else {
             return;
@@ -158,6 +207,30 @@ impl Engine<'_> {
     }
 }
 
+/// The members as people to mention, without us.
+pub(super) fn others(members: Vec<Member>) -> Vec<Mention> {
+    let others = members.into_iter().filter(|m| !m.me);
+    let mut others: Vec<_> = others
+        .map(|m| Mention {
+            address: m.id,
+            name: m.name,
+        })
+        .collect();
+    others.sort_by_cached_key(|m| crate::store::by_name(&m.name));
+    others
+}
+
+/// Whom to offer after "@": everyone at once comes first, where WhatsApp allows that.
+pub fn to_mention(members: Vec<Member>) -> Vec<Mention> {
+    let small = members.len() <= MOST_FOR_EVERYONE;
+    let all = members.iter().any(|m| m.me && (small || m.admin));
+    let mut found = others(members);
+    if all && !found.is_empty() {
+        found.insert(0, Mention::everyone());
+    }
+    found
+}
+
 fn store_group(i: &mut Ingest, group: &whatsapp_rust::GroupMetadata) -> Result<()> {
     let chat = ingest::id(&group.id);
     let name = group.subject.as_deref().unwrap_or_default();
@@ -166,6 +239,13 @@ fn store_group(i: &mut Ingest, group: &whatsapp_rust::GroupMetadata) -> Result<(
     i.store.set_community(&chat, &parent, community)?;
     let about = group.description.as_deref().unwrap_or_default();
     i.store.set_about(&chat, about)?;
+    let rules = Rules {
+        locked: group.is_locked,
+        quiet: group.is_announcement,
+        approval: group.membership_approval,
+        open: group.member_add_mode == Some(MemberAddMode::AllMemberAdd),
+    };
+    i.store.set_rules(&chat, rules)?;
     for p in &group.participants {
         for alias in [&p.phone_number, &p.lid].into_iter().flatten() {
             i.link(&p.jid, alias)?;
@@ -226,6 +306,38 @@ pub(super) async fn change_group(client: &Client, group: &Jid, change: &ChatActi
             groups.promote_participants(group, &people).await
         }
         ChatAction::Admin(id, false) => groups.demote_participants(group, &people(one(id))).await,
+        ChatAction::Rule(rule, on) => {
+            let done = match (rule, on) {
+                (Rule::Locked, on) => groups.set_locked(group, *on).await,
+                (Rule::Quiet, on) => groups.set_announce(group, *on).await,
+                (Rule::Approval, true) => {
+                    let mode = MembershipApprovalMode::On;
+                    groups.set_membership_approval(group, mode).await
+                }
+                (Rule::Approval, false) => {
+                    let mode = MembershipApprovalMode::Off;
+                    groups.set_membership_approval(group, mode).await
+                }
+                (Rule::Open, true) => {
+                    let mode = MemberAddMode::AllMemberAdd;
+                    groups.set_member_add_mode(group, mode).await
+                }
+                (Rule::Open, false) => {
+                    groups
+                        .set_member_add_mode(group, MemberAddMode::AdminAdd)
+                        .await
+                }
+            };
+            return done.is_ok();
+        }
+        ChatAction::Admit(id, true) => {
+            let people = people(one(id));
+            groups.approve_membership_requests(group, &people).await
+        }
+        ChatAction::Admit(id, false) => {
+            let people = people(one(id));
+            groups.reject_membership_requests(group, &people).await
+        }
         _ => return false,
     };
     // Every person is answered for separately.

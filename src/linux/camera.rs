@@ -33,16 +33,18 @@ pub struct Camera(Arc<Shared>);
 impl Camera {
     /// `show` gets one picture after the other, or `None` if there is no camera or this
     /// user may not use it.
-    pub fn open(show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
-        Self::start(PACE, "1280x720", show)
+    /// `webcam` is the chosen one, as in the settings.
+    pub fn open(webcam: i32, show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
+        Self::start(webcam, PACE, "1280x720", show)
     }
 
     /// The same, with small pictures that follow each other quickly.
-    pub fn for_call(show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
-        Self::start(CALL_PACE, "640x480", show)
+    pub fn for_call(webcam: i32, show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
+        Self::start(webcam, CALL_PACE, "640x480", show)
     }
 
     fn start(
+        webcam: i32,
         pace: u32,
         size: &'static str,
         show: impl Fn(Option<Picture>) + Send + 'static,
@@ -58,7 +60,11 @@ impl Camera {
                 }
                 // Some cameras come with devices that give no pictures, so each is tried.
                 // One that was turned off meanwhile does not try the next device.
-                let worked = devices().iter().any(|d| {
+                // The chosen one comes first; the others if it gives nothing.
+                let chosen = crate::devices::webcam(webcam);
+                let mut found = devices();
+                found.sort_by_key(|d| Some(d) != chosen.as_ref());
+                let worked = found.iter().any(|d| {
                     !own.stop.load(Ordering::Relaxed) && watch(&own, d, pace, size, &show)
                 });
                 drop(turn);

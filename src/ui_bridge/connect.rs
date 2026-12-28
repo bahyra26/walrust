@@ -20,14 +20,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         }
     });
     on!(on_close_chat, |s| s.close_chat());
-    on!(on_open_settings, |s| {
-        s.bridge(|b| {
-            b.set_autostart(crate::autostart::is_on());
-            b.set_settings_open(true);
-        });
-        s.send(Command::LoadPrivacy);
-        s.load_me();
-    });
+    on!(on_open_settings, |s| s.open_settings());
     on!(on_close_settings, |s| {
         s.bridge(|b| b.set_settings_open(false));
         s.focus_back();
@@ -66,6 +59,12 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             microphone: new.microphone,
             peek: new.peek,
             sound: new.sound,
+            mic: new.mic,
+            speaker: new.speaker,
+            webcam: new.webcam,
+            voice_calls: new.voice_calls,
+            video_calls: new.video_calls,
+            mini: new.mini,
         });
     });
     on!(on_theme_code, |s| crate::look::code(&s.settings).into());
@@ -162,20 +161,6 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
                     b.set_settings_page(0);
                 }
             });
-        }
-    });
-    on!(on_request_pair_code, |s, phone| {
-        let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
-        if digits.starts_with('0') || !(8..=15).contains(&digits.len()) {
-            s.error(crate::lang::t(
-                "Tulis nomor lengkap dengan kode negara, misalnya 62812…",
-            ));
-        } else {
-            s.bridge(|b| {
-                b.set_pair_code("".into());
-                b.set_pair_waiting(true);
-            });
-            s.send(Command::PairCode(digits));
         }
     });
     on!(on_restart, |s| {
@@ -443,6 +428,9 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         any
     });
     on!(on_set_filter, |s, filter| s.choose_filter(filter));
+    on!(on_open_folder, |s| s.open_folder(None));
+    on!(on_leave_folder_alone, |s| s.leave_folder_alone());
+    on!(on_lock_chat, |s, id, on| s.lock_chat(&id, on));
     on!(on_chat_action, |s, id, name| {
         if let Some(action) = chat_action(&name) {
             s.send(Command::Chat {
@@ -473,6 +461,27 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         };
         s.act(action);
     });
+    on!(on_open_rules, |s| {
+        s.send(Command::LoadRequests {
+            chat: s.current.clone(),
+        });
+        s.bridge(|b| b.set_rules_open(true));
+    });
+    on!(on_close_rules, |s| {
+        s.bridge(|b| b.set_rules_open(false));
+        s.focus_back();
+    });
+    on!(on_set_rule, |s, rule, on| {
+        let rule = match rule {
+            0 => model::Rule::Locked,
+            1 => model::Rule::Quiet,
+            2 => model::Rule::Approval,
+            _ => model::Rule::Open,
+        };
+        s.act(model::ChatAction::Rule(rule, on));
+    });
+    on!(on_admit, |s, id, on| s
+        .act(model::ChatAction::Admit(id.into(), on)));
     on!(on_rename, |s, name| {
         let name = name.trim();
         if !name.is_empty() && s.chat().is_some_and(|c| c.name != name) {
@@ -523,8 +532,14 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_forget_contact, |s, id| s
         .send(Command::ForgetContact(id.into())));
     on!(on_open_meta, |s| s.send(Command::StartMeta));
-    on!(on_start_call, |s, id, video| s
-        .with_permission(Ask::Call(id.into(), video)));
+    on!(on_start_call, |s, id, video| {
+        if s.may_call(video) {
+            s.with_permission(Ask::Call(id.into(), video));
+        }
+    });
+    on!(on_look_for_devices, |s| s.look_for_devices());
+    on!(on_choose_device, |s, kind, id| s.choose_device(kind, id));
+    on!(on_open_mini, |s| s.ask_for_mini());
     on!(on_answer_call, |s, camera| {
         if let Some((call, _)) = s.rings.last().cloned() {
             s.with_permission(Ask::Answer(call, camera));
@@ -543,11 +558,10 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_mute_call, |s, on| s.send(Command::MuteCall(on)));
     on!(on_lock, |s| s.lock());
     on!(on_unlock, |s, word| s.try_unlock(&word));
-    on!(on_set_lock, |s, old, new| {
-        s.send(Command::SetLock {
-            old: model::Secret(old.into()),
-            new: model::Secret(new.into()),
-        });
+    on!(on_open_lock_form, |s, kind| s.open_lock_form(kind));
+    on!(on_close_lock_form, |s| s.close_lock_form());
+    on!(on_save_lock, |s, old, new, same| {
+        s.save_lock(&old, &new, &same);
     });
     on!(on_open_pick, |s, new_group| {
         s.start_picking(match new_group {
@@ -778,7 +792,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
                 let chat = s.starred_in.clone();
                 s.send(Command::LoadStarred { chat });
             }
-        } else {
+        } else if s.filter != view::Filter::Locked {
             s.send(Command::Search {
                 chat: None,
                 query: s.query.clone(),
@@ -798,6 +812,11 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.pick_mention(index as usize, text.as_str(), cursor);
     });
     on!(on_close_mentions, |s| s.offer(vec![]));
+    on!(on_next_tag, |s| s.next_tag());
+    on!(on_tags_seen, |s| {
+        s.tags.clear();
+        s.show_tags();
+    });
     on!(on_retry, |s, row| {
         let failed = |m: &&Message| m.status == model::Status::Failed;
         for m in s.all_at(row).iter().filter(failed) {
@@ -849,6 +868,9 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         });
         s.send(Command::NewQr);
     });
+    on!(on_link_number, |s, number| s.link_number(&number));
+    on!(on_forget_link_code, |s| s.link_code_failed(""));
+    on!(on_skip_sync, |s| s.now_ready());
     on!(on_retry_picture, |s, id| {
         s.pictures.borrow_mut().failed.remove(&id);
         s.stickers.borrow_mut().failed.remove(&id);
@@ -990,9 +1012,11 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_cancel_mode, |s| s.leave_mode());
     on!(on_dismiss_error, |s| s.bridge(|b| b.set_error("".into())));
     on!(on_open_link, |s, url| {
-        // A mentioned person leads to their page.
-        if let Some(id) = url.strip_prefix(view::PERSON_LINK) {
-            return s.open_person(id, "");
+        if let Some(id) = url.strip_prefix(view::MEMBER) {
+            let mentions = s.messages.iter().flat_map(|m| &m.mentions);
+            let name = mentions.clone().find(|m| m.address == id);
+            let name = name.map_or(String::new(), |m| m.name.clone());
+            return s.open_person(id, &name);
         }
         // Message text is untrusted: never hand Windows anything but a web address.
         let web = url.starts_with("https://") || url.starts_with("http://");

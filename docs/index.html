@@ -71,6 +71,7 @@ nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline}
 .ice{background:var(--ice)}
 .list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px 44px;margin-top:40px}
 .list p{color:var(--soft);font-size:16px}
+.soon{margin-top:28px}.soon code{color:var(--ink)}.help{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0}
 .no{max-width:none;margin-top:44px;padding-top:24px;border-top:1px solid var(--line)}
 
 .try{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(28px,5vw,72px);align-items:center}
@@ -134,7 +135,7 @@ footer img{width:64px}footer p{flex:1 1 320px;font-size:15px}
 .vsbox{overflow-x:auto}
 @media(max-width:820px){.list{grid-template-columns:repeat(2,minmax(0,1fr))}.two,.try,.safe{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:820px){.deep svg{--w:calc(var(--s)*.6)!important;opacity:calc(var(--o,.2)*.6)}}
-@media(max-width:620px){.leap{display:none}.hero{grid-template-columns:minmax(0,1fr)}.hero div{padding-bottom:0}.walrus{width:92%;justify-self:center}.list{grid-template-columns:minmax(0,1fr)}nav a.x{display:none}}
+@media(max-width:620px){.leap{display:none}.hero{grid-template-columns:minmax(0,1fr)}.hero div{padding-bottom:0}.walrus{width:92%;justify-self:center}.list,.help{grid-template-columns:minmax(0,1fr)}nav a.x{display:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 @media(prefers-reduced-motion:no-preference){
 .sea path{animation:drift 13s linear infinite}.sea .mid{--by:400px;animation-duration:19s;animation-direction:reverse}.sea .near{animation-duration:9s}
@@ -171,7 +172,7 @@ header.still *{animation-play-state:paused}
   <symbol id="k" viewBox="0 0 120 300" preserveAspectRatio="xMidYMax meet"><g fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round"><path d="M60 300c-30-50 26-90 0-140s22-84 2-150"/><path d="M28 300c-22-40 14-66-4-104s10-52 0-84"/><path d="M94 300c22-34-16-62 4-96s-10-42 2-70"/></g></symbol>
 </defs></svg>
 <header>
-  <nav><b>Walrust</b><a class="x" href="#fitur" data-t="nav1">Fitur</a><a class="x" href="#intip" data-t="nav4">Intip</a><a class="x" href="#tema" data-t="nav2">Tema</a><a class="x" href="#privasi" data-t="nav3">Privasi</a><a href="https://github.com/bahyra26/walrust">GitHub</a><span class="set"><button id="lang" aria-label="Switch to English">EN</button><button id="night" aria-pressed="false" data-t="night">Mode malam</button></span></nav>
+  <nav><b>Walrust</b><a class="x" href="#fitur" data-t="nav1">Fitur</a><a class="x" href="#intip" data-t="nav4">Intip</a><a class="x" href="#tema" data-t="nav2">Tema</a><a class="x" href="#privasi" data-t="nav3">Privasi</a><a class="x" href="#ikut" data-t="nav5">Ikut bangun</a><a href="https://github.com/bahyra26/walrust">GitHub</a><span class="set"><button id="lang" aria-label="Switch to English">EN</button><button id="night" aria-pressed="false" data-t="night">Mode malam</button></span></nav>
   <div class="hero">
     <div>
       <h1 data-t="h1">Chat jalan terus, laptop tetap enteng</h1>
@@ -247,6 +248,16 @@ header.still *{animation-play-state:paused}
     <div data-p="-60"><h3 data-t="f8">Sebesar yang nyaman</h3><p data-t="f8p">Atur ukuran tampilan dari 80% sampai 150%, atau tekan Ctrl dan + kapan saja.</p></div>
     <div data-p="-100"><h3 data-t="f9">Telepon dan favorit</h3><p data-t="f9p">Telepon atau video call dengan satu orang, terenkripsi end-to-end. Riwayat panggilan ikut masuk, yang tak terjawab diberi tanda, dan orang terdekat ada di paling atas.</p></div>
   </div>
+  <h3 class="versus" data-t="s">Segera di versi 0.7.2</h3>
+  <p class="lead" data-t="sp">Sudah ada di kodenya, belum ada di unduhan. Baru diuji dengan chat contoh, jadi installernya menyusul setelah dicoba dengan akun sungguhan.</p>
+  <div class="list soon">
+    <div><h3 data-t="s1">Masuk dengan nomor HP</h3><p data-t="s1p">QR tidak mau? Tautkan HP dengan mengetik kode pendek.</p></div>
+    <div><h3 data-t="s2">Tag semua orang</h3><p data-t="s2p">Panggil seluruh grup dengan <code>@semua</code>, dan lompat ke pesan yang menyebut namamu.</p></div>
+    <div><h3 data-t="s3">Kunci per chat</h3><p data-t="s3p">Chat tertentu masuk folder Chat terkunci, di balik kata sandimu.</p></div>
+    <div><h3 data-t="s4">Izin grup untuk admin</h3><p data-t="s4p">Atur siapa yang boleh menulis dan mengubah info, dan siapa yang boleh masuk.</p></div>
+    <div><h3 data-t="s5">Pilih mikrofon dan kamera</h3><p data-t="s5p">Ganti di tengah telepon. Video call tetap terlihat di jendela kecil.</p></div>
+    <div><h3 data-t="s6">Rekaman yang kelihatan</h3><p data-t="s6p">Ada gelombang suara saat kamu merekam, dan foto bisa digeser seperti di HP.</p></div>
+  </div>
   <p class="no" data-p="-70" data-t="no"><b>Masih percobaan:</b> stiker bersuara, buat komunitas dan acara, kamera, kirim lokasi, preview di link yang kamu kirim, telepon dan video call, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> panggilan grup.</p>
 </div></section>
 <section class="band" id="intip"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-200" style="--x:3%;--y:12%;--s:54px;--w:54px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-240" style="--x:40%;--y:84%;--s:100px;--w:100px;--o:0.16"><g class="swim"><use href="#f"/></g></svg><svg viewBox="0 0 40 40" data-p="-120" style="--x:95%;--y:70%;--s:30px;--w:30px"><g><use href="#b"/></g></svg></div><div class="in peekbox">
@@ -311,6 +322,24 @@ cargo run --profile quick -- --demo</code></pre></div>
   </div>
   <p class="warn" data-t="bw"><b>Jangan matikan antivirus.</b> Kalau antivirusmu menyebut nama virus tertentu, jangan buka file-nya dan <a href="https://github.com/bahyra26/walrust/security">laporkan ke kami</a>. Kalau yang memblokir Smart App Control, fitur itu tidak bisa mengecualikan satu aplikasi: pakai PC lain, atau bangun sendiri dari kodenya.</p>
 </div></section>
+<section class="band ice" id="ikut"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-220" style="--x:3%;--y:22%;--s:48px;--w:48px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-340" style="--x:56%;--y:10%;--s:88px;--w:88px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-200" style="--x:88%;--y:76%;--s:104px;--w:104px;--o:0.17"><g class="swim"><use href="#f"/></g></svg></div><div class="in">
+  <h2 data-t="i">Ayo bangun Walrust bareng</h2>
+  <p class="lead" data-t="ip">Kodenya terbuka supaya siapa saja bisa membaca, memperbaiki, dan menambah. Tidak harus jago ngoding.</p>
+  <div class="safe">
+    <div class="list help">
+      <div><h3 data-t="h1a">Bisa ngoding</h3><p data-t="h1ap">Linux, beberapa nomor, dan pesan bertombol masih menunggu. Kodenya Rust dan Slint, dan <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md#what-you-can-help-with">daftar tugasnya</a> terbuka.</p></div>
+      <div><h3 data-t="h2a">Bisa bahasa lain</h3><p data-t="h2ap">Satu bahasa cuma satu file teks. Bahasa Jawa, Sunda, Melayu, atau apa pun boleh.</p></div>
+      <div><h3 data-t="h3a">Punya Windows lama</h3><p data-t="h3ap">Coba di Windows 7, 8, atau 10, lalu ceritakan jalannya bagaimana.</p></div>
+      <div><h3 data-t="h4a">Punya ide atau nemu bug</h3><p data-t="h4ap"><a href="https://github.com/bahyra26/walrust/issues/new/choose">Tulis saja</a>, boleh pakai bahasa Indonesia. Tema baru cukup satu baris kode.</p></div>
+    </div>
+    <ol>
+      <li><b data-t="j1">Fork di GitHub</b><span data-t="j1p">Salin kodenya ke akunmu, lalu ke PC-mu.</span></li>
+      <li><b data-t="j2">Ubah dan coba</b><span data-t="j2p">Semua bisa dicoba dengan chat contoh, tanpa akun WhatsApp.</span></li>
+      <li><b data-t="j3">Kirim pull request</b><span data-t="j3p">Ceritakan apa yang berubah. Kami baca dan bantu rapikan sampai bisa digabung.</span></li>
+    </ol>
+  </div>
+  <p class="go" style="margin-top:36px"><a class="btn solid" href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md" data-t="ib">Cara ikut membangun</a></p>
+</div></section>
 </main>
 <footer class="band"><div class="deep" aria-hidden="true"><svg viewBox="0 0 120 300" data-p="-60" style="--x:86%;--y:10%;--s:170px;--w:170px;--o:0.2"><g class="sway"><use href="#k"/></g></svg><svg viewBox="0 0 40 40" data-p="-150" style="--x:62%;--y:30%;--s:40px;--w:40px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-90" style="--x:70%;--y:64%;--s:22px;--w:22px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 300" data-p="-120" style="--x:74%;--y:40%;--s:110px;--w:110px;--o:0.14"><g class="sway"><use href="#k"/></g></svg></div><div class="in"><img src="logo.png" alt=""><p data-t="foot">Walrust berlisensi GPL-3.0. Tidak dibuat oleh dan tidak berafiliasi dengan WhatsApp atau Meta. WhatsApp adalah merek dagang pemiliknya.</p><a href="https://github.com/bahyra26/walrust">github.com/bahyra26/walrust</a></div></footer>
 <script>
@@ -360,6 +389,21 @@ b1:'Keep the download',b1p:'In the list of downloads in Edge, click the three do
 b2:'Check that it is genuine',b2p:'In PowerShell, from your downloads folder, run <code>Get-FileHash walrust-setup.exe</code> (or the name of the zip). Compare it with the code on the <a href="https://github.com/bahyra26/walrust/releases/latest">release page</a>. If it differs, delete the file.',
 b3:'Open it from the blue screen',b3p:'Open the installer, or unzip the zip and open <code>walrust.exe</code>. Click More info, then Run anyway.',
 bw:'<b>Do not turn off your antivirus.</b> If it names a specific virus, do not open the file, and <a href="https://github.com/bahyra26/walrust/security">tell us</a>. If Smart App Control is what blocks it, that cannot make an exception for one app: use another PC, or build it from the source.',
+s:'Coming in version 0.7.2',sp:'Already in the code, but not in the download yet. Tested with made-up chats so far, so the installer follows once it has been tried with a real account.',
+s1:'Sign in with your number',s1p:'QR code not working? Link your phone by typing a short code.',
+s2:'Mention everyone',s2p:'Call the whole group with <code>@all</code>, and jump to the messages that mention you.',
+s3:'Lock single chats',s3p:'Chosen chats move to the Locked chats folder, behind your password.',
+s4:'Group permissions for admins',s4p:'Decide who may write and change the info, and who gets in.',
+s5:'Choose microphone and camera',s5p:'Switch in the middle of a call. Video calls stay in sight in a small window.',
+s6:'Recordings you can see',s6p:'Sound waves while you record, and photos that slide like on your phone.',
+h1a:'You write code',h1ap:'Linux, several numbers and messages with buttons are still waiting. It is Rust and Slint, and the <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md#what-you-can-help-with">list of things to do</a> is open.',
+h2a:'You speak another language',h2ap:'One language is one text file. Javanese, Malay, French: any of them is welcome.',
+h3a:'You have an older Windows',h3ap:'Try it on Windows 7, 8 or 10, and tell us how it goes.',
+h4a:'You have an idea or found a bug',h4ap:'<a href="https://github.com/bahyra26/walrust/issues/new/choose">Write it down</a>, in English or Indonesian. A new theme is one line of code.',
+j1:'Fork it on GitHub',j1p:'Copy the code to your account, then to your PC.',
+j2:'Change it and try it',j2p:'Everything runs with made-up chats, without a WhatsApp account.',
+j3:'Send a pull request',j3p:'Say what changes. We read it and help until it can be merged.',
+nav5:'Join in',i:'Build Walrust with us',ip:'The code is open so that anybody can read it, fix it, and add to it. You do not have to be an expert.',ib:'How to join in',
 dev:'Like to tinker? Build it yourself with <a href="https://rustup.rs">Rust</a>, then <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md">help make it better</a>.',
 foot:'Walrust is licensed under GPL-3.0. It is not made by or affiliated with WhatsApp or Meta. WhatsApp is a trademark of its owner.'};
 for(const e of document.querySelectorAll('[data-t]'))id[e.dataset.t]??=e.innerHTML;

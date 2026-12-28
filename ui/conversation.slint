@@ -936,6 +936,9 @@ component AttachmentPage inherits Rectangle {
 }
 
 export component Conversation inherits Rectangle {
+    // Nothing can be written here.
+    property <bool> closed: Bridge.read-only || Bridge.silent;
+    property <length> foot: Bridge.silent && !Bridge.read-only ? 56px : composer.height;
     in property <bool> show-back;
     callback ask-revoke(row: int);
     callback copy-text(text: string);
@@ -1001,6 +1004,7 @@ export component Conversation inherits Rectangle {
             root.to-end = false;
             root.jumping = false;
             root.settled = true;
+            if root.at-bottom { Bridge.tags-seen(); }
         } }
 
     VerticalLayout {
@@ -1051,8 +1055,8 @@ export component Conversation inherits Rectangle {
                         Icon { x: 32px; width: 14px; height: 14px; stroke: Theme.ink; stroke-width: 1.5px; commands: "M 5 9 L 12 16 L 19 9"; }
                     }
                 }
-                if Bridge.can-call: VerticalLayout { alignment: center; IconButton { label: @tr("Telepon"); tint: Theme.ink; icon: Glyphs.phone; clicked => { Bridge.start-call(Bridge.current-id, false); } } }
-                if Bridge.can-call: VerticalLayout { alignment: center; IconButton { label: @tr("Panggilan video"); tint: Theme.ink; icon: Glyphs.film; clicked => { Bridge.start-call(Bridge.current-id, true); } } }
+                if Bridge.can-call && Bridge.settings.voice-calls: VerticalLayout { alignment: center; IconButton { label: @tr("Telepon"); tint: Theme.ink; icon: Glyphs.phone; clicked => { Bridge.start-call(Bridge.current-id, false); } } }
+                if Bridge.can-call && Bridge.settings.video-calls: VerticalLayout { alignment: center; IconButton { label: @tr("Panggilan video"); tint: Theme.ink; icon: Glyphs.film; clicked => { Bridge.start-call(Bridge.current-id, true); } } }
                 VerticalLayout { alignment: center; IconButton { label: @tr("Cari di chat ini"); tint: Theme.ink; icon: "M 11 4 A 7 7 0 1 0 11 18 A 7 7 0 1 0 11 4 M 16 16 L 20.5 20.5"; clicked => { Bridge.open-find(); } } }
                 VerticalLayout {
                     alignment: center;
@@ -1145,11 +1149,17 @@ export component Conversation inherits Rectangle {
                 copy-text(t) => { root.copy-text(t); }
             }
         }
-        composer := Composer { visible: !Bridge.read-only; max-height: Bridge.read-only ? 0px : 1000px; }
+        composer := Composer { visible: !root.closed; max-height: root.closed ? 0px : 1000px; }
+        if Bridge.silent && !Bridge.read-only: Rectangle {
+            height: 56px;
+            background: Theme.panel;
+            Rectangle { y: 0px; height: 1px; background: Theme.line; }
+            Text { x: 16px; width: parent.width - 32px; text: @tr("Hanya admin yang bisa mengirim pesan di grup ini"); color: Theme.muted; font-size: 14px; horizontal-alignment: center; wrap: word-wrap; }
+        }
     }
     if Bridge.selecting: Rectangle {
         y: parent.height - self.height;
-        height: max(composer.height, 60px);
+        height: max(root.foot, 60px);
         background: Theme.panel;
         TouchArea { }
         HorizontalLayout {
@@ -1177,25 +1187,47 @@ export component Conversation inherits Rectangle {
         }
         Rectangle { y: 0px; height: 1px; background: Theme.line; }
     }
-    if Bridge.attachments.length > 0 && !Bridge.read-only: AttachmentPage {
+    if Bridge.attachments.length > 0 && !root.closed: AttachmentPage {
         y: 60px;
-        height: parent.height - 60px - composer.height;
+        height: parent.height - 60px - root.foot;
     }
     // A click beside the emoji closes them.
-    if Bridge.emoji-open && !Bridge.read-only: TouchArea {
-        height: parent.height - composer.height;
+    if Bridge.emoji-open && !root.closed: TouchArea {
+        height: parent.height - root.foot;
         clicked => { Bridge.emoji-open = false; composer.focus-input(); }
     }
-    if Bridge.emoji-open && !Bridge.read-only: EmojiPanel {
+    if Bridge.emoji-open && !root.closed: EmojiPanel {
         x: 10px;
-        y: parent.height - composer.height - self.height - 8px;
+        y: parent.height - root.foot - self.height - 8px;
         width: min(430px, parent.width - 20px);
-        height: min(430px, parent.height - composer.height - 80px);
+        height: min(430px, parent.height - root.foot - 80px);
         picked(e) => { composer.insert(e); }
+    }
+    changed at-bottom => { if root.at-bottom && root.settled { Bridge.tags-seen(); } }
+    if !root.at-bottom && Bridge.tag-count > 0: Rectangle {
+        x: parent.width - 60px;
+        y: parent.height - root.foot - 98px;
+        width: 38px;
+        height: 38px;
+        border-radius: 19px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        IconButton { label: @tr("Ke pesan yang menyebut kamu"); icon: ""; clicked => { Bridge.next-tag(); } }
+        Text { text: "@"; color: Theme.accent; font-size: 18px; font-weight: 700; accessible-role: none; }
+        Rectangle {
+            x: 24px;
+            y: -5px;
+            width: max(18px, tags.preferred-width + 8px);
+            height: 18px;
+            border-radius: 9px;
+            background: Theme.accent;
+            tags := Text { text: Bridge.tag-count; color: Theme.on-accent; font-size: 11px; font-weight: 600; accessible-role: none; }
+        }
     }
     if !root.at-bottom && Bridge.rows.length > 0: Rectangle {
         x: parent.width - 60px;
-        y: parent.height - composer.height - 52px;
+        y: parent.height - root.foot - 52px;
         width: 38px;
         height: 38px;
         border-radius: 19px;

@@ -4,7 +4,7 @@ import { Bridge, CallView, Connection } from "bridge.slint";
 import { Offline } from "chat_list.slint";
 import { Glyphs } from "menu.slint";
 
-component Round inherits Rectangle {
+export component Round inherits Rectangle {
     in property <string> label;
     in property <string> icon;
     in property <color> fill;
@@ -33,7 +33,7 @@ component Round inherits Rectangle {
 component Mute inherits Round {
     property <bool> muted: Bridge.call.muted;
     label: root.muted ? @tr("Nyalakan mikrofon") : @tr("Matikan mikrofon");
-    icon: root.muted ? "M 12 4 A 3 3 0 0 1 15 7 V 11.5 M 9 9 V 11.5 A 3 3 0 0 0 13 14.3 M 6 11.5 A 6 6 0 0 0 15.8 16.2 M 18 11.5 A 6 6 0 0 1 17.6 13.6 M 12 17.5 V 20.5 M 4 4 L 20 20" : "M 12 4 A 3 3 0 0 1 15 7 V 11.5 A 3 3 0 0 1 9 11.5 V 7 A 3 3 0 0 1 12 4 M 6 11.5 A 6 6 0 0 0 18 11.5 M 12 17.5 V 20.5";
+    icon: root.muted ? Glyphs.mic-off : Glyphs.mic;
     clicked => { Bridge.mute-call(!root.muted); }
 }
 
@@ -47,7 +47,7 @@ component Film inherits Round {
 component HangUp inherits Round {
     label: Bridge.call.stage == 0 ? @tr("Tolak") : @tr("Akhiri panggilan");
     fill: #c4314b;
-    icon: "M 3.5 14 C 8 9.5 16 9.5 20.5 14 L 18.5 17 L 15 15.3 V 12.8 C 13 12.2 11 12.2 9 12.8 V 15.3 L 5.5 17 Z";
+    icon: Glyphs.hang-up;
     clicked => { Bridge.end-call(); }
 }
 
@@ -114,6 +114,7 @@ export component CallCard inherits Rectangle {
                 alignment: center;
                 HorizontalLayout {
                     spacing: 8px;
+                    if root.call.stage == 4: VerticalLayout { alignment: center; IconButton { label: @tr("Mikrofon, speaker, dan kamera"); icon: Glyphs.gear; clicked => { Bridge.devices-open = true; } } }
                     if root.call.stage == 4: Mute { fill: root.call.muted ? Theme.ink : Theme.field; ink: root.call.muted ? Theme.panel : Theme.ink; }
                     if root.call.stage == 4 || root.call.camera: Film { fill: Theme.field; ink: Theme.ink; }
                     if root.call.stage == 0 && root.call.can-answer: Round { label: root.call.video ? @tr("Angkat tanpa kamera") : @tr("Angkat"); fill: #14804a; icon: Glyphs.phone; clicked => { Bridge.answer-call(false); } }
@@ -134,8 +135,8 @@ export component CallPage inherits Rectangle {
     accessible-label: @tr("Panggilan video") + ", " + root.call.name;
     init => { keys.focus(); }
     // Once a question above it is answered, keys must not go to the chat behind it.
-    property <int> refocus: Theme.refocus * 2 + (Bridge.asking == 0 ? 0 : 1);
-    changed refocus => { if Bridge.asking == 0 { keys.focus(); } }
+    property <int> refocus: Theme.refocus * 2 + (Bridge.asking == 0 && !Bridge.devices-open ? 0 : 1);
+    changed refocus => { if Bridge.asking == 0 && !Bridge.devices-open { keys.focus(); } }
     TouchArea { }
     keys := FocusScope {
         key-pressed(e) => {
@@ -167,6 +168,8 @@ export component CallPage inherits Rectangle {
                 Text { text: root.call.name; color: white; font-size: 15px; font-weight: 600; overflow: elide; }
                 Text { text: root.call.stage == 4 ? CallTime.state + @tr(" · Terenkripsi end-to-end") : CallTime.state; color: #ffffffb0; font-size: 12.5px; overflow: elide; }
             }
+            IconButton { label: @tr("Mikrofon, speaker, dan kamera"); tint: white; icon: Glyphs.gear; clicked => { Bridge.devices-open = true; } }
+            if root.call.stage == 4: IconButton { label: @tr("Jendela kecil di atas aplikasi lain"); tint: white; icon: Glyphs.small; clicked => { Bridge.open-mini(); } }
             IconButton { label: @tr("Perkecil, sambil chat"); tint: white; icon: "M 10 4 V 10 H 4 M 14 20 V 14 H 20 M 10 10 L 4 4 M 14 14 L 20 20"; clicked => { Bridge.call-small = true; } }
         }
     }

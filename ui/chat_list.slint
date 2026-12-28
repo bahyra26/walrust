@@ -42,6 +42,7 @@ component ChatItem inherits Rectangle {
         { label: @tr("Bisukan…"), action: "mute", icon: Glyphs.mute, hidden: root.chat.muted },
         { label: @tr("Tandai belum dibaca"), action: "unread", icon: Glyphs.unread, hidden: root.chat.marked || root.chat.unread > 0 },
         { label: @tr("Tandai sudah dibaca"), action: "read", icon: Glyphs.select, hidden: !root.chat.marked },
+        { label: root.chat.locked ? @tr("Buka kunci chat") : @tr("Kunci chat"), action: root.chat.locked ? "open" : "lock", icon: Glyphs.lock },
         { label: @tr("Lihat komunitasnya"), action: "community", icon: Glyphs.community, hidden: root.chat.parent == "" },
         { line: true },
         { label: @tr("Hapus chat…"), action: "delete", icon: Glyphs.bin, danger: true },
@@ -63,7 +64,8 @@ component ChatItem inherits Rectangle {
     height: root.chat.parent != "" ? 92px : 76px;
     accessible-role: list-item;
     accessible-label: root.chat.name + ", " + (root.chat.sender != "" ? root.chat.sender + " " : "") + root.chat.preview
-        + (root.chat.unread > 0 ? ", " + root.chat.unread + @tr(" belum dibaca") : "");
+        + (root.chat.unread > 0 ? ", " + root.chat.unread + @tr(" belum dibaca") : "")
+        + (root.chat.tagged ? @tr(", kamu disebut") : "");
     accessible-item-selected: root.selected;
     function open() { root.clicked-first(); if root.chat.roof && root.tree { Bridge.toggle-community(root.chat.id); } else if root.chat.roof { Bridge.open-community(root.chat.id); } else { Bridge.open-chat(root.chat.id); } }
     accessible-action-default => { root.open(); }
@@ -93,6 +95,7 @@ component ChatItem inherits Rectangle {
                 else if action == "delete" { root.ask-delete(root.chat.id); }
                 else if action == "community" { Bridge.open-community(root.chat.parent-id); }
                 else if action == "peek" { Bridge.peek(root.chat.id); }
+                else if action == "lock" || action == "open" { Bridge.lock-chat(root.chat.id, action == "lock"); }
                 else { root.act(action); }
             }
         }
@@ -165,6 +168,16 @@ component ChatItem inherits Rectangle {
                     if root.chat.pinned: VerticalLayout { alignment: center; Icon { width: 15px; height: 15px; commands: "M 9 4 H 15 L 14.5 10 L 17.5 13.5 H 6.5 L 9.5 10 Z M 12 13.5 V 20"; } }
                     if root.chat.marked && root.chat.unread == 0: VerticalLayout { alignment: center; Rectangle { width: 12px; height: 12px; border-radius: 6px; background: Theme.accent; } }
                     if root.tree && root.chat.roof: Icon { width: 16px; height: 16px; commands: root.chat.folded ? "M 9 5 L 16 12 L 9 19" : "M 5 9 L 12 16 L 19 9"; }
+                    if root.chat.tagged: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 20px;
+                            height: 20px;
+                            border-radius: 10px;
+                            background: Theme.accent;
+                            Text { y: 1px; text: "@"; color: Theme.on-accent; font-size: 12px; font-weight: 700; }
+                        }
+                    }
                     if root.chat.unread > 0: Rectangle {
                         width: max(20px, count.preferred-width + 12px);
                         border-radius: 10px;
@@ -339,7 +352,7 @@ export component CommunitySheet inherits Rectangle {
 // Walrust connects again by itself; the button only does not wait for that.
 export component Offline inherits Rectangle {
     property <bool> trying: Bridge.connection == Connection.connecting;
-    height: root.trying ? 40px : 60px;
+    height: root.trying ? 40px : max(60px, words.preferred-height + 16px);
     background: Theme.field;
     accessible-role: groupbox;
     accessible-label: root.trying ? @tr("Menyambungkan…") : @tr("Tidak tersambung");
@@ -352,11 +365,11 @@ export component Offline inherits Rectangle {
             if root.trying: Spinner { width: 18px; height: 18px; stroke: Theme.accent; }
             if !root.trying: Icon { width: 20px; height: 20px; stroke: Theme.danger; commands: "M 3 9 A 13 13 0 0 1 21 9 M 6.5 13 A 8 8 0 0 1 17.5 13 M 12 17.5 V 17.7 M 4 4 L 20 20"; }
         }
-        VerticalLayout {
+        words := VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
             Text { text: root.trying ? @tr("Menyambungkan…") : @tr("Tidak tersambung"); color: Theme.ink; font-size: 13.5px; font-weight: 600; overflow: elide; }
-            if !root.trying: Text { text: @tr("Cek internetmu. Walrust menyambung lagi sendiri."); color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
+            if !root.trying: Text { text: Bridge.trouble; color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
         }
         if !root.trying: VerticalLayout { alignment: center; TextButton { height: 34px; label: @tr("Sambungkan"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.reconnect(); } } }
     }
@@ -428,7 +441,7 @@ export component ChatList inherits Rectangle {
             padding-left: 16px;
             spacing: 10px;
             Text {
-                text: Bridge.filter == 3 ? @tr("Arsip") : Bridge.filter == 4 ? @tr("Pesan berbintang") : Bridge.filter == 5 ? @tr("Saluran") : Bridge.filter == 7 ? @tr("Komunitas") : "Chat";
+                text: Bridge.filter == 3 ? @tr("Arsip") : Bridge.filter == 4 ? @tr("Pesan berbintang") : Bridge.filter == 5 ? @tr("Saluran") : Bridge.filter == 7 ? @tr("Komunitas") : Bridge.filter == 9 ? @tr("Chat terkunci") : "Chat";
                 color: Theme.ink;
                 font-size: 22px;
                 font-weight: 600;
@@ -563,6 +576,30 @@ export component ChatList inherits Rectangle {
             }
         }
         if Bridge.connection != Connection.online: Offline { }
+        // What is in there is not told.
+        if Bridge.filter == 0 && search.text == "" && Bridge.locked-chats > 0: Rectangle {
+            height: 50px;
+            accessible-role: button;
+            accessible-label: @tr("Chat terkunci") + (Bridge.unread-locked > 0 ? ", " + Bridge.unread-locked + @tr(" belum dibaca") : "");
+            accessible-action-default => { Bridge.open-folder(); }
+            Rectangle {
+                x: 8px;
+                width: parent.width - 16px;
+                height: parent.height - 4px;
+                border-radius: 12px;
+                background: folder.has-hover ? Theme.hover : transparent;
+                folder := TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-folder(); } }
+                Icon { x: 26px; width: 21px; height: 21px; commands: Glyphs.lock; }
+                Text { x: 75px; width: parent.width - 125px; height: 100%; vertical-alignment: center; text: @tr("Chat terkunci"); color: Theme.ink; font-size: 15px; font-weight: 600; overflow: elide; accessible-role: none; }
+                if Bridge.unread-locked > 0: Text { x: parent.width - self.width - 14px; height: 100%; vertical-alignment: center; text: Bridge.unread-locked; color: Theme.accent; font-size: 13px; font-weight: 600; accessible-role: none; }
+            }
+        }
+        if Bridge.filter == 9 && search.text == "" && Bridge.chats.length > 0: HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 16px;
+            padding-bottom: 8px;
+            Text { text: @tr("Tertutup lagi begitu kamu ke bagian lain, atau tidak memakai Walrust."); color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+        }
         if Bridge.chats.length == 0 && Bridge.results.length == 0: Text {
             text: search.text != "" ? @tr("Tidak ada yang cocok.")
                 : Bridge.filter == 1 ? @tr("Semua sudah dibaca.")
@@ -570,6 +607,7 @@ export component ChatList inherits Rectangle {
                 : Bridge.filter == 3 ? @tr("Arsip kosong.")
                 : Bridge.filter == 5 ? @tr("Belum mengikuti saluran.\nTempel link saluran di Chat baru untuk mengikutinya.")
                 : Bridge.filter == 4 ? @tr("Belum ada pesan berbintang.")
+                : Bridge.filter == 9 ? @tr("Tidak ada chat terkunci.")
                 : Bridge.filter == 7 ? @tr("Belum ada komunitas.\nKomunitas yang kamu ikuti di HP muncul di sini.")
                 : @tr("Belum ada chat.\nSetelah ditautkan, riwayat dari HP masuk bertahap.");
             color: Theme.muted;

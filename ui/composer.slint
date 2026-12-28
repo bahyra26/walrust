@@ -1,4 +1,5 @@
-import { Theme, IconButton, TextButton, Fine } from "theme.slint";
+import { ListView } from "std-widgets.slint";
+import { Theme, IconButton, TextButton, Fine, Avatar } from "theme.slint";
 import { ActionMenu, Glyphs } from "menu.slint";
 import { CodeBar } from "emoji.slint";
 import { Bridge, ComposerMode } from "bridge.slint";
@@ -57,22 +58,38 @@ export component Composer inherits Rectangle {
 
     layout := VerticalLayout {
         Rectangle { height: 1px; background: Theme.line; }
-        if root.offered > 0: VerticalLayout {
-            padding: 6px;
-            padding-left: 60px;
-            padding-right: 60px;
-            accessible-role: list;
-            accessible-label: @tr("Sebut anggota grup");
-            for name[i] in Bridge.mentions: Rectangle {
-                height: 34px;
-                border-radius: 8px;
-                background: i == root.mention ? Theme.selected : person.has-hover ? Theme.hover : transparent;
-                accessible-role: list-item;
-                accessible-label: name;
-                accessible-item-selected: i == root.mention;
-                accessible-action-default => { root.pick(i); }
-                person := TouchArea { mouse-cursor: pointer; clicked => { root.pick(i); } }
-                Text { x: 12px; width: parent.width - 24px; text: name; color: Theme.ink; font-size: 14px; overflow: elide; }
+        if root.offered > 0: Rectangle {
+            // The sixth is cut, so that one sees there are more.
+            height: min(root.offered, 5.5) * 46px + 8px;
+            people := ListView {
+                y: 4px;
+                height: parent.height - 8px;
+                accessible-role: list;
+                accessible-label: @tr("Sebut anggota grup");
+                property <int> at: root.mention;
+                changed at => { self.ensure-row-visible(self.at, ScrollBehavior.instant); }
+                for who[i] in Bridge.mentions: Rectangle {
+                    height: 46px;
+                    Rectangle {
+                        x: 8px;
+                        width: parent.width - 20px;
+                        border-radius: 8px;
+                        background: i == root.mention ? Theme.selected : person.has-hover ? Theme.hover : transparent;
+                        accessible-role: list-item;
+                        accessible-label: who.name;
+                        accessible-item-selected: i == root.mention;
+                        accessible-action-default => { root.pick(i); }
+                        person := TouchArea { mouse-cursor: pointer; clicked => { root.pick(i); } }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            VerticalLayout { alignment: center; Avatar { width: 32px; height: 32px; chat: who.id; initials: who.initials; tint: who.tint; } }
+                            Text { text: who.name; color: Theme.ink; font-size: 14.5px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                            Text { text: who.number; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                        }
+                    }
+                }
             }
         }
         if root.codes.length > 0: HorizontalLayout {
@@ -295,7 +312,27 @@ export component Composer inherits Rectangle {
                 padding-left: 22px;
                 spacing: 10px;
                 VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.danger; } }
-                Text { horizontal-stretch: 1; text: @tr("Merekam ") + Bridge.recorded-time; color: Theme.ink; font-size: 14.5px; vertical-alignment: center; }
+                // In a narrow window there is room for only one of them.
+                property <bool> tight: root.width < 520px && Bridge.recorded-nothing;
+                Text { text: parent.tight ? @tr("Belum ada suara") : @tr("Merekam ") + Bridge.recorded-time; color: parent.tight ? Theme.danger : Theme.ink; font-size: 14.5px; vertical-alignment: center; overflow: elide; }
+                // The newest sound is at the right.
+                waves := Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    clip: true;
+                    accessible-role: none;
+                    if !Bridge.recorded-nothing: Rectangle {
+                        for level[i] in Bridge.recorded-levels: Rectangle {
+                            x: parent.width - (Bridge.recorded-levels.length - i) * 5px;
+                            y: (parent.height - self.height) / 2;
+                            width: 3px;
+                            height: max(3px, level * 32px);
+                            border-radius: 1.5px;
+                            background: Theme.accent;
+                        }
+                    }
+                    if Bridge.recorded-nothing && root.width >= 520px: Text { x: 0px; width: 100%; height: 100%; vertical-alignment: center; text: @tr("Belum ada suara. Cek mikrofonmu."); color: Theme.danger; font-size: 13.5px; wrap: word-wrap; overflow: elide; }
+                }
                 TextButton { label: @tr("Batal"); clicked => { Bridge.record-cancel(); } }
                 finish := TextButton { label: @tr("Kirim"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.record-send(); } }
             }

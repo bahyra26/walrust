@@ -5,8 +5,8 @@ use crate::film::Latest;
 use crate::h264::{Decoder, Encoder, PACE};
 use crate::model::Picture;
 use image::RgbImage;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use whatsapp_rust::async_channel::{Receiver, Sender, TrySendError, bounded};
 use whatsapp_rust::voip::VideoFrame;
@@ -32,12 +32,24 @@ struct Shared {
     whole: AtomicBool,
 }
 
+type Slot = Arc<Mutex<Option<Camera>>>;
+
+fn held(slot: &Slot) -> MutexGuard<'_, Option<Camera>> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Our camera, coded for the call. It turns off once this is dropped.
-pub struct Eye(Arc<Shared>);
+pub struct Eye {
+    shared: Arc<Shared>,
+    /// Changes when another one is chosen, while what is sent goes on.
+    camera: Slot,
+    turn_on: Box<dyn Fn(i32) -> Camera + Send + Sync>,
+}
 
 impl Drop for Eye {
     fn drop(&mut self) {
-        self.0.stop.store(true, Ordering::Relaxed);
+        self.shared.stop.store(true, Ordering::Relaxed);
+        *held(&self.camera) = None;
     }
 }
 
@@ -45,28 +57,49 @@ impl Eye {
     /// `tell` is called when `mine` has a new picture, and `failed` if there is no camera or
     /// Windows cannot code its pictures.
     pub fn open(
+        webcam: i32,
         mine: Latest,
-        tell: impl Fn() + Send + 'static,
-        failed: impl Fn() + Send + Clone + 'static,
+        tell: impl Fn() + Send + Sync + Clone + 'static,
+        failed: impl Fn() + Send + Sync + Clone + 'static,
     ) -> (Self, Receiver<Vec<u8>>) {
         let without = failed.clone();
-        let camera = Camera::for_call(move |seen| match seen {
-            Some(mut picture) => {
-                mirror(&mut picture);
-                if mine.put(picture) {
-                    tell();
+        let turn_on = move |webcam| {
+            let (mine, tell, without) = (mine.clone(), tell.clone(), without.clone());
+            Camera::for_call(webcam, move |seen| match seen {
+                Some(mut picture) => {
+                    mirror(&mut picture);
+                    if mine.put(picture) {
+                        tell();
+                    }
                 }
-            }
-            None => without(),
-        });
-        Self::watch(move || camera.take(), failed)
+                None => without(),
+            })
+        };
+        let camera: Slot = Arc::new(Mutex::new(Some(turn_on(webcam))));
+        let own = camera.clone();
+        let see = move || held(&own).as_ref().and_then(Camera::take);
+        let (shared, coded) = Self::watch(see, failed);
+        let eye = Self {
+            shared,
+            camera,
+            turn_on: Box::new(turn_on),
+        };
+        (eye, coded)
+    }
+
+    /// Another camera from now on.
+    pub fn see_with(&self, webcam: i32) {
+        let mut camera = held(&self.camera);
+        // Off first: it could be the same one.
+        *camera = None;
+        *camera = Some((self.turn_on)(webcam));
     }
 
     /// Separate from the camera, so that it can be tested without one.
     fn watch(
         see: impl Fn() -> Option<RgbImage> + Send + 'static,
         failed: impl Fn() + Send + 'static,
-    ) -> (Self, Receiver<Vec<u8>>) {
+    ) -> (Arc<Shared>, Receiver<Vec<u8>>) {
         let shared = Arc::new(Shared::default());
         let (out, coded) = bounded(WAITING);
         let own = shared.clone();
@@ -79,11 +112,11 @@ impl Eye {
             });
         // Without a thread the other side sees nothing; the call goes on.
         drop(started);
-        (Self(shared), coded)
+        (shared, coded)
     }
 
     pub fn whole_picture(&self) {
-        self.0.whole.store(true, Ordering::Relaxed);
+        self.shared.whole.store(true, Ordering::Relaxed);
     }
 }
 
@@ -246,14 +279,14 @@ mod tests {
         assert!(seen.rgb[0].abs_diff(200) < 8 && seen.rgb[1].abs_diff(40) < 8);
         // One is asked for in the middle, and comes.
         while coded.try_recv().is_ok() {}
-        eye.whole_picture();
+        eye.whole.store(true, Ordering::Relaxed);
         let whole = |unit: &Vec<u8>| {
             unit.windows(4)
                 .any(|w| w[..3] == [0, 0, 1] && w[3] & 31 == 5)
         };
         assert!((0..15).any(|_| whole(&coded.recv_blocking().unwrap())));
-        // Nothing more once it is dropped.
-        drop(eye);
+        // Nothing more once it is to stop.
+        eye.stop.store(true, Ordering::Relaxed);
         while coded.recv_blocking().is_ok() {}
     }
 

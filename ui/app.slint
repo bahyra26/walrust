@@ -1,18 +1,22 @@
 import { Palette } from "std-widgets.slint";
-import { Theme, TextButton, IconButton, Logo, Check, Icon, Spinner } from "theme.slint";
+import { Theme, TextButton, IconButton, Logo, Check, Icon } from "theme.slint";
 import { Glyphs } from "menu.slint";
-import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, AlbumTile, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
+import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, AlbumTile, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, DeviceRow } from "bridge.slint";
 import { StatusList, StatusHome, StatusWriter, StatusFiles, StatusViewer } from "status.slint";
 import { CallCard, CallPage, CallList, CallTime } from "call.slint";
-import { LockScreen } from "lock.slint";
+import { DeviceSheet } from "devices.slint";
+import { MiniCall } from "mini.slint";
+import { LockScreen, FolderAsks, LockForm } from "lock.slint";
 import { ChatList, CommunityPanel, CommunitySheet } from "chat_list.slint";
 import { Conversation, StickerPeek } from "conversation.slint";
 import { Login } from "login.slint";
+import { Loading } from "loading.slint";
 import { Forward } from "forward.slint";
 import { Viewer } from "viewer.slint";
 import { SettingsPage, ShortcutsPage } from "settings.slint";
 import { Rail } from "rail.slint";
 import { InfoPage, SharedPage, ContactPage, MembersPage } from "info.slint";
+import { RulesPage } from "rules.slint";
 import { StartPage, PickPage, PollPage, DigestPage } from "pages.slint";
 import { PeekHint, PeekPage } from "peek.slint";
 import { FilmPage } from "film.slint";
@@ -20,7 +24,7 @@ import { PaperPage } from "paper.slint";
 import { MakerPage, CameraPage, VotesPage, NewCommunityPage } from "extras.slint";
 import { AskPage, PlacePage, EventPage } from "places.slint";
 
-export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, Palette }
+export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, DeviceRow, CallTime, MiniCall, Palette }
 
 export component Tray inherits SystemTrayIcon {
     in property <int> unread;
@@ -167,7 +171,7 @@ export component AppWindow inherits Window {
     property <bool> talking: Bridge.calling && Bridge.call.stage == 4;
     changed talking => { CallTime.seconds = 0; }
     Timer { interval: 1s; running: root.talking; triggered => { CallTime.seconds += 1; } }
-    Timer { interval: 200ms; running: Bridge.recording || (Bridge.playing-id >= 0 && !Bridge.paused); triggered => { Bridge.tick(); } }
+    Timer { interval: Bridge.recording ? 100ms : 200ms; running: Bridge.recording || (Bridge.playing-id >= 0 && !Bridge.paused); triggered => { Bridge.tick(); } }
     clipboard := TextInput { x: -100px; width: 1px; height: 1px; opacity: 0; single-line: false; accessible-role: none; }
 
     function search() { if Bridge.filter == 6 || Bridge.filter == 8 { Bridge.set-filter(0); } Bridge.close-settings(); Bridge.close-community(); chats.focus-search(); }
@@ -244,7 +248,7 @@ export component AppWindow inherits Window {
             x: root.narrow ? 0px : chats.x + chats.width + 1px;
             width: root.width - self.x - (Bridge.info-open && root.beside ? root.side-width : 0px);
             show-back: root.narrow;
-            covered: Bridge.locked || !Bridge.lock-known || root.filmed || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.making-event || Bridge.asking > 0 || Bridge.attachments.length > 0 || Bridge.sticker-open;
+            covered: Bridge.locked || !Bridge.lock-known || root.filmed || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.rules-open || Bridge.making-event || Bridge.asking > 0 || Bridge.folder-asks || Bridge.devices-open || Bridge.lock-form > 0 || Bridge.attachments.length > 0 || Bridge.sticker-open;
             ask-revoke(r) => { root.revoke-all = Bridge.rows[r].mine; Bridge.ask-revoke(r); root.confirm-revoke = true; }
             copy-text(t) => { root.copy(t); }
             ask-delete-selected => { root.confirm-selected = true; }
@@ -321,6 +325,7 @@ export component AppWindow inherits Window {
         if Bridge.sticker-open: StickerPeek { }
         if Bridge.forwarding: Forward { }
         if Bridge.members-open: MembersPage { }
+        if Bridge.rules-open: RulesPage { }
         if Bridge.shared-open: SharedPage { }
         if Bridge.pick-open: PickPage { }
         if Bridge.contact-open: ContactPage { }
@@ -358,21 +363,13 @@ export component AppWindow inherits Window {
             Text { text: @tr("Lepas untuk dikirim ke ") + Bridge.current-name; color: Theme.ink; font-size: 18px; font-weight: 600; }
         }
         if Bridge.digest-open: DigestPage { copy-text(t) => { root.copy(t); } }
+        if Bridge.folder-asks: FolderAsks { }
+        if Bridge.lock-form > 0: LockForm { }
         if root.filmed: CallPage { }
-        if Bridge.calling && !root.filmed: CallCard { y: 12px; width: min(420px, root.width - 32px); }
+        if Bridge.calling && !root.filmed: CallCard { y: 12px; width: min(460px, root.width - 32px); }
+        if Bridge.devices-open && Bridge.calling: DeviceSheet { }
         // Above a call: it can ask for the camera.
         if Bridge.asking > 0: AskPage { }
-        // Covers the still empty lists right after linking.
-        if Bridge.loading-chats && Bridge.connection != Connection.logged-out: Rectangle {
-            background: Theme.canvas;
-            TouchArea { }
-            VerticalLayout {
-                alignment: center;
-                spacing: 16px;
-                HorizontalLayout { alignment: center; Rectangle { width: 48px; height: 48px; Spinner { } } }
-                Text { text: @tr("Memuat chat kamu…"); color: Theme.ink; font-size: 16px; horizontal-alignment: center; }
-            }
-        }
         if Bridge.error != "": Rectangle {
             y: Bridge.calling ? 96px : 12px;
             width: min(480px, root.width - 32px);
@@ -423,6 +420,7 @@ export component AppWindow inherits Window {
         }
     }
     if Bridge.locked || !Bridge.lock-known: LockScreen { ask-log-out => { root.confirm-log-out = true; } }
+    if !Bridge.ready && Bridge.connection != Connection.logged-out: Loading { }
     if root.confirm-log-out: Confirm {
         title: @tr("Keluar dari Walrust?");
         body: @tr("Perangkat ini dilepas dari WhatsApp, dan semua chat yang tersimpan di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi.");

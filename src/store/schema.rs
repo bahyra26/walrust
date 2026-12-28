@@ -235,6 +235,15 @@ DELETE FROM avatars WHERE length(jpeg) = 0
     AND (id IN (SELECT parent FROM chats) OR id IN (SELECT id FROM chats WHERE community = 1));
 ",
     "
+-- The people mentioned in the draft: a line with the address and the name for each.
+ALTER TABLE chats ADD COLUMN draft_mentions TEXT NOT NULL DEFAULT '';
+-- What a group allows its members, as in `model::Rules`.
+ALTER TABLE chats ADD COLUMN rules INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
+-- For the chats that are locked on the phone already.
+INSERT OR IGNORE INTO todo SELECT 'resync' WHERE EXISTS (SELECT 1 FROM chats);
+",
+    "
 -- Answers to a status are told apart, also once the status is gone.
 ALTER TABLE messages ADD COLUMN to_status INTEGER NOT NULL DEFAULT 0;
 UPDATE messages SET to_status = 1
@@ -242,8 +251,28 @@ UPDATE messages SET to_status = 1
 ",
 ];
 
+/// The Linux port once ran its step for the status answers, the last one here, where
+/// `MIGRATIONS` now has the one before it. Such a database gets what it missed.
+fn catch_up(db: &mut Connection, done: u32) -> Result<u32> {
+    let ours = MIGRATIONS.len() as u32 - 1;
+    let has = |table: &str, column: &str| {
+        db.prepare("SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2")?
+            .exists([table, column])
+    };
+    if done != ours || !has("messages", "to_status")? || has("chats", "draft_mentions")? {
+        return Ok(done);
+    }
+    let tx = db.transaction()?;
+    tx.execute_batch(MIGRATIONS[ours as usize - 1])?;
+    let all = ours + 1;
+    tx.pragma_update(None, "user_version", all)?;
+    tx.commit()?;
+    Ok(all)
+}
+
 pub fn migrate(db: &mut Connection) -> Result<()> {
     let done: u32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let done = catch_up(db, done)?;
     for (version, sql) in (1u32..).zip(MIGRATIONS).skip(done as usize) {
         let tx = db.transaction()?;
         tx.execute_batch(sql)?;

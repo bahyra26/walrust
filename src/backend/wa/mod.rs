@@ -7,9 +7,10 @@ mod cards;
 mod communities;
 mod contacts;
 mod files;
-mod groups;
+pub(super) mod groups;
 mod helper;
 mod ingest;
+mod net;
 mod outbox;
 mod polls;
 mod status;
@@ -23,22 +24,21 @@ use crate::lang::t;
 use crate::media;
 use crate::model::{
     ChatAction, Command, Connection, Info, Kind, Media, Member, Mention, Message, MessageKey,
-    NewMessage, Picture, Preview, STATUS, Status, UiUpdate, Update,
+    NewMessage, Picture, Preview, STATUS, Status, Trouble, UiUpdate, Update,
 };
 use crate::say;
-use crate::store::{Avatar, Store, mention_token};
+use crate::store::{Avatar, Store, mention_token, replace_word};
 use groups::change_group;
 use ingest::{Effects, Ingest};
 use outbox::{Change, Job, Quoted};
 use rusqlite::Result;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::time::{Instant, timeout};
-use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::types::events::ConnectFailureReason;
 use whatsapp_rust::wacore::store::device::DevicePropsOverride;
@@ -59,6 +59,20 @@ const MISSED_PAUSE: Duration = Duration::from_secs(2);
 const RECONNECT_PAUSE: Duration = Duration::from_secs(10);
 /// After this it is said again that there is no connection.
 const RECONNECT_WAIT: Duration = Duration::from_secs(8);
+/// How often the network is looked at while there is no connection.
+const LOOK_AROUND: Duration = Duration::from_secs(4);
+/// Most connections come back sooner than this, so only then it is told why there is none.
+const PATIENCE: Duration = Duration::from_secs(15);
+/// The library waits up to 15 minutes between its tries, which is meant for a server that
+/// turns us away. While no server answers at all, it is asked to try again after this.
+const HURRY: Duration = Duration::from_secs(45);
+/// Before a session that ended for no known reason starts again, each time longer.
+const AGAIN: [u64; 5] = [5, 20, 60, 120, 300];
+/// An app that was just closed, or replaced by a new version, may need a moment to let go
+/// of its data.
+const LET_GO: Duration = Duration::from_secs(5);
+/// Between two tries to open the data.
+const REOPEN: Duration = Duration::from_secs(5);
 const PURGE_INTERVAL: Duration = Duration::from_secs(60);
 /// How long the list of our groups holds; changes are told anyway.
 const GROUPS_FRESH: Duration = Duration::from_secs(60 * 60);
@@ -87,12 +101,14 @@ impl Backend for WaBackend {
             .enable_all()
             .build();
         let result = match &runtime {
-            Ok(runtime) => runtime.block_on(run(&self.folder, commands, &updates)),
+            Ok(runtime) => {
+                runtime.block_on(keep_running(&self.folder, commands, &updates));
+                Ok(())
+            }
             Err(e) => Err(e.to_string()),
         };
         if let Err(e) = result {
-            updates(UiUpdate::Connection(Connection::Offline));
-            updates(UiUpdate::Error(e));
+            updates(UiUpdate::NotStarted(e));
         }
         if let Ok(runtime) = runtime {
             runtime.shutdown_timeout(Duration::from_secs(2));
@@ -191,16 +207,81 @@ async fn delete_session(folder: &Path) -> std::io::Result<()> {
     }
 }
 
-async fn run(
+/// What the user asked for. While the data cannot be opened it waits here.
+struct Orders {
+    held: VecDeque<Command>,
+    next: mpsc::UnboundedReceiver<Command>,
+}
+
+impl Orders {
+    /// `None` once the window is closed.
+    async fn recv(&mut self) -> Option<Command> {
+        match self.held.pop_front() {
+            Some(command) => Some(command),
+            None => self.next.recv().await,
+        }
+    }
+
+    /// Waits until the user asks to try again, or for `time`. Returns whether the window
+    /// is still open.
+    async fn pause(&mut self, time: Duration) -> bool {
+        let until = Instant::now() + time;
+        loop {
+            match tokio::time::timeout_at(until, self.next.recv()).await {
+                Ok(Some(Command::Reconnect)) | Err(_) => return true,
+                Ok(Some(command)) => self.held.push_back(command),
+                Ok(None) => return false,
+            }
+        }
+    }
+}
+
+/// Whatever keeps the data from being opened can pass, so it is tried again until the
+/// window is closed.
+async fn keep_running(
     folder: &Path,
-    mut commands: mpsc::UnboundedReceiver<Command>,
+    commands: mpsc::UnboundedReceiver<Command>,
     updates: &Updates,
-) -> Result<(), String> {
+) {
+    let mut orders = Orders {
+        held: VecDeque::new(),
+        next: commands,
+    };
+    let mut told = String::new();
+    while let Err(problem) = run(folder, &mut orders, updates).await {
+        updates(UiUpdate::Connection(Connection::Offline(Trouble::Unknown)));
+        if problem != told {
+            told.clone_from(&problem);
+            updates(UiUpdate::NotStarted(problem));
+        }
+        if !orders.pause(REOPEN).await {
+            break;
+        }
+    }
+}
+
+/// Waits a moment for a Walrust that is just closing.
+async fn lock_soon(folder: &Path, wait: Duration) -> Result<std::fs::File, String> {
+    let until = Instant::now() + wait;
+    loop {
+        match lock(folder) {
+            Ok(lock) => return Ok(lock),
+            Err(_) if Instant::now() < until => {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            Err(_) => {
+                return Err(
+                    t("Walrust sudah terbuka di jendela lain. Tutup salah satunya.").into(),
+                );
+            }
+        }
+    }
+}
+
+async fn run(folder: &Path, commands: &mut Orders, updates: &Updates) -> Result<(), String> {
     adopt_old_data(folder)?;
     std::fs::create_dir_all(folder).map_err(|e| say!("Folder data tidak bisa dibuat: {e}", e))?;
-    let _lock = lock(folder).map_err(|_| {
-        t("Walrust sudah terbuka di jendela lain. Tutup salah satunya.").to_string()
-    })?;
+    let _lock = lock_soon(folder, LET_GO).await?;
     crate::vault::unlock(folder)?;
     let database = |e: rusqlite::Error| say!("Riwayat chat tidak bisa dibuka: {e}", e);
     let mut store = Store::open(&folder.join("messages.db")).map_err(database)?;
@@ -218,13 +299,14 @@ async fn run(
         // The menu draws a person instead if this fails.
         let _ = photo_of(&other, &number);
     }
-    let mut doubted = false;
+    let mut past = Past::default();
     loop {
-        let end = session(folder, &mut store, &mut commands, updates, doubted).await?;
-        doubted = end == End::Doubted;
+        let end = session(folder, &mut store, commands, updates, &mut past).await?;
+        past.doubted = end == End::Doubted;
+        past.outdated = end == End::Outdated;
         match end {
             End::Closed => return Ok(()),
-            End::Restart | End::Doubted => {}
+            End::Restart | End::Doubted | End::Outdated => {}
             End::LoggedOut => {
                 let failed = |e: String| {
                     say!(
@@ -268,6 +350,23 @@ enum End {
     LoggedOut,
     /// WhatsApp says we are logged out. All data goes with that, so it is asked again.
     Doubted,
+    /// WhatsApp says our version is too old, so the current one is looked up first.
+    Outdated,
+}
+
+/// What a session has to know about those before it.
+#[derive(Clone, Debug, Default)]
+struct Past {
+    /// WhatsApp said that we are logged out, and we are asking once more.
+    doubted: bool,
+    /// WhatsApp wanted a newer version, and we come with the current one.
+    outdated: bool,
+    /// Sessions in a row that ended for no known reason.
+    ends: usize,
+    /// When the user last asked to connect at once.
+    pushed: Option<Instant>,
+    /// The number to link with, once WhatsApp talks to us.
+    number: Option<crate::model::Secret>,
 }
 
 /// What reaches the engine from the network, in order.
@@ -293,6 +392,8 @@ pub(crate) enum From {
     Decoded(i64, Option<Picture>),
     /// The user asked to connect some time ago.
     StillAway,
+    /// The library stopped for good; it connects no more in this session.
+    Ended,
     /// What the page of a link says, if anything.
     Looked(String, Option<Preview>),
     Carded(MessageKey, Preview),
@@ -355,6 +456,8 @@ pub(crate) enum From {
     /// The name of a downloaded sound of a sticker, or `None` if that failed.
     SoundFetched(i64, Option<String>),
     Group(Box<whatsapp_rust::GroupMetadata>),
+    /// Who asked to join this group, and their numbers.
+    Requests(String, Vec<(Jid, Option<Jid>)>),
     /// Several, and the sizes of those that are too large to be told in full.
     ManyGroups(Vec<whatsapp_rust::GroupMetadata>, Vec<(String, u32)>),
     /// Whether WhatsApp confirmed that this device was unlinked.
@@ -458,12 +561,11 @@ fn unpack_history(events: std::sync::mpsc::Receiver<Arc<Event>>, out: mpsc::Send
 async fn session(
     folder: &Path,
     store: &mut Store,
-    commands: &mut mpsc::UnboundedReceiver<Command>,
+    commands: &mut Orders,
     updates: &Updates,
-    doubted: bool,
+    past: &mut Past,
 ) -> Result<End, String> {
-    updates(UiUpdate::Connection(Connection::Connecting));
-    let path = folder.join(SESSION);
+    let path = folder.join(PERSONAL[0]);
     let path = path
         .to_str()
         .ok_or(t("Nama folder data tidak didukung."))?
@@ -473,22 +575,29 @@ async fn session(
         .await
         .map_err(|e| failed(e.to_string()))?;
     let (inbox, mut from) = mpsc::unbounded_channel();
-    let bot = Bot::builder()
+    let way = Arc::new(net::Way::default());
+    let mut builder = Bot::builder()
         .with_backend(sessions)
+        .with_transport_factory(net::transport(&way))
+        .with_http_client(net::Http::new(folder.to_owned()))
         .with_inbound_durability_hook(Hook(inbox.clone()))
         .with_event_handler(Forward(inbox.clone()))
         // Appearing online all day would silence the phone's notifications.
         .with_presence_policy(whatsapp_rust::PresencePolicy::Manual)
         // The name in the list of linked devices on the phone.
-        .with_device_props(DevicePropsOverride::new().with_os(DEVICE_NAME))
-        .build()
-        .await
-        .map_err(|e| failed(e.to_string()))?;
+        .with_device_props(DevicePropsOverride::new().with_os(DEVICE_NAME));
+    if past.outdated
+        && let Some(version) = net::newest_version(folder.to_owned()).await
+    {
+        builder = builder.with_version(version);
+    }
+    let bot = builder.build().await.map_err(|e| failed(e.to_string()))?;
     let client = bot.client();
     let released = client.store_release();
-    if client.pn().is_none() {
-        updates(UiUpdate::Connection(Connection::LoggedOut));
-    }
+    updates(UiUpdate::Connection(match client.pn() {
+        Some(_) => Connection::Connecting,
+        None => Connection::LoggedOut,
+    }));
     let (jobs, queue) = mpsc::unbounded_channel();
     let worker = tokio::spawn(outbox::run(client.clone(), queue, inbox.clone()));
     let (wanted, faces) = mpsc::unbounded_channel();
@@ -503,7 +612,7 @@ async fn session(
     let mut engine = Engine::new(store, updates);
     engine.folder = media_folder(folder);
     engine.home = folder.to_owned();
-    engine.doubted = doubted;
+    engine.past = past.clone();
     engine.load_ai();
     engine.describe_stickers().map_err(|e| e.to_string())?;
     // Left behind if the app was closed while looking at updates.
@@ -514,16 +623,24 @@ async fn session(
         unrolling: Arc::new(Semaphore::new(2)),
         jobs,
         avatars: wanted,
-        inbox,
+        inbox: inbox.clone(),
         history: history_events,
+        way,
     });
     // Known before there is a connection.
     engine.show_me().map_err(|e| e.to_string())?;
     engine.emoji_font(None);
-    let handle = bot.spawn();
+    let mut handle = bot.spawn();
+    let mut over = false;
     let end = loop {
         let next = engine.next_tick();
         let result = tokio::select! {
+            _ = &mut handle, if !over => {
+                over = true;
+                // After what it still told, which can say why.
+                let _ = inbox.send(From::Ended);
+                Ok(())
+            }
             command = commands.recv() => match command {
                 Some(command) => engine.command(command),
                 None => break End::Closed,
@@ -546,6 +663,7 @@ async fn session(
     // Nobody would take a call from the screen, or end it, after this.
     engine.hang_up();
     engine.stop_ringing();
+    *past = engine.past.clone();
     // Unanswered batches fail here, so WhatsApp delivers them again next time.
     drop((from, history));
     engine.network = None;
@@ -566,6 +684,7 @@ struct Network {
     avatars: mpsc::UnboundedSender<avatars::Wanted>,
     inbox: mpsc::UnboundedSender<From>,
     history: std::sync::mpsc::Sender<Arc<Event>>,
+    way: Arc<net::Way>,
     /// A decoded photo can take 100 MB for a moment, so only a few at a time.
     decoding: Arc<Semaphore>,
     /// The same for stickers that move.
@@ -581,8 +700,7 @@ struct Engine<'a> {
     online: bool,
     focused: bool,
     logging_out: bool,
-    /// WhatsApp said that we are logged out, and we are asking once more.
-    doubted: bool,
+    past: Past,
     /// How far WhatsApp's clock is ahead of this PC's, in seconds.
     clock_skew: i64,
     changed: BTreeSet<String>,
@@ -603,10 +721,24 @@ struct Engine<'a> {
     /// Photos and documents.
     folder: PathBuf,
     fetching: HashMap<i64, Vec<Then>>,
-    /// WhatsApp turned this account away; only the user can change that.
-    refused: bool,
-    /// When the user last asked to connect at once.
-    pushed: Option<Instant>,
+    /// Why WhatsApp ended the session, if only the user can change that.
+    stopped: Option<Trouble>,
+    /// The library stopped for good: only another session can connect.
+    over: bool,
+    /// A code for the phone was shown, so WhatsApp talks to us.
+    codes_there: bool,
+    /// They ran out; the user asks for more.
+    codes_over: bool,
+    /// When another session is to start by itself.
+    again_at: Option<Instant>,
+    /// Since when there is no connection, and what was told about that.
+    away_since: Instant,
+    told: Option<Connection>,
+    /// When to look at the network again, and how it was the last time.
+    look_at: Instant,
+    way_out: Option<[Option<std::net::IpAddr>; 2]>,
+    /// When the library was last asked to hurry.
+    hurried: Instant,
     /// The last link that was looked up while writing, and its card.
     looked: Option<(String, Option<Preview>)>,
     /// Counts what is looked up, so that an answer that comes too late is dropped.
@@ -664,7 +796,7 @@ impl<'a> Engine<'a> {
             online: false,
             focused: false,
             logging_out: false,
-            doubted: false,
+            past: Past::default(),
             clock_skew: 0,
             changed: BTreeSet::new(),
             shown_at: now,
@@ -679,8 +811,16 @@ impl<'a> Engine<'a> {
             folder: PathBuf::new(),
             wants_account: false,
             fetching: HashMap::new(),
-            refused: false,
-            pushed: None,
+            stopped: None,
+            over: false,
+            codes_there: false,
+            codes_over: false,
+            again_at: None,
+            away_since: now,
+            told: None,
+            look_at: now + LOOK_AROUND,
+            way_out: None,
+            hurried: now,
             looked: None,
             looking: Default::default(),
             no_card: false,
@@ -772,6 +912,8 @@ impl<'a> Engine<'a> {
             .chain([self.purge_at])
             .chain((!self.missed.is_empty()).then_some(self.missed_at))
             .chain((self.online && !self.regroup.is_empty()).then_some(self.regroup_at))
+            .chain((!self.online).then_some(self.look_at))
+            .chain(self.again_at)
             .min()
             .unwrap_or(self.purge_at)
     }
@@ -784,6 +926,15 @@ impl<'a> Engine<'a> {
         }
         if !self.missed.is_empty() && at >= self.missed_at {
             self.tell_missed()?;
+        }
+        if !self.online && at >= self.look_at {
+            self.look_at = at + LOOK_AROUND;
+            let reached = self.network.as_ref().is_some_and(|n| n.way.take_reached());
+            self.look_around(at, net::way_out(), reached);
+        }
+        if self.again_at.is_some_and(|t| at >= t) {
+            self.again_at = None;
+            self.end.get_or_insert(End::Restart);
         }
         if self.online && !self.regroup.is_empty() && at >= self.regroup_at {
             self.fetch_groups();
@@ -904,9 +1055,17 @@ impl<'a> Engine<'a> {
     /// how many there are if that would be a lot.
     fn tell_missed(&mut self) -> Result<()> {
         let mut latest: Vec<(MessageKey, usize)> = vec![];
+        let mut tagged = HashSet::new();
         for key in std::mem::take(&mut self.missed) {
             let key = self.current_key(key)?;
+            let tags_me = self.store.message(&key)?.is_some_and(|m| m.tags_me);
+            // One that mentions us matters more than those after it.
+            let kept = !tags_me && tagged.contains(&key.chat);
+            if tags_me {
+                tagged.insert(key.chat.clone());
+            }
             match latest.iter_mut().find(|(k, _)| k.chat == key.chat) {
+                Some(found) if kept => found.1 += 1,
                 Some(found) => *found = (key, found.1 + 1),
                 None => latest.push((key, 1)),
             }
@@ -914,7 +1073,8 @@ impl<'a> Engine<'a> {
         // Read on the phone in the meantime, or not to be told.
         let mut told = vec![];
         for (key, count) in latest {
-            if self.store.unread(&key.chat)? > 0 && !self.is_quiet(&key.chat)? {
+            let loud = tagged.contains(&key.chat) || !self.is_quiet(&key.chat)?;
+            if self.store.unread(&key.chat)? > 0 && loud {
                 told.push((key, count));
             }
         }
@@ -936,14 +1096,14 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    /// Tells the UI about a new message, unless its chat is muted.
+    /// Tells the UI about a new message, unless its chat is muted and it does not mention us.
     fn arrived(&self, key: &MessageKey) -> Result<()> {
         // The chat may have moved to another id in the same batch.
         let key = self.current_key(key.clone())?;
         let Some(message) = self.store.message(&key)? else {
             return Ok(());
         };
-        if message.revoked || self.is_quiet(&key.chat)? {
+        if message.revoked || !message.tags_me && self.is_quiet(&key.chat)? {
             return Ok(());
         }
         (self.updates)(UiUpdate::Arrived {
@@ -1028,9 +1188,10 @@ impl<'a> Engine<'a> {
             From::Decoded(row, None) => (self.updates)(UiUpdate::PictureFailed(row)),
             From::StillAway => {
                 if !self.online && !self.logging_out {
-                    (self.updates)(UiUpdate::Connection(Connection::Offline));
+                    self.tell_away();
                 }
             }
+            From::Ended => self.ended(),
             From::Looked(url, card) => {
                 if let Some(card) = &card {
                     (self.updates)(UiUpdate::Card(card.clone()));
@@ -1159,6 +1320,7 @@ impl<'a> Engine<'a> {
             From::SoundFetched(row, file) => self.sound_fetched(row, file)?,
             From::Group(group) => self.groups_told(vec![*group], vec![])?,
             From::ManyGroups(groups, sizes) => self.groups_told(groups, sizes)?,
+            From::Requests(chat, people) => self.requests_told(chat, people)?,
             From::LoggedOut(confirmed) => {
                 if !confirmed {
                     self.error(
@@ -1193,36 +1355,65 @@ impl<'a> Engine<'a> {
                         names: vec![],
                     });
                 }
+                self.away_since = Instant::now();
+                self.look_at = self.away_since;
                 if !self.logging_out {
-                    (self.updates)(UiUpdate::Connection(Connection::Offline));
+                    self.show(Connection::Connecting);
                 }
             }
             // While logging out ourselves, wait for the result of that instead.
             Event::LoggedOut(info) if !self.logging_out => self.sent_away(info.reason)?,
-            Event::PairingQrCode(qr) => (self.updates)(UiUpdate::PairingQr(qr.code.clone())),
-            Event::PairingQrCodesExhausted(_) => (self.updates)(UiUpdate::PairingExpired),
-            Event::PairingCode(pair) => {
-                (self.updates)(UiUpdate::PairingCode(pair.code.clone()));
+            Event::PairingQrCode(qr) => {
+                (self.codes_there, self.codes_over) = (true, false);
+                self.told = None;
+                self.answered();
+                (self.updates)(UiUpdate::PairingQr(qr.code.clone()));
+                if let Some(number) = self.past.number.take() {
+                    self.link_number(number);
+                }
             }
-            Event::PairingCodeError(e) => {
-                (self.updates)(UiUpdate::PairingCode(String::new()));
-                self.error(&say!("Kode tidak bisa diminta: {e}", e = e.error));
+            Event::PairingQrCodesExhausted(_) => {
+                self.codes_over = true;
+                (self.updates)(UiUpdate::PairingExpired);
             }
             Event::PairSuccess(_) => {
-                (self.updates)(UiUpdate::Linked);
+                self.told = Some(Connection::Connecting);
                 (self.updates)(UiUpdate::Connection(Connection::Connecting));
+                (self.updates)(UiUpdate::Linked);
+            }
+            Event::PairingCode(c) => (self.updates)(UiUpdate::LinkCode(c.code.clone())),
+            Event::PairingCodeRefresh(_) => (self.updates)(UiUpdate::LinkCodeFailed(
+                t("Kode ini tidak berlaku lagi. Minta kode baru.").into(),
+            )),
+            Event::PairingCodeError(e) => {
+                use whatsapp_rust::pair_code::PairCodeRejection as Said;
+                let why = match e.rejection {
+                    Some(Said::FeatureNotAvailable | Said::Forbidden) => {
+                        t("Nomor ini belum bisa ditautkan dengan kode. Pakai kode QR.")
+                    }
+                    Some(r) if r.is_throttled() => t(
+                        "Nomornya tidak dikenali WhatsApp, atau terlalu sering minta kode. Cek nomornya, atau tunggu beberapa menit.",
+                    ),
+                    _ => t("Kode belum bisa dibuat. Coba lagi, atau pakai kode QR."),
+                };
+                (self.updates)(UiUpdate::LinkCodeFailed(why.into()));
             }
             Event::PairError(_) => self.error("HP belum berhasil ditautkan. Scan kodenya lagi."),
             Event::QrScannedWithoutMultidevice(_) => {
                 self.error("WhatsApp di HP terlalu lama. Perbarui dulu, lalu scan lagi.");
             }
-            Event::ClientOutdated(_) => {
-                self.error("WhatsApp menolak versi ini. Pakai Walrust versi terbaru.");
+            Event::ClientOutdated(_) => self.stopped = Some(Trouble::Outdated),
+            Event::TemporaryBan(_) => {
+                self.stopped = Some(Trouble::Refused);
+                self.error(
+                    "WhatsApp memblokir nomor ini untuk sementara. Tutup Walrust dan cek WhatsApp di HP.",
+                );
             }
-            Event::TemporaryBan(_) => self.error(
-                "WhatsApp memblokir nomor ini untuk sementara. Tutup Walrust dan cek WhatsApp di HP.",
-            ),
+            Event::ConnectFailure(f) if f.reason == ConnectFailureReason::TempBanned => {
+                self.stopped = Some(Trouble::Refused);
+            }
             Event::StreamReplaced(_) => {
+                self.stopped = Some(Trouble::Replaced);
                 self.error("Sesi ini dipakai aplikasi lain, jadi Walrust terputus.");
             }
             // Anything the hook already stored is skipped.
@@ -1230,7 +1421,8 @@ impl<'a> Engine<'a> {
                 self.ingest(|i| batch.iter().try_for_each(|m| i.live(m)))?;
             }
             Event::UndecryptableMessage(m) => self.ingest(|i| i.undecryptable(&m.info))?,
-            Event::HistorySync(_) => {
+            Event::HistorySync(sync) => {
+                (self.updates)(UiUpdate::History(sync.progress()));
                 if let Some(n) = &self.network {
                     let _ = n.history.send(event.clone());
                 }
@@ -1251,7 +1443,12 @@ impl<'a> Engine<'a> {
             Event::Receipt(r) => self.receipt(r)?,
             Event::IncomingCall(call) => self.call(call)?,
             Event::CallLogSync(c) => {
-                self.past_call(Some(&c.call_id), Some(&c.call_creator_jid), c.from_me, &c.record)?;
+                self.past_call(
+                    Some(&c.call_id),
+                    Some(&c.call_creator_jid),
+                    c.from_me,
+                    &c.record,
+                )?;
             }
             Event::CallLogHistory(c) => {
                 let mine = c.from_me == Some(true);
@@ -1344,10 +1541,19 @@ impl<'a> Engine<'a> {
                     .set_archived(&chat, a.action.archived == Some(true))?;
                 self.changed.insert(chat);
             }
+            Event::LockChatUpdate(l) => {
+                let chat = self.known_chat(&l.jid)?;
+                self.store
+                    .set_chat_locked(&chat, l.action.locked == Some(true))?;
+                self.changed.insert(chat);
+            }
             Event::StarUpdate(s) => {
                 let who = s.participant_jid.as_ref();
                 let key = self.key(&s.chat_jid, who, s.from_me, &s.message_id)?;
-                if self.store.set_starred(&key, s.action.starred == Some(true))? {
+                if self
+                    .store
+                    .set_starred(&key, s.action.starred == Some(true))?
+                {
                     self.changed.insert(key.chat);
                 }
             }
@@ -1399,13 +1605,13 @@ impl<'a> Engine<'a> {
     /// only for reasons that mean it: everything here is deleted then.
     fn sent_away(&mut self, reason: ConnectFailureReason) -> Result<()> {
         self.online = false;
-        self.refused = true;
         if reason != ConnectFailureReason::LoggedOut {
-            (self.updates)(UiUpdate::Connection(Connection::Offline));
+            self.stopped = Some(Trouble::Refused);
+            self.show(Connection::Offline(Trouble::Refused));
             self.error(
-                "WhatsApp menolak akun ini untuk sementara. Chat di PC ini tetap disimpan. Cek WhatsApp di HP, lalu buka ulang Walrust.",
+                "WhatsApp menolak akun ini untuk sementara. Chat di PC ini tetap disimpan. Cek WhatsApp di HP, lalu coba sambungkan lagi.",
             );
-        } else if self.doubted {
+        } else if self.past.doubted {
             self.error(
                 "Perangkat ini dikeluarkan lewat HP atau oleh WhatsApp, jadi datanya di PC ini dihapus.",
             );
@@ -1414,6 +1620,115 @@ impl<'a> Engine<'a> {
             self.end = Some(End::Doubted);
         }
         Ok(())
+    }
+
+    /// Asks for the code to type on the phone. The one before is of no use then.
+    fn link_number(&self, number: crate::model::Secret) {
+        self.ask(|client| async move {
+            client.cancel_pair_code().await;
+            let options = whatsapp_rust::pair_code::PairCodeOptions {
+                phone_number: number.0,
+                ..Default::default()
+            };
+            // Events tell how it went.
+            let _ = client.pair_with_code(options).await;
+            None
+        });
+    }
+
+    /// Tells how the connection is, once. Without an account that is about its code.
+    fn show(&mut self, connection: Connection) {
+        if self.told == Some(connection) {
+            return;
+        }
+        self.told = Some(connection);
+        let client = self.network.as_ref().map(|n| &n.client);
+        let unlinked = client.is_some_and(|c| c.pn().is_none());
+        (self.updates)(match connection {
+            Connection::Connecting if unlinked => UiUpdate::NoCode(None),
+            Connection::Offline(trouble) if unlinked => UiUpdate::NoCode(Some(trouble)),
+            _ => UiUpdate::Connection(connection),
+        });
+    }
+
+    /// Says that there is no connection, and why.
+    fn tell_away(&mut self) {
+        let trouble = match (self.stopped, self.way_out) {
+            (Some(trouble), _) => trouble,
+            (None, Some([None, None])) => Trouble::NoInternet,
+            (None, Some(_)) => Trouble::Unreachable,
+            (None, None) => Trouble::Unknown,
+        };
+        self.show(Connection::Offline(trouble));
+    }
+
+    /// WhatsApp talks to us, so what was wrong before is over.
+    fn answered(&mut self) {
+        self.stopped = None;
+        self.again_at = None;
+        self.past.doubted = false;
+        self.past.outdated = false;
+        self.past.ends = 0;
+        if let Some(n) = &self.network {
+            n.way.proven();
+        }
+    }
+
+    /// The library ended by itself, and will not connect again.
+    fn ended(&mut self) {
+        self.online = false;
+        self.over = true;
+        if self.logging_out || self.codes_over || self.end.is_some() {
+            return;
+        }
+        match self.stopped {
+            // Once with the version that is current now.
+            Some(Trouble::Outdated) if !self.past.outdated => self.end = Some(End::Outdated),
+            Some(trouble) => {
+                self.show(Connection::Offline(trouble));
+                if trouble == Trouble::Outdated {
+                    self.error("WhatsApp menolak versi ini. Pakai Walrust versi terbaru.");
+                    self.look_for_update();
+                }
+            }
+            None => {
+                let pause = AGAIN[self.past.ends.min(AGAIN.len() - 1)];
+                self.past.ends += 1;
+                self.again_at = Some(Instant::now() + Duration::from_secs(pause));
+                self.tell_away();
+            }
+        }
+    }
+
+    /// While there is no connection: finds out why, and does not wait once the network is
+    /// back. `way` are our addresses on it, and `reached` whether a server answered since.
+    fn look_around(&mut self, at: Instant, way: [Option<std::net::IpAddr>; 2], reached: bool) {
+        if self.logging_out || self.codes_over || self.stopped.is_some() {
+            return;
+        }
+        let before = self.way_out.replace(way);
+        let away = way == [None, None];
+        let changed = !away && before.is_some_and(|b| b != way);
+        if changed && self.over {
+            self.end.get_or_insert(End::Restart);
+        } else if changed || (!away && !reached && at >= self.hurried + HURRY) {
+            self.hurry(at);
+        }
+        if changed {
+            self.away_since = at;
+            self.show(Connection::Connecting);
+        } else if away || at >= self.away_since + PATIENCE {
+            self.tell_away();
+        }
+    }
+
+    /// Has the library try to connect now. It keeps the pauses that WhatsApp asked for.
+    fn hurry(&mut self, at: Instant) {
+        self.hurried = at;
+        self.ask(|client| async move {
+            client.reconnect_immediately().await;
+            None
+        });
     }
 
     fn look_for_update(&self) {
@@ -1496,6 +1811,7 @@ impl<'a> Engine<'a> {
                     self.store.set_pinned(&chat, 0)?;
                 }
             }
+            ChatAction::Lock(on) => self.store.set_chat_locked(&chat, on)?,
             ChatAction::Mute(until) => self.store.set_muted(&chat, until)?,
             ChatAction::Unread(on) => {
                 self.store.set_marked(&chat, on)?;
@@ -1514,6 +1830,17 @@ impl<'a> Engine<'a> {
             ChatAction::Leave => {}
             ChatAction::Add(_) | ChatAction::Remove(_) | ChatAction::Admin(..) => {
                 self.load_info(&chat)?;
+            }
+            ChatAction::Rule(rule, on) => {
+                let mut rules = self.store.rules(&chat)?;
+                rules.set(rule, on);
+                self.store.set_rules(&chat, rules)?;
+                self.show_info(&chat)?;
+                self.load_requests(&chat)?;
+            }
+            ChatAction::Admit(..) => {
+                self.load_requests(&chat)?;
+                self.fetch_group(&chat);
             }
         }
         self.changed.insert(chat);
@@ -1543,6 +1870,8 @@ impl<'a> Engine<'a> {
                 ChatAction::Pin(false) => actions.unpin_chat(&jid).await.is_ok(),
                 ChatAction::Archive(true) => actions.archive_chat(&jid, range()).await.is_ok(),
                 ChatAction::Archive(false) => actions.unarchive_chat(&jid, range()).await.is_ok(),
+                ChatAction::Lock(true) => actions.lock_chat(&jid).await.is_ok(),
+                ChatAction::Lock(false) => actions.unlock_chat(&jid).await.is_ok(),
                 ChatAction::Mute(0) => actions.unmute_chat(&jid).await.is_ok(),
                 ChatAction::Mute(i64::MAX) => actions.mute_chat(&jid).await.is_ok(),
                 ChatAction::Mute(until) => {
@@ -1640,6 +1969,9 @@ impl<'a> Engine<'a> {
         // What is known at once; news follow.
         self.about.clone_from(&id);
         self.show_info(&id)?;
+        if jid.is_group() {
+            self.load_requests(&id)?;
+        }
         if !self.online || !self.asked.insert(format!("about {id}")) {
             return Ok(());
         }
@@ -1678,6 +2010,7 @@ impl<'a> Engine<'a> {
                 false => self.store.common_groups(id)?,
             },
             timer: self.store.expiration(id)?,
+            rules: self.store.rules(id)?,
             id: id.into(),
         }));
         Ok(())
@@ -1729,7 +2062,7 @@ impl<'a> Engine<'a> {
 
     fn connected(&mut self) -> Result<()> {
         self.online = true;
-        self.doubted = false;
+        self.answered();
         if let Some(n) = &self.network {
             let own = [n.client.pn(), n.client.lid()];
             self.me = own.iter().flatten().map(ingest::id).collect();
@@ -1750,7 +2083,7 @@ impl<'a> Engine<'a> {
         if std::mem::take(&mut self.wants_account) {
             self.load_account();
         }
-        (self.updates)(UiUpdate::Connection(Connection::Online));
+        self.show(Connection::Online);
         self.job(Job::Online(self.focused));
         self.watch_open();
         for id in std::mem::take(&mut self.faces) {
@@ -2052,6 +2385,7 @@ impl<'a> Engine<'a> {
             Command::AnswerCall { call, camera } => self.answer_call(&call, camera)?,
             Command::DeclineCall(call) => self.decline_call(&call)?,
             Command::HangUp => self.hang_up(),
+            Command::SaveSettings(new) => self.use_devices(&new),
             Command::MuteCall(on) => self.mute_call(on),
             Command::Film(on) => self.film(on),
             Command::AnswerVideo(how) => self.answer_video(how),
@@ -2074,7 +2408,7 @@ impl<'a> Engine<'a> {
                 let url = crate::view::first_link(&text)
                     .unwrap_or_default()
                     .to_string();
-                let (body, mentions) = to_wire(text, mentions);
+                let (body, mentions) = self.wire(&chat, text, mentions)?;
                 let carded = !url.is_empty()
                     && chat != STATUS
                     && !std::mem::take(&mut self.no_card)
@@ -2113,7 +2447,7 @@ impl<'a> Engine<'a> {
                 if !self.may_post(&chat)? {
                     return Ok(());
                 }
-                let (caption, mentions) = to_wire(caption, mentions);
+                let (caption, mentions) = self.wire(&chat, caption, mentions)?;
                 self.prepare(chat, files, kind, caption, quoted.map(|q| q.id), mentions);
             }
             Command::SendVoice {
@@ -2216,6 +2550,7 @@ impl<'a> Engine<'a> {
             Command::Pin { target, on } => self.change(target, Change::Pin(on))?,
             Command::CreateGroup { name, people } => self.create_group(name, people),
             Command::LoadInvite { chat } => self.load_invite(&chat),
+            Command::LoadRequests { chat } => self.load_requests(&chat)?,
             Command::SaveName(name) => self.save_name(name),
             Command::SaveAbout(about) => self.save_about(about),
             Command::SavePhoto { group, file } => self.save_photo(group, file),
@@ -2326,7 +2661,7 @@ impl<'a> Engine<'a> {
                 text,
                 mentions,
             } => {
-                let (body, mentions) = to_wire(text, mentions);
+                let (body, mentions) = self.wire(&target.chat, text, mentions)?;
                 self.change(target, Change::Edit { body, mentions })?;
             }
             Command::Revoke { target } => {
@@ -2357,7 +2692,9 @@ impl<'a> Engine<'a> {
                 } else {
                     self.show_members(&chat)?;
                 }
-                if self.asked.insert(format!("members {chat}")) {
+                // Asked again as long as nobody answered.
+                let known = self.store.has_member_list(&chat)?;
+                if self.asked.insert(format!("members {chat}")) || !known && self.online {
                     self.fetch_group(&chat);
                 }
             }
@@ -2379,24 +2716,36 @@ impl<'a> Engine<'a> {
                 }
             }
             Command::NewQr => self.end = Some(End::Restart),
-            // The code and what may go wrong arrive as events.
-            Command::PairCode(phone_number) => self.ask(|client| async move {
-                let options = PairCodeOptions {
-                    phone_number,
-                    ..Default::default()
+            Command::LinkNumber(number) => {
+                let Some(number) = to_link(&number.0) else {
+                    (self.updates)(UiUpdate::LinkCodeFailed(
+                        t("Tulis nomor dengan kode negara, misalnya +62 812 3456 7890.").into(),
+                    ));
+                    return Ok(());
                 };
-                let _ = client.pair_with_code(options).await;
-                None
-            }),
-            // Not after WhatsApp refused us, and not in a hurry: that would look like a
-            // robot. The library keeps the pauses that WhatsApp asked for.
-            Command::Reconnect if !self.online && !self.refused => {
+                let number = crate::model::Secret(number);
+                if self.over {
+                    self.past.number = Some(number);
+                    self.end = Some(End::Restart);
+                } else if self.codes_there {
+                    self.link_number(number);
+                } else {
+                    self.past.number = Some(number);
+                }
+            }
+            // Not in a hurry: that would look like a robot.
+            Command::Reconnect if !self.online && !self.logging_out => {
                 let now = Instant::now();
-                if self.pushed.is_none_or(|t| now - t > RECONNECT_PAUSE) {
-                    self.pushed = Some(now);
-                    (self.updates)(UiUpdate::Connection(Connection::Connecting));
-                    self.ask(|client| async move {
-                        client.reconnect_immediately().await;
+                let next = self.past.pushed.map(|t| t + RECONNECT_PAUSE);
+                if self.over {
+                    self.show(Connection::Connecting);
+                    self.again_at = Some(next.map_or(now, |t| t.max(now)));
+                    self.past.pushed = self.again_at;
+                } else if next.is_none_or(|t| now > t) {
+                    self.past.pushed = Some(now);
+                    self.show(Connection::Connecting);
+                    self.hurry(now);
+                    self.ask(|_| async {
                         tokio::time::sleep(RECONNECT_WAIT).await;
                         Some(From::StillAway)
                     });
@@ -2436,7 +2785,7 @@ impl<'a> Engine<'a> {
             | Command::UseEmoji(_)
             | Command::FindPeople { .. }
             | Command::LoadShared { .. }
-            | Command::SaveSettings(_)
+            | Command::LoadBeside { .. }
             | Command::Search { .. }
             | Command::SaveDraft { .. } => {}
         }
@@ -2466,6 +2815,9 @@ impl<'a> Engine<'a> {
         // Names instead of mentions: forwarding must not notify anyone.
         for chat in chats {
             let chat = self.store.canonical(chat)?;
+            if !self.may_post(&chat)? {
+                return Ok(false);
+            }
             let media = match media.clone() {
                 // WhatsApp may have deleted it, so ours is uploaded again.
                 Some(m) if old => match media::duplicate(&self.folder, &m) {
@@ -2698,6 +3050,13 @@ impl<'a> Engine<'a> {
     }
 }
 
+/// The number to link with. Nothing is known about us yet, so the country is that of
+/// Windows.
+fn to_link(written: &str) -> Option<String> {
+    let region = sys_locale::get_locale().unwrap_or_default();
+    full_number(written, if region.ends_with("ID") { "62" } else { "" })
+}
+
 /// Digits with the country code. Numbers written the local way get that of `own`.
 fn full_number(written: &str, own: &str) -> Option<String> {
     let digits: String = written.chars().filter(char::is_ascii_digit).collect();
@@ -2733,6 +3092,26 @@ fn quoted_message(m: Message) -> Quoted {
     }
 }
 
+impl Engine<'_> {
+    /// As `to_wire`, and with the members of the group whose names were typed by hand.
+    fn wire(
+        &self,
+        chat: &str,
+        text: String,
+        mut mentions: Vec<Mention>,
+    ) -> Result<(String, Vec<String>)> {
+        if chat.ends_with("@g.us") && text.contains('@') {
+            let list = self.store.member_list(chat)?;
+            let members = match list.is_empty() {
+                true => self.store.senders(chat)?,
+                false => groups::others(list),
+            };
+            mentions.extend(crate::view::typed_mentions(&text, &members, &mentions));
+        }
+        Ok(to_wire(text, mentions))
+    }
+}
+
 /// Turns `@name` into the `@<user>` form WhatsApp uses, for people still in the text.
 fn to_wire(mut text: String, mut mentions: Vec<Mention>) -> (String, Vec<String>) {
     // Longest first, so "@Ani" does not cut "@Anita" in half.
@@ -2741,8 +3120,16 @@ fn to_wire(mut text: String, mut mentions: Vec<Mention>) -> (String, Vec<String>
     for m in mentions {
         let shown = format!("@{}", m.name);
         if text.contains(&shown) {
-            text = text.replace(&shown, &mention_token(&m.address));
-            used.push(m.address);
+            let token = mention_token(&m.address);
+            let whole = replace_word(&text, &shown, &token);
+            // "@Raninya" is Rani too, but not if she is mentioned properly elsewhere.
+            text = match whole == text {
+                true => text.replace(&shown, &token),
+                false => whole,
+            };
+            if !used.contains(&m.address) {
+                used.push(m.address);
+            }
         }
     }
     (text, used)

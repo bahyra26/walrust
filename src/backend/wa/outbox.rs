@@ -1,7 +1,7 @@
 //! Everything we send, one at a time so messages keep their order.
 use super::{Client, From, cards, files, ingest, status};
 use crate::lang::t;
-use crate::model::{Kind, Media, MessageKey, Paper, Place, Preview, Quote};
+use crate::model::{EVERYONE, Kind, Media, MessageKey, Paper, Place, Preview, Quote};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use whatsapp_rust::PinDuration;
@@ -311,7 +311,7 @@ fn text_message(
 
 /// `None` when there is nothing to say about the message.
 fn context(
-    mentions: Vec<String>,
+    mut mentions: Vec<String>,
     quoted: Option<Quoted>,
     own: Option<Jid>,
 ) -> Option<wa::ContextInfo> {
@@ -319,6 +319,9 @@ fn context(
         return None;
     }
     let mut context = wa::ContextInfo::default();
+    let people = mentions.len();
+    mentions.retain(|m| m != EVERYONE);
+    context.non_jid_mentions = (mentions.len() < people).then_some(1);
     context.mentioned_jid = mentions;
     if let Some(q) = quoted {
         context.stanza_id = Some(q.id);
@@ -376,6 +379,12 @@ mod tests {
         let c = m.context_info().unwrap();
         assert_eq!(m.text_content(), Some("halo @7"));
         assert_eq!(c.mentioned_jid, mentions);
+        assert_eq!(c.non_jid_mentions, None);
+        let all = context(vec!["7@lid".into(), EVERYONE.into()], None, None).unwrap();
+        assert_eq!(
+            (all.mentioned_jid, all.non_jid_mentions),
+            (mentions, Some(1))
+        );
         assert_eq!(c.stanza_id.as_deref(), Some("Q"));
         assert_eq!(c.participant.as_deref(), Some("9@lid"));
         assert_eq!(c.quoted_message.text_content(), Some("asli"));

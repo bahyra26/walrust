@@ -169,7 +169,7 @@ export component InfoPage inherits Rectangle {
                 close := IconButton { label: root.own ? @tr("Tutup") : @tr("Kembali"); tint: Theme.ink; icon: root.own ? Glyphs.close : Glyphs.back; clicked => { root.leave(); } init => { self.focus(); } }
                 Text { horizontal-stretch: 1; text: root.title; color: Theme.ink; font-size: 16px; vertical-alignment: center; overflow: elide; }
                 if root.person && Bridge.info-number != "": IconButton { label: Bridge.info-saved ? @tr("Edit nama") : @tr("Simpan kontak"); tint: Theme.ink; icon: Glyphs.edit; clicked => { Bridge.open-contact-form(Bridge.info-id, Bridge.info-saved ? Bridge.info-name : ""); } }
-                if root.group && Bridge.info-admin: IconButton { label: @tr("Edit nama dan deskripsi"); tint: Theme.ink; icon: Glyphs.edit; clicked => { root.editing = !root.editing; } }
+                if root.group && Bridge.info-can-edit: IconButton { label: @tr("Edit nama dan deskripsi"); tint: Theme.ink; icon: Glyphs.edit; clicked => { root.editing = !root.editing; } }
             }
             scroll := ScrollView {
                 vertical-stretch: 1;
@@ -194,6 +194,26 @@ export component InfoPage inherits Rectangle {
                             accessible-action-default => { Bridge.view-photo-of(Bridge.info-id, Bridge.info-name); }
                             Fine { width: 100%; height: 100%; photo: Bridge.info-photo; }
                             TouchArea { mouse-cursor: pointer; clicked => { Bridge.view-photo-of(Bridge.info-id, Bridge.info-name); } }
+                            if root.group && Bridge.info-can-edit: Rectangle {
+                                x: parent.width - 44px;
+                                y: parent.height - 44px;
+                                width: 42px;
+                                height: 42px;
+                                border-radius: 21px;
+                                background: Theme.accent;
+                                border-width: 3px;
+                                border-color: Theme.panel;
+                                IconButton { width: 36px; height: 36px; label: @tr("Ganti foto grup"); icon: Glyphs.camera; tint: Theme.on-accent; clicked => { photo.show-at(-150px, 40px); } }
+                                photo := ActionMenu {
+                                    x: 0px;
+                                    y: 0px;
+                                    rows: [
+                                        { label: @tr("Ganti foto grup"), action: "change", icon: Glyphs.photo },
+                                        { label: @tr("Hapus foto grup"), action: "remove", icon: Glyphs.bin, danger: true },
+                                    ];
+                                    picked(action) => { if action == "change" { Bridge.pick-photo(Bridge.info-id); } else { Bridge.remove-photo(Bridge.info-id); } }
+                                }
+                            }
                         }
                     }
                     VerticalLayout {
@@ -206,14 +226,14 @@ export component InfoPage inherits Rectangle {
                         alignment: center;
                         spacing: 6px;
                         if root.person && !root.own: Way { label: "Chat"; icon: Glyphs.chat; clicked => { Bridge.member-action(Bridge.info-id, "chat"); } }
-                        if root.person && Bridge.info-number != "": Way { label: @tr("Telepon"); icon: Glyphs.phone; clicked => { Bridge.start-call(Bridge.info-id, false); } }
-                        if root.person && Bridge.info-number != "": Way { label: @tr("Video"); icon: Glyphs.film; clicked => { Bridge.start-call(Bridge.info-id, true); } }
-                        if root.group && Bridge.info-admin: Way { label: @tr("Tambah"); icon: Glyphs.group; clicked => { Bridge.open-pick(false); } }
+                        if root.person && Bridge.info-number != "" && Bridge.settings.voice-calls: Way { label: @tr("Telepon"); icon: Glyphs.phone; clicked => { Bridge.start-call(Bridge.info-id, false); } }
+                        if root.person && Bridge.info-number != "" && Bridge.settings.video-calls: Way { label: @tr("Video"); icon: Glyphs.film; clicked => { Bridge.start-call(Bridge.info-id, true); } }
+                        if root.group && Bridge.info-can-add: Way { label: @tr("Tambah"); icon: Glyphs.group; clicked => { Bridge.open-pick(false); } }
                         if root.group && Bridge.info-admin: Way { label: @tr("Salin link"); icon: Glyphs.link; clicked => { Bridge.copy-invite(); } }
                         if root.own: Way { label: @tr("Cari"); icon: Glyphs.search; clicked => { Bridge.close-info(); Bridge.open-find(); } }
                     }
                     if Bridge.info-community != "": Choice { label: @tr("Komunitas ") + Bridge.info-community; detail: @tr("{} grup", Bridge.info-community-groups); icon: Glyphs.community; leads: true; clicked => { Bridge.open-community-sheet(Bridge.current-community); } }
-                    if root.group && Bridge.info-admin && root.editing: VerticalLayout {
+                    if root.group && Bridge.info-can-edit && root.editing: VerticalLayout {
                         spacing: 8px;
                         padding-left: 14px;
                         padding-right: 14px;
@@ -225,8 +245,6 @@ export component InfoPage inherits Rectangle {
                             TextButton { label: @tr("Simpan"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.rename(name.text); if about-field.text != Bridge.info-about { Bridge.describe(about-field.text); } root.editing = false; } }
                             TextButton { label: @tr("Batal"); clicked => { root.editing = false; } }
                         }
-                        Choice { label: @tr("Ganti foto grup"); icon: Glyphs.photo; clicked => { Bridge.pick-photo(Bridge.info-id); } }
-                        Choice { label: @tr("Hapus foto grup"); icon: Glyphs.bin; clicked => { Bridge.remove-photo(Bridge.info-id); } }
                     }
                     if Bridge.info-about != "" && !root.editing: VerticalLayout {
                         spacing: 4px;
@@ -274,6 +292,14 @@ export component InfoPage inherits Rectangle {
                             }
                         }
                     }
+                    if root.group && Bridge.info-admin: Break { }
+                    if root.group && Bridge.info-admin: Choice {
+                        label: @tr("Izin grup");
+                        below: Bridge.info-requests.length > 0 ? @tr("{} orang minta bergabung", Bridge.info-requests.length) : @tr("Siapa boleh menulis, mengubah info, dan menambah anggota");
+                        icon: Glyphs.shield;
+                        leads: true;
+                        clicked => { Bridge.open-rules(); }
+                    }
                     if root.own: Break { }
                     if root.own: VerticalLayout {
                         Choice { label: @tr("Pesan berbintang"); icon: Glyphs.star; leads: true; clicked => { Bridge.open-stars(Bridge.info-id); } }
@@ -313,11 +339,17 @@ export component InfoPage inherits Rectangle {
                         }
                         Choice { label: @tr("Tema chat"); icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 C 14 20.5 13 18 14 16.8 C 15.3 15.3 20.5 17 20.5 12 A 8.5 8.5 0 0 0 12 3.5 M 8 10 V 10.2 M 12 7.5 V 7.7 M 16 10 V 10.2"; leads: true; clicked => { Bridge.open-settings(); Bridge.settings-page = 1; } }
                     }
+                    if Bridge.info-lockable: Choice {
+                        label: Bridge.info-locked ? @tr("Buka kunci chat") : @tr("Kunci chat");
+                        below: Bridge.info-locked ? "" : @tr("Pindah ke folder Chat terkunci, dibuka dengan kata sandi");
+                        icon: Glyphs.lock;
+                        clicked => { Bridge.lock-chat(Bridge.info-id, !Bridge.info-locked); }
+                    }
                     if !Bridge.read-only: HorizontalLayout {
                         padding-left: 14px;
                         padding-right: 14px;
                         spacing: 15px;
-                        VerticalLayout { alignment: start; Icon { width: 21px; height: 21px; commands: Glyphs.lock; } }
+                        VerticalLayout { alignment: start; Icon { width: 21px; height: 21px; commands: Glyphs.shield; } }
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 2px;

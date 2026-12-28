@@ -14,6 +14,7 @@ use whatsapp_rust::async_channel::Receiver;
 /// Hands what the microphone hears to `heard`, `part` samples at a time, until that
 /// returns false or `stop` is set.
 pub fn listen(
+    mic: i32,
     part: usize,
     stop: &AtomicBool,
     started: &std::sync::mpsc::Sender<bool>,
@@ -21,7 +22,8 @@ pub fn listen(
 ) {
     let mut command = tool::ffmpeg();
     // Small fragments, so that little is lost at the end.
-    command.args(["-f", "pulse", "-fragment_size", "1600", "-i", "default"]);
+    command.args(["-f", "pulse", "-fragment_size", "1600", "-i"]);
+    command.arg(crate::devices::microphone(mic));
     command.args(["-ac", "1", "-ar", &RATE.to_string()]);
     command.args(["-f", "s16le", "-flush_packets", "1", "pipe:1"]);
     let mut child = command.spawn().ok();
@@ -49,7 +51,7 @@ fn samples(bytes: &[u8]) -> Vec<i16> {
 }
 
 /// A program that plays what is written to it.
-fn speaker(rate: u32, channels: u32) -> io::Result<(Child, ChildStdin)> {
+fn speaker(device: &str, rate: u32, channels: u32) -> io::Result<(Child, ChildStdin)> {
     let mut command = tool::ffmpeg();
     command.stdin(Stdio::piped()).stdout(Stdio::null());
     command.args([
@@ -63,7 +65,11 @@ fn speaker(rate: u32, channels: u32) -> io::Result<(Child, ChildStdin)> {
     command.args(["-f", "s16le", "-ar", &rate.to_string()]);
     command.args(["-ch_layout", if channels == 1 { "mono" } else { "stereo" }]);
     command.args(["-i", "pipe:0", "-f", "pulse", "-buffer_duration", "100"]);
-    command.args(["-name", "Walrust", "Walrust"]);
+    command.args(["-name", "Walrust"]);
+    if device != "default" {
+        command.args(["-device", device]);
+    }
+    command.arg("Walrust");
     let mut child = command.spawn()?;
     let input = child
         .stdin
@@ -72,9 +78,14 @@ fn speaker(rate: u32, channels: u32) -> io::Result<(Child, ChildStdin)> {
     Ok((child, input))
 }
 
-/// Plays what comes in until the channel is closed.
-pub fn speak(pieces: &Receiver<Vec<i16>>, started: &std::sync::mpsc::Sender<bool>) {
-    let speaker = speaker(RATE, 1);
+/// Plays what comes in until the channel is closed or `stop` is set.
+pub fn speak(
+    chosen: i32,
+    pieces: &Receiver<Vec<i16>>,
+    stop: &AtomicBool,
+    started: &std::sync::mpsc::Sender<bool>,
+) {
+    let speaker = speaker(&crate::devices::speaker(chosen), RATE, 1);
     let _ = started.send(speaker.is_ok());
     let Ok((child, mut input)) = speaker else {
         return;
@@ -85,7 +96,7 @@ pub fn speak(pieces: &Receiver<Vec<i16>>, started: &std::sync::mpsc::Sender<bool
             .iter()
             .flat_map(|s| s.to_le_bytes())
             .collect();
-        if input.write_all(&bytes).is_err() {
+        if stop.load(Ordering::Relaxed) || input.write_all(&bytes).is_err() {
             break;
         }
     }
@@ -350,7 +361,7 @@ fn stretch(shared: &Shared, path: &Path, run: u64, from: f64, speed: f64) -> io:
             .flat_map(|s| ((f64::from(s) * volume) as i16).to_le_bytes())
             .collect::<Vec<u8>>();
         if output.is_none() {
-            match speaker(OUT_RATE, 2) {
+            match speaker("default", OUT_RATE, 2) {
                 Ok(started) => output = Some(started),
                 Err(e) => break Err(e),
             }

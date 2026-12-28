@@ -1,6 +1,6 @@
 [package]
 name = "walrust"
-version = "0.7.1"
+version = "0.7.2"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-only"
@@ -75,7 +75,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.18", default-features = false }
 windows = { version = "0.62", features = [
-    "Data_Pdf", "Data_Xml_Dom", "Devices_Geolocation", "Foundation", "Graphics_DirectX_Direct3D11", "Graphics_Imaging", "UI_Notifications",
+    "Data_Pdf", "Data_Xml_Dom", "Devices_Enumeration", "Devices_Geolocation", "Foundation", "Graphics_DirectX_Direct3D11", "Graphics_Imaging", "UI_Notifications",
     "Media_Capture", "Media_Capture_Frames", "Media_Core", "Media_Editing", "Media_MediaProperties", "Media_Playback", "Media_Transcoding", "Storage", "Storage_FileProperties", "Storage_Streams",
     "Win32_Foundation", "Win32_Media_Audio", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Threading",
     # The format of video calls.
