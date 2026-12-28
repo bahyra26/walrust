@@ -23,8 +23,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let backend: Box<dyn Backend> = if demo {
         Box::new(DemoBackend::new(700)?)
     } else {
-        let data = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?;
-        Box::new(WaBackend::new(PathBuf::from(data).join("Walrust")))
+        let folder = walrust::accounts::start(data_folder()?.join("Walrust"));
+        Box::new(WaBackend::new(folder))
     };
     let app = ui_bridge::start(backend, true)?;
     if !demo {
@@ -45,4 +45,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .spawn()?;
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn data_folder() -> Result<PathBuf, &'static str> {
+    let data = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?;
+    Ok(data.into())
+}
+
+#[cfg(target_os = "linux")]
+fn data_folder() -> Result<PathBuf, &'static str> {
+    let set = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+    set.filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
+        .ok_or("HOME is not set")
 }

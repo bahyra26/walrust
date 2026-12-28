@@ -433,10 +433,17 @@ fn key_of(folder: &Path) -> Result<[u8; KEY_SIZE], String> {
     let file = folder.join(KEY_FILE);
     let lost = || {
         let folder = folder.display();
-        say!(
-            "Chat di PC ini terkunci untuk akun Windows lain, atau kuncinya hilang. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP.",
-            folder
-        )
+        if cfg!(windows) {
+            say!(
+                "Chat di PC ini terkunci untuk akun Windows lain, atau kuncinya hilang. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP.",
+                folder
+            )
+        } else {
+            say!(
+                "Chat di PC ini terkunci untuk akun lain, atau kuncinya hilang atau keyring masih terkunci. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP.",
+                folder
+            )
+        }
     };
     let failed = |e: io::Error| say!("Kunci enkripsi tidak bisa disimpan: {e}", e);
     match std::fs::read(&file) {
@@ -452,7 +459,16 @@ fn key_of(folder: &Path) -> Result<[u8; KEY_SIZE], String> {
             }
             let mut key = [0; KEY_SIZE];
             let random = SystemRandom::new().fill(&mut key);
-            random.map_err(|_| t("Windows tidak memberi angka acak.").to_string())?;
+            random.map_err(|_| {
+                t(if cfg!(windows) {
+                    crate::lang::t("Windows tidak memberi angka acak.")
+                } else {
+                    crate::lang::t("Sistem tidak memberi angka acak.")
+                })
+                .to_string()
+            })?;
+            // Windows has errors of its own.
+            #[allow(clippy::useless_conversion)]
             let sealed = crate::ai::sealed::seal(&key).map_err(|e| failed(e.into()))?;
             // Written completely or not at all.
             let new = folder.join("data.key.new");
@@ -624,6 +640,8 @@ mod tests {
     fn parts_of_any_size_come_back_as_written() {
         let home = folder("vault-parts");
         unlock(&home).unwrap();
+        // A log takes its permissions from its database, so that has to be there.
+        std::fs::write(home.join("x.db"), "").unwrap();
         let name = std::ffi::CString::new(home.join("x.db-wal").to_str().unwrap()).unwrap();
         // SAFETY: as SQLite does it, with room for one file.
         unsafe {

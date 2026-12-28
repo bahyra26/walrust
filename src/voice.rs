@@ -1,24 +1,41 @@
 //! Voice messages: records with the default microphone and plays with Windows' own
 //! player. For calls also both at once. All of it only while it is needed.
+#[cfg(windows)]
 use crate::film::{Latest, Screen};
 use crate::model::Voice;
+#[cfg(windows)]
 use crate::plain::Plain;
+#[cfg(windows)]
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::JoinHandle;
+#[cfg(windows)]
 use std::time::Duration;
 use whatsapp_rust::async_channel::{self, Receiver, Sender};
+#[cfg(windows)]
 use windows::Foundation::{TimeSpan, TypedEventHandler, Uri};
+#[cfg(windows)]
 use windows::Media::Core::MediaSource;
+#[cfg(windows)]
 use windows::Media::Playback::{MediaPlaybackState, MediaPlayer};
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{
     CALLBACK_NULL, HWAVEIN, HWAVEOUT, WAVE_FORMAT_PCM, WAVE_MAPPER, WAVEFORMATEX, WAVEHDR,
     WHDR_DONE, waveInAddBuffer, waveInClose, waveInOpen, waveInPrepareHeader, waveInReset,
     waveInStart, waveInUnprepareHeader, waveOutClose, waveOutOpen, waveOutPrepareHeader,
     waveOutReset, waveOutUnprepareHeader, waveOutWrite,
 };
+#[cfg(windows)]
 use windows::core::{PSTR, Ref, Result};
+
+#[cfg(target_os = "linux")]
+#[path = "linux/voice.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{Clock, Player, convert, length};
+#[cfg(target_os = "linux")]
+use linux::{listen, speak};
 
 pub(crate) const RATE: u32 = 16_000;
 /// 20 ms, the usual length of an Opus packet.
@@ -86,6 +103,7 @@ fn record(
     samples
 }
 
+#[cfg(windows)]
 /// Mono, with so many samples per second.
 pub(crate) const fn sound(rate: u32) -> WAVEFORMATEX {
     WAVEFORMATEX {
@@ -98,9 +116,12 @@ pub(crate) const fn sound(rate: u32) -> WAVEFORMATEX {
         cbSize: 0,
     }
 }
+#[cfg(windows)]
 const SOUND: WAVEFORMATEX = sound(RATE);
+#[cfg(windows)]
 pub(crate) const HEADER: u32 = size_of::<WAVEHDR>() as u32;
 
+#[cfg(windows)]
 pub(crate) fn headers(sound: &mut [Vec<i16>]) -> Vec<WAVEHDR> {
     let header = |buffer: &mut Vec<i16>| WAVEHDR {
         lpData: PSTR(buffer.as_mut_ptr().cast()),
@@ -114,6 +135,7 @@ pub(crate) fn headers(sound: &mut [Vec<i16>]) -> Vec<WAVEHDR> {
 ///
 /// # Safety
 /// `header` must point to a live header.
+#[cfg(windows)]
 pub(crate) unsafe fn is_done(header: *const WAVEHDR) -> bool {
     // SAFETY: the caller keeps it alive; Windows writes the flags from another thread.
     unsafe { (&raw const (*header).dwFlags).read_volatile() & WHDR_DONE != 0 }
@@ -121,6 +143,7 @@ pub(crate) unsafe fn is_done(header: *const WAVEHDR) -> bool {
 
 /// Hands what the microphone hears to `heard`, `part` samples at a time, until that
 /// returns false or `stop` is set.
+#[cfg(windows)]
 fn listen(
     part: usize,
     stop: &AtomicBool,
@@ -235,6 +258,7 @@ impl Drop for Line {
 }
 
 /// Plays what comes in until the channel is closed.
+#[cfg(windows)]
 fn speak(pieces: &Receiver<Vec<i16>>, started: &std::sync::mpsc::Sender<bool>) {
     let mut device = HWAVEOUT::default();
     // SAFETY: the format and `device` live through the call.
@@ -284,6 +308,7 @@ fn speak(pieces: &Receiver<Vec<i16>>, started: &std::sync::mpsc::Sender<bool>) {
 }
 
 /// The first `seconds` of the sound in any file Windows can play, films too.
+#[cfg(windows)]
 pub fn convert(path: &Path, seconds: u32) -> Option<Voice> {
     let wave = to_wave(path, seconds).ok()?;
     let samples = samples(&wave)?;
@@ -291,6 +316,7 @@ pub fn convert(path: &Path, seconds: u32) -> Option<Voice> {
 }
 
 /// How many seconds a sound file lasts, as far as Windows knows.
+#[cfg(windows)]
 pub fn length(path: &Path) -> Option<u32> {
     use windows::Storage::StorageFile;
     let read = || {
@@ -303,6 +329,7 @@ pub fn length(path: &Path) -> Option<u32> {
     u32::try_from(length.ok()?.Duration / 10_000_000).ok()
 }
 
+#[cfg(windows)]
 fn to_wave(path: &Path, seconds: u32) -> Result<Vec<u8>> {
     use windows::Media::MediaProperties::{
         AudioEncodingProperties, AudioEncodingQuality, MediaEncodingProfile,
@@ -328,6 +355,7 @@ fn to_wave(path: &Path, seconds: u32) -> Result<Vec<u8>> {
 }
 
 /// What is in a WAV file with 16 bits per sample.
+#[cfg(windows)]
 fn samples(wave: &[u8]) -> Option<Vec<i16>> {
     let mut rest = wave.get(12..).filter(|_| wave.starts_with(b"RIFF"))?;
     while let Some((head, body)) = rest.split_first_chunk::<8>() {
@@ -437,12 +465,14 @@ fn page(out: &mut Vec<u8>, number: u32, position: u64, packets: &[Vec<u8>], last
 }
 
 /// Plays one sound or film.
+#[cfg(windows)]
 pub enum Player {
     Windows(Modern),
     /// Where Windows has no player. For voice messages only.
     Plain(Plain),
 }
 
+#[cfg(windows)]
 impl Player {
     pub fn play(path: &Path, speed: f64) -> Result<Self> {
         match Modern::play(path, speed) {
@@ -538,12 +568,14 @@ impl Player {
 }
 
 /// Windows' own player. It is loaded with the first sound.
+#[cfg(windows)]
 pub struct Modern {
     player: MediaPlayer,
     failed: Arc<AtomicBool>,
     ended: Arc<AtomicBool>,
 }
 
+#[cfg(windows)]
 impl Modern {
     fn play(path: &Path, speed: f64) -> Result<Self> {
         Self::start(MediaPlayer::new()?, path, speed)
@@ -629,11 +661,13 @@ impl Modern {
     }
 }
 
+#[cfg(windows)]
 pub enum Clock {
     Windows(windows::Media::Playback::MediaPlaybackSession),
     Plain(crate::plain::Hand),
 }
 
+#[cfg(windows)]
 impl Clock {
     /// Zero until something is heard.
     pub fn position(&self) -> Duration {
@@ -647,6 +681,7 @@ impl Clock {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Modern {
     fn drop(&mut self) {
         let _ = self.player.Close();
@@ -687,6 +722,7 @@ mod tests {
         while heard.recv_blocking().is_ok() {}
     }
 
+    #[cfg(windows)]
     /// Plays a film that comes with Windows, without sound.
     #[test]
     #[ignore = "needs a video that not every Windows has"]
@@ -716,6 +752,7 @@ mod tests {
         assert!((player.progress().1 - f64::from(known.seconds)).abs() < 2.);
     }
 
+    #[cfg(windows)]
     /// Without sound, because the volume is 0.
     #[test]
     #[ignore = "needs a sound device"]

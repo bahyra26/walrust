@@ -91,7 +91,7 @@ fn send(
     shared: &Shared,
     see: &impl Fn() -> Option<RgbImage>,
     out: &Sender<Vec<u8>>,
-) -> windows::core::Result<()> {
+) -> crate::h264::Result<()> {
     let each = Duration::from_secs(1) / PACE;
     let mut next = Instant::now();
     let mut coder: Option<((u32, u32), Encoder)> = None;

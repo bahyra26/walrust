@@ -4,7 +4,7 @@ version = "0.7.1"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-only"
-description = "Lightweight unofficial WhatsApp desktop client for Windows"
+description = "Lightweight unofficial WhatsApp desktop client for Windows and Linux"
 publish = false
 
 [workspace]
@@ -42,7 +42,6 @@ open = "5"
 qrcode = { version = "0.14", default-features = false }
 # Draws the stickers that WhatsApp describes as shapes instead of pictures.
 rasterlottie = { version = "0.3.1", default-features = false }
-rfd = { version = "0.18", default-features = false }
 rusqlite = { version = "0.43", features = ["bundled"] }
 # Which language Windows speaks. Slint uses it already.
 sys-locale = "0.3"
@@ -69,10 +68,16 @@ slint = { version = "=1.19.1", default-features = false, features = [
     # For an emoji font of the user's own. The name changes with Slint, which is pinned.
     "unstable-fontique-012",
 ] }
+# Opens an update, and stickers described as shapes.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18", default-features = false }
 windows = { version = "0.62", features = [
     "Data_Pdf", "Data_Xml_Dom", "Devices_Geolocation", "Foundation", "Graphics_DirectX_Direct3D11", "Graphics_Imaging", "UI_Notifications",
     "Media_Capture", "Media_Capture_Frames", "Media_Core", "Media_Editing", "Media_MediaProperties", "Media_Playback", "Media_Transcoding", "Storage", "Storage_FileProperties", "Storage_Streams",
-    "Win32_Foundation", "Win32_Media_Audio", "Win32_Security_Cryptography", "Win32_System_Memory",
+    "Win32_Foundation", "Win32_Media_Audio", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Threading",
     # The format of video calls.
     "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Power", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
     # Videos shown in the window.
@@ -80,9 +85,20 @@ windows = { version = "0.62", features = [
 ] }
 windows-collections = "0.3"
 windows-registry = "0.6"
-# Opens an update, and stickers described as shapes.
-flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# File dialogs through the desktop portal, so GTK is not needed.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+# Without this the clipboard only works through X11.
+arboard = { version = "3.6", default-features = false, features = ["image-data", "wayland-data-control"] }
+# Loads fontconfig when it runs, so building needs no development package.
+fontique = { version = "0.12", features = ["fontconfig-dlopen"] }
+# Notifications, the file manager and the location. Slint's tray uses it already.
+zbus = "5"
+# Keeps the key of the databases in GNOME Keyring or KWallet.
+secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
+# The video format of calls. It compiles Cisco's codec, which needs a C++ compiler.
+openh264 = "0.9"
 
 [build-dependencies]
 slint-build = "=1.19.1"

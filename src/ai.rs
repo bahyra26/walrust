@@ -231,7 +231,12 @@ pub fn load_key(folder: &Path) -> Option<Secret> {
     (!key.is_empty()).then_some(Secret(key))
 }
 
+#[cfg(target_os = "linux")]
+#[path = "linux/sealed.rs"]
+pub(crate) mod sealed;
+
 /// Windows' own encryption with the user's password.
+#[cfg(windows)]
 pub(crate) mod sealed {
     use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::Win32::Security::Cryptography::{

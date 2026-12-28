@@ -6,6 +6,10 @@ fn main() {
         .with_bundled_translations("lang")
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/app.slint", config).expect("UI should compile");
+    // The icon and the names that Windows shows are part of the exe; Linux has none.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
     println!("cargo:rerun-if-changed=assets/app.ico");
     let mut resource = winresource::WindowsResource::new();
     resource
