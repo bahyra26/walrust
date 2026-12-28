@@ -304,6 +304,12 @@ pub fn forward_rows(chats: &[Chat], filter: &str, picked: &[String]) -> Vec<Forw
         .collect()
 }
 
+/// Most people offered at once.
+const OFFERED: usize = 50;
+/// What the link of a mentioned name starts with; the address follows. Messages cannot
+/// contain such a link themselves.
+pub const MEMBER: &str = "walrust-person:";
+
 /// The `@name` being written just before `cursor`, including the `@`.
 pub fn mention_at(text: &str, cursor: usize) -> Option<Range<usize>> {
     let before = text.get(..cursor)?;
@@ -314,20 +320,66 @@ pub fn mention_at(text: &str, cursor: usize) -> Option<Range<usize>> {
     (starts_word && valid).then_some(start..cursor)
 }
 
-/// Members with a word starting with `query`, at most six.
+/// The members that names typed by hand stand for, besides those in `known`. With exactly
+/// one possible person it is meant as a mention, as if picked from the list.
+pub fn typed_mentions(text: &str, members: &[Mention], known: &[Mention]) -> Vec<Mention> {
+    let mut found: Vec<Mention> = vec![];
+    for (at, _) in text.match_indices('@') {
+        let rest = &text[at + 1..];
+        let inside = text[..at].ends_with(char::is_alphanumeric);
+        if inside || known.iter().any(|m| rest.starts_with(&m.name)) {
+            continue;
+        }
+        // As many letters as the name has, if they are the same and the word ends there.
+        let same = |name: &str| {
+            let end = rest.char_indices().nth(name.chars().count());
+            let (typed, after) = rest.split_at(end.map_or(rest.len(), |(i, _)| i));
+            let whole = !after.starts_with(char::is_alphanumeric);
+            (whole && !name.is_empty() && typed.to_lowercase() == name.to_lowercase())
+                .then_some(typed)
+        };
+        let full = |m: &Mention| m.name.trim_start_matches('~').to_string();
+        let first = |m: &Mention| full(m).split(' ').next().unwrap_or_default().to_string();
+        let mut fitting: Vec<(&Mention, &str)> = vec![];
+        let longest = members.iter().filter_map(|m| Some((m, same(&full(m))?)));
+        for (m, typed) in longest {
+            if fitting.first().is_some_and(|f| f.1.len() < typed.len()) {
+                fitting.clear();
+            }
+            if fitting.first().is_none_or(|f| f.1.len() == typed.len()) {
+                fitting.push((m, typed));
+            }
+        }
+        if fitting.is_empty() {
+            let by_first = members.iter().filter_map(|m| Some((m, same(&first(m))?)));
+            fitting = by_first.collect();
+        }
+        if let [(m, typed)] = fitting[..]
+            && !found.iter().any(|f| f.name == typed)
+        {
+            found.push(Mention {
+                address: m.address.clone(),
+                name: typed.into(),
+            });
+        }
+    }
+    found
+}
+
+/// Members with a word starting with `query`.
 pub fn matching_members<'a>(members: &'a [Mention], query: &str) -> Vec<&'a Mention> {
     let query = query.to_lowercase();
     let matches = |m: &&Mention| {
         let name = m.name.trim_start_matches('~').to_lowercase();
         name.starts_with(&query) || name.split(' ').any(|word| word.starts_with(&query))
     };
-    members.iter().filter(matches).take(6).collect()
+    members.iter().filter(matches).take(OFFERED).collect()
 }
 
 /// The updates of others, channels and communities are not chats: nobody can be answered
-/// there.
+/// there. Those behind the password are not to be seen with the others.
 pub fn is_apart(c: &Chat) -> bool {
-    c.id == STATUS || is_channel(&c.id) || c.community == Community::Itself
+    c.locked || c.id == STATUS || is_channel(&c.id) || c.community == Community::Itself
 }
 
 pub fn is_channel(id: &str) -> bool {
@@ -514,6 +566,8 @@ pub enum Filter {
     Communities,
     /// Calls that are over instead of chats.
     Calls,
+    /// The folder behind the password.
+    Locked,
 }
 
 impl Filter {
@@ -527,6 +581,7 @@ impl Filter {
             6 => Self::Status,
             7 => Self::Communities,
             8 => Self::Calls,
+            9 => Self::Locked,
             _ => Self::All,
         }
     }
@@ -581,7 +636,7 @@ pub fn chat_rows<Tz: TimeZone>(
     let query = query.trim().to_lowercase();
     // A search goes through everything.
     let wanted = |c: &&Chat| match filter {
-        _ if c.id == STATUS => false,
+        _ if c.id == STATUS || c.locked != (filter == Filter::Locked) => false,
         Filter::Channels => is_channel(&c.id),
         _ if is_channel(&c.id) => false,
         Filter::Communities => c.community == Community::Itself || !c.parent.is_empty(),
@@ -591,6 +646,7 @@ pub fn chat_rows<Tz: TimeZone>(
         Filter::Unread => !c.archived && (c.unread > 0 || c.marked),
         Filter::Groups => !c.archived && c.is_group,
         Filter::Archived => c.archived,
+        Filter::Locked => true,
         Filter::Starred | Filter::Status | Filter::Calls => false,
     };
     let mut shown: Vec<&Chat> = chats.iter().filter(wanted).collect();
@@ -620,7 +676,7 @@ pub fn branch_rows<Tz: TimeZone>(
     community: &str,
     now: &DateTime<Tz>,
 ) -> Vec<ChatRow> {
-    let ours = |c: &&Chat| !community.is_empty() && c.parent == community;
+    let ours = |c: &&Chat| !community.is_empty() && c.parent == community && !c.locked;
     let mut found: Vec<&Chat> = chats.iter().filter(ours).collect();
     found.sort_by_key(|c| c.community != Community::News);
     // Whose they are is above them.
@@ -668,9 +724,11 @@ fn chat_row<Tz: TimeZone>(
         status: c.last_status.map_or(-2, |s| s as i32),
         time: short_time(c.last_timestamp, now).into(),
         unread: c.unread.min(i32::MAX as u32) as i32,
+        tagged: !c.tags.is_empty(),
         marked: c.marked,
         pinned: c.pinned,
         archived: c.archived,
+        locked: c.locked,
         muted: c.muted_until > now.timestamp(),
     }
 }
@@ -1175,9 +1233,13 @@ fn inline(line: &str, out: &mut String, markdown: bool, mentions: &[Mention]) ->
                     .filter(mentioned)
                     .max_by_key(|m| m.name.len())
             {
-                out.push_str("**@");
+                let person = markdown && m.address.contains('@');
+                out.push_str(if person { "[**@" } else { "**@" });
                 escape(&m.name, out);
                 out.push_str("**");
+                if person {
+                    let _ = write!(out, "](<{MEMBER}{}>)", m.address);
+                }
                 rest = &rest[1 + m.name.len()..];
                 before = ' ';
                 formatted = true;
@@ -1266,6 +1328,7 @@ mod tests {
             },
             sender_name: String::new(),
             stranger: false,
+            tags_me: false,
             address: String::new(),
             mentions: vec![],
             media: None,
@@ -1353,6 +1416,17 @@ mod tests {
         );
         assert_eq!(md("hai @Ani ya").unwrap(), "hai **@Ani** ya");
         assert_eq!(md("hai @Budi"), None);
+        let known = [Mention {
+            address: "7@lid".into(),
+            name: "Budi".into(),
+        }];
+        assert_eq!(
+            to_markdown("@Budi ya", &known).unwrap(),
+            "[**@Budi**](<walrust-person:7@lid>) ya"
+        );
+        StyledText::from_markdown(&to_markdown("@Budi", &known).unwrap()).unwrap();
+        // Nobody can write such a link into a message.
+        assert_eq!(md("walrust-person:7@lid"), None);
         styled("*a* @Anita (kos)", &people);
     }
 
@@ -1388,6 +1462,39 @@ mod tests {
             one_line(Kind::Text, text),
             "a b c *d* 2*3 https://a.id/x_y_"
         );
+    }
+
+    #[test]
+    fn names_typed_by_hand_are_mentions_if_they_are_clear() {
+        let person = |name: &str, address: &str| Mention {
+            address: address.into(),
+            name: name.into(),
+        };
+        let members = [
+            person("Rani Putri", "1"),
+            person("~Bagas", "2"),
+            person("Budi", "3"),
+            person("Budi Santoso", "4"),
+            person("Ani", "5"),
+            person("Ani", "6"),
+            person("Dewi A", "7"),
+            person("Dewi B", "8"),
+        ];
+        let found = |text: &str| -> Vec<(String, String)> {
+            let found = typed_mentions(text, &members, &[]).into_iter();
+            found.map(|m| (m.name, m.address)).collect()
+        };
+        let one = |name: &str, address: &str| vec![(name.to_string(), address.to_string())];
+        assert_eq!(found("halo @rani putri, siap?"), one("rani putri", "1"));
+        assert_eq!(found("halo @Rani siap"), one("Rani", "1"));
+        assert_eq!(found("@BAGAS!"), one("BAGAS", "2"));
+        assert_eq!(found("@budi santoso"), one("budi santoso", "4"));
+        assert_eq!(found("@budi santai"), one("budi", "3"));
+        assert_eq!(found("@Ani"), vec![], "two people");
+        assert_eq!(found("@dewi"), vec![], "two people");
+        assert_eq!(found("@bagasku a@budi @ @semua"), vec![]);
+        let known = [person("Rani", "9")];
+        assert_eq!(typed_mentions("@Rani", &members, &known), vec![]);
     }
 
     #[test]

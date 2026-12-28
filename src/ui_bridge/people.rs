@@ -61,6 +61,10 @@ impl State {
             b.set_info_community(roof.as_str().into());
             b.set_info_community_groups(branches as i32);
             b.set_members_open(false);
+            b.set_rules_open(false);
+            b.set_info_can_edit(false);
+            b.set_info_can_add(false);
+            b.set_info_requests(Default::default());
             b.set_info_number(view::number(&id).into());
             b.set_info_is_group(id.ends_with("@g.us"));
             b.set_info_from_group(from_group);
@@ -87,7 +91,9 @@ impl State {
         }
         self.show_info_marks();
         self.send(Command::LoadCalls);
-        self.send(Command::LoadShared { chat: id.clone() });
+        if !self.is_hidden(&id) {
+            self.send(Command::LoadShared { chat: id.clone() });
+        }
         self.send(Command::LoadInfo { id });
     }
 
@@ -126,7 +132,17 @@ impl State {
             b.set_info_blocked(info.blocked);
             b.set_info_timer(info.timer as i32);
             b.set_info_is_group(!info.members.is_empty() || info.id.ends_with("@g.us"));
-            b.set_info_admin(info.members.iter().any(|m| m.me && m.admin));
+            let admin = info.members.iter().any(|m| m.me && m.admin);
+            let inside = info.members.iter().any(|m| m.me);
+            b.set_info_admin(admin);
+            b.set_info_can_edit(admin || inside && !info.rules.locked);
+            b.set_info_can_add(admin || inside && info.rules.open);
+            b.set_info_rules(ui::GroupRules {
+                locked: info.rules.locked,
+                quiet: info.rules.quiet,
+                approval: info.rules.approval,
+                open: info.rules.open,
+            });
             b.set_info_member_count(info.members.len() as i32);
             let first = info.members.iter().take(FIRST_MEMBERS);
             let first = first.map(super::more::member_row).collect();
@@ -136,17 +152,29 @@ impl State {
         self.show_members("");
     }
 
+    pub(super) fn requests_loaded(&self, chat: &str, people: &[model::Member]) {
+        if chat == self.page.id {
+            let rows: Vec<_> = people.iter().map(super::more::member_row).collect();
+            self.bridge(|b| replace(b.get_info_requests(), rows, |m| b.set_info_requests(m)));
+        }
+    }
+
     /// Whether it is muted or a favourite, which changes while the page is open.
     pub(super) fn show_info_marks(&self) {
         let id = self.page.id.as_str();
         let now = chrono::Utc::now().timestamp();
         let muted = |c: &Chat| c.id == id && c.muted_until > now;
+        let chat = self.chats.iter().find(|c| c.id == id);
+        let locked = chat.is_some_and(|c| c.locked);
+        let lockable = chat.is_some_and(|c| c.locked || !view::is_apart(c));
         let (muted, liked) = (
             self.chats.iter().any(muted),
             self.favorites.iter().any(|(of, _)| of == id),
         );
         self.bridge(|b| {
             b.set_info_muted(muted);
+            b.set_info_locked(locked);
+            b.set_info_lockable(lockable);
             b.set_info_favorite(liked);
         });
     }
@@ -159,7 +187,10 @@ impl State {
     }
 
     /// Asks where to, then writes the chat there as text.
-    pub(super) fn export_chat(&self, id: String) {
+    pub(super) fn export_chat(&mut self, id: String) {
+        if self.is_hidden(&id) {
+            return self.open_folder(Some((id, None)));
+        }
         let Some(w) = self.window.upgrade() else {
             return;
         };

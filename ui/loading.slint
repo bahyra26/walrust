@@ -1,0 +1,64 @@
+import { Theme, Logo, Icon, TextButton } from "theme.slint";
+import { Bridge } from "bridge.slint";
+
+// What there is before the chats: a moment at every start, and the history of the phone
+// right after linking. Also where it is said that the data cannot be opened.
+export component Loading inherits Rectangle {
+    property <bool> stuck: Bridge.not-started != "";
+    property <bool> begun;
+    // Only the first moment is without anything to read.
+    property <float> dim: root.begun ? 1 : 0.25;
+    animate dim { duration: 450ms; easing: ease-out; }
+    // How far the bar is. Opening the chats of this PC takes about as long as this.
+    property <float> done: Bridge.syncing ? max(0.03, Bridge.sync-percent / 100) : root.begun ? 1 : 0;
+    animate done { duration: 900ms; easing: ease-in-out; }
+    init => { root.begun = true; }
+    background: Theme.canvas;
+    accessible-role: groupbox;
+    accessible-label: root.stuck ? Bridge.not-started : Bridge.syncing ? @tr("Mengambil chat dari HP") : @tr("Membuka chat");
+    // Nothing reaches what lies behind.
+    TouchArea { }
+    VerticalLayout {
+        alignment: center;
+        spacing: 16px;
+        padding: 24px;
+        HorizontalLayout { alignment: center; Logo { width: 92px; height: 92px; opacity: root.stuck ? 1 : root.dim; } }
+        Text { text: "Walrust"; opacity: root.stuck ? 1 : root.dim * 1.33 - 0.33; color: Theme.ink; font-size: 21px; font-weight: 600; horizontal-alignment: center; accessible-role: none; }
+        if !root.stuck: HorizontalLayout {
+            alignment: center;
+            padding-top: 10px;
+            Rectangle {
+                width: min(320px, root.width - 80px);
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.line;
+                accessible-role: progress-indicator;
+                accessible-value: round(root.done * 100);
+                Rectangle { x: 0px; width: parent.width * clamp(root.done, 0, 1); height: 100%; border-radius: 1.5px; background: Theme.accent; }
+            }
+        }
+        if Bridge.syncing && !root.stuck: Text { text: @tr("Mengambil chat dari HP") + "… " + Bridge.sync-percent + "%"; color: Theme.ink; font-size: 14px; horizontal-alignment: center; }
+        if Bridge.syncing && !root.stuck: Text { text: @tr("Biarkan WhatsApp di HP terbuka dan tersambung ke internet."); color: Theme.muted; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+        if Bridge.syncing && Bridge.sync-long && !root.stuck: HorizontalLayout {
+            alignment: center;
+            TextButton { label: @tr("Lewati, buka chat sekarang"); fill: transparent; ink: Theme.muted; clicked => { Bridge.skip-sync(); } }
+        }
+        if root.stuck: HorizontalLayout {
+            alignment: center;
+            Text { width: min(400px, root.width - 48px); text: Bridge.not-started; color: Theme.ink; font-size: 14px; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        if root.stuck: HorizontalLayout {
+            alignment: center;
+            TextButton { label: @tr("Coba lagi"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.reconnect(); } }
+        }
+    }
+    HorizontalLayout {
+        y: root.height - 52px;
+        height: 24px;
+        alignment: center;
+        spacing: 6px;
+        opacity: root.dim * 1.33 - 0.33;
+        VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; commands: "M 6 11 H 18 V 20 H 6 Z M 8.5 11 V 8 A 3.5 3.5 0 0 1 15.5 8 V 11"; } }
+        Text { text: @tr("Terenkripsi end-to-end"); color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+    }
+}

@@ -2,7 +2,9 @@
 use super::{Engine, From, Result, Server, UiUpdate, ingest};
 use crate::faces::{Eye, Faces, screen};
 use crate::lang::t;
-use crate::model::{Call, Kind, MessageKey, NewMessage, Outcome, PastCall, Stage, Status};
+use crate::model::{
+    Call, Kind, MessageKey, NewMessage, Outcome, PastCall, Settings, Stage, Status,
+};
 use crate::say;
 use crate::voice::Line;
 use std::time::{Duration, Instant};
@@ -59,7 +61,13 @@ pub struct Talk {
     /// When both could hear each other.
     began: Option<Instant>,
     sight: Sight,
-    _line: Line,
+    line: Line,
+    /// What was chosen for it: microphone, speaker and camera.
+    devices: [i32; 3],
+}
+
+fn devices(s: &Settings) -> [i32; 3] {
+    [s.mic, s.speaker, s.webcam]
 }
 
 /// Someone else dealt with it: another device of ours, not the caller.
@@ -194,14 +202,22 @@ impl Engine<'_> {
             }
             None => (person, who, what.to_string()),
         };
-        (self.updates)(UiUpdate::Ringing {
-            can_answer: offer.is_some(),
-            video,
-            call: id.into(),
-            chat: chat.clone(),
-            name,
-            what,
-        });
+        let settings = self.store.settings()?;
+        let wanted = match video {
+            true => settings.video_calls,
+            false => settings.voice_calls,
+        };
+        // Turned off here, it only rings on the phone. It is still noted down if missed.
+        if wanted {
+            (self.updates)(UiUpdate::Ringing {
+                can_answer: offer.is_some(),
+                video,
+                call: id.into(),
+                chat: chat.clone(),
+                name,
+                what,
+            });
+        }
         let call = Ringing { chat, video, offer };
         self.ringing.insert(id.into(), call);
         Ok(())
@@ -318,7 +334,8 @@ impl Engine<'_> {
         if !self.connected_or_error() {
             return Ok(None);
         }
-        let Some(line) = Line::open() else {
+        let devices = devices(&self.store.settings()?);
+        let Some(line) = Line::open(devices[0], devices[1]) else {
             self.error(
                 "Mikrofon atau speaker tidak bisa dipakai. Cek izin mikrofon di pengaturan Windows.",
             );
@@ -340,10 +357,28 @@ impl Engine<'_> {
             mine: stage == Stage::Calling,
             began: None,
             sight: Sight::default(),
-            _line: line,
+            line,
+            devices,
         });
         self.tell_call();
         Ok(Some((self.talks, ends)))
+    }
+
+    /// Something else was chosen, perhaps in the middle of a call.
+    pub(super) fn use_devices(&mut self, settings: &Settings) {
+        let Some(talk) = &mut self.talk else { return };
+        let new = devices(settings);
+        let old = std::mem::replace(&mut talk.devices, new);
+        let heard = new[0] == old[0] || talk.line.hear_with(new[0]);
+        let spoken = new[1] == old[1] || talk.line.speak_with(new[1]);
+        if let (true, Some(eye)) = (new[2] != old[2], &talk.sight.eye) {
+            eye.see_with(new[2]);
+        }
+        if !heard || !spoken {
+            self.error(
+                "Mikrofon atau speaker tidak bisa dipakai. Cek izin mikrofon di pengaturan Windows.",
+            );
+        }
     }
 
     fn tell_call(&self) {
@@ -385,7 +420,8 @@ impl Engine<'_> {
             );
             let _ = inbox.send(From::CallBlind(number, why));
         };
-        let (eye, coded) = Eye::open(sight.faces.mine.clone(), tell, failed);
+        let webcam = talk.devices[2];
+        let (eye, coded) = Eye::open(webcam, sight.faces.mine.clone(), tell, failed);
         (sight.eye, sight.dark) = (Some(eye), None);
         Some((coded, screen))
     }

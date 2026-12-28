@@ -245,8 +245,11 @@ fn history_from_earlier_versions_is_kept() {
         let kept = s.messages("a", None, PAGE).unwrap();
         assert!(!kept[0].forwarded && kept[1].media.is_none());
         assert_eq!(bodies(kept), ["halo", ""]);
-        // Every version before the tenth missed something the phone still has.
-        assert_eq!(s.has_todo("resync").unwrap(), version < 10);
+        let chat = &s.chats().unwrap()[0];
+        assert!(chat.name == "~Ayu" && !chat.locked);
+        assert_eq!(s.rules("a").unwrap(), Rules::default());
+        // Every version before this one missed something the phone still has.
+        assert!(s.has_todo("resync").unwrap());
         s.todo_done("resync").unwrap();
         drop(s);
         let s = Store::open(&path).unwrap();
@@ -255,6 +258,62 @@ fn history_from_earlier_versions_is_kept() {
         std::fs::remove_file(&path).unwrap();
     }
     assert!(!store().has_todo("resync").unwrap(), "not in a new history");
+}
+
+#[test]
+fn a_locked_chat_is_found_only_from_inside() {
+    let s = store();
+    s.upsert_chat("b", "Bagas", false).unwrap();
+    for chat in ["a", "b"] {
+        let mut m = msg("x", "1", 1, "resep rahasia");
+        m.key.chat = chat.into();
+        s.insert_message(&m).unwrap();
+        s.set_starred(&m.key, true).unwrap();
+    }
+    s.set_chat_locked("a", true).unwrap();
+    assert!(s.has_locked_chats().unwrap());
+    let chats =
+        |found: Vec<Message>| -> Vec<String> { found.into_iter().map(|m| m.key.chat).collect() };
+    assert_eq!(chats(s.search(None, "resep", 9).unwrap()), ["b"]);
+    assert_eq!(chats(s.starred(None).unwrap()), ["b"]);
+    // Whoever is in the chat gave the password.
+    assert_eq!(chats(s.search(Some("a"), "resep", 9).unwrap()), ["a"]);
+    assert_eq!(chats(s.starred(Some("a")).unwrap()), ["a"]);
+    s.set_chat_locked("a", false).unwrap();
+    assert!(!s.has_locked_chats().unwrap());
+    assert_eq!(s.search(None, "resep", 9).unwrap().len(), 2);
+}
+
+#[test]
+fn the_photos_beside_one_are_those_of_the_same_chat() {
+    let s = store();
+    s.upsert_chat("b", "Bagas", false).unwrap();
+    // The second and the third came in the same second.
+    let sent = [
+        ("a", "1", 1, Kind::Image),
+        ("a", "2", 5, Kind::Image),
+        ("a", "3", 5, Kind::Image),
+        ("a", "4", 6, Kind::Text),
+        ("b", "5", 7, Kind::Image),
+        ("a", "6", 8, Kind::Image),
+        ("a", "7", 9, Kind::Image),
+    ];
+    for (chat, id, timestamp, kind) in sent {
+        let mut m = msg("x", id, timestamp, "");
+        (m.key.chat, m.kind) = (chat.into(), kind);
+        s.insert_message(&m).unwrap();
+    }
+    s.revoke_message(&key("x", "7")).unwrap();
+    let beside = |id: &str| -> Vec<String> {
+        let all = s.messages("a", None, PAGE).unwrap();
+        let at = all.iter().find(|m| m.key.id == id).unwrap().cursor;
+        let found = s.beside("a", at).unwrap();
+        found.into_iter().map(|m| m.key.id).collect()
+    };
+    assert_eq!(beside("1"), ["1", "2"]);
+    assert_eq!(beside("2"), ["1", "2", "3"]);
+    assert_eq!(beside("3"), ["2", "3", "6"]);
+    assert_eq!(beside("6"), ["3", "6"], "the next one was deleted");
 }
 
 #[test]

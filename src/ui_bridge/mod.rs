@@ -31,10 +31,13 @@ use ui::{AppWindow, Bridge, ComposerMode, Connection, Palette, Tray};
 use updates::replace;
 
 mod actions;
+mod begin;
 mod cinema;
 mod connect;
 mod extras;
 mod guard;
+mod mini;
+pub use mini::Shot;
 mod more;
 mod papers;
 mod peek;
@@ -164,7 +167,7 @@ struct State {
     opened_unread: u32,
     /// Whether each person is online, or when they last were.
     presence: HashMap<String, (bool, Option<i64>)>,
-    /// The names under a group's name.
+    /// The names under a group's name, without ourselves.
     group_names: HashMap<String, String>,
     /// Status updates of everybody, oldest first.
     updates_seen: Vec<Message>,
@@ -172,6 +175,8 @@ struct State {
     story: Option<stories::Story>,
     posting: stories::Posting,
     guard: guard::Guard,
+    mini: mini::Mini,
+    begin: begin::Begin,
     /// Calls that ring, with their cards. The last one is shown.
     rings: Vec<(String, ui::CallView)>,
     /// A call we take part in goes on.
@@ -203,6 +208,8 @@ struct State {
     speed: f64,
     recorder: Option<Recorder>,
     viewing: Option<i64>,
+    /// Photos of the chat around the one in the viewer, as far as they were looked at.
+    gallery: Vec<Message>,
     /// The PDF file that is open, and its pages.
     reading: Option<Message>,
     cinema: Option<cinema::Cinema>,
@@ -248,6 +255,8 @@ struct State {
     offered: Vec<Mention>,
     /// People picked for the message being written.
     mentioned: Vec<Mention>,
+    /// The messages of this chat that mention us and were not looked at yet, oldest first.
+    tags: Vec<Cursor>,
     /// The text and cursor being written, for when the members arrive.
     writing: (String, i32),
     /// The link in it that a card is shown for.
@@ -303,6 +312,17 @@ impl App {
     pub fn tell_for_test(&self) -> impl Fn(UiUpdate) + use<> {
         let queue = self.state.upgrade().map(|s| s.borrow().queue.clone());
         move |update| queue.as_ref().expect("the app runs").send(update)
+    }
+
+    /// What the small window of a call shows, if it is there.
+    #[doc(hidden)]
+    pub fn mini_for_test(&self) -> impl Fn() -> Option<Shot> + use<> {
+        let state = self.state.clone();
+        move || {
+            let state = state.upgrade().expect("the app runs");
+            let state = state.borrow();
+            state.mini.shot()
+        }
     }
 
     /// As if Escape was pressed while nothing in the window had the keys.
@@ -411,6 +431,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         story: None,
         posting: Default::default(),
         guard: guard::Guard::new(),
+        mini: Default::default(),
+        begin: begin::Begin::new(),
         rings: vec![],
         talking: false,
         page: Default::default(),
@@ -430,6 +452,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         speed: 1.,
         recorder: None,
         viewing: None,
+        gallery: vec![],
         reading: None,
         cinema: None,
         papers: papers.clone(),
@@ -461,6 +484,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         members: None,
         offered: vec![],
         mentioned: vec![],
+        tags: vec![],
         writing: Default::default(),
         linked: String::new(),
         forward: None,
@@ -531,6 +555,13 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
             if state.story.is_some() {
                 state.close_story();
             }
+            // Once it is hidden, a video call can go on in the small one.
+            let hidden = closing.clone();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Ok(mut state) = hidden.try_borrow_mut() {
+                    state.follow_mini();
+                }
+            });
             slint::CloseRequestResponse::HideWindow
         });
     }
@@ -559,8 +590,9 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
             | WindowEvent::Focused(true) => {
                 let state = focus.clone();
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                    if let Ok(state) = state.try_borrow() {
+                    if let Ok(mut state) = state.try_borrow_mut() {
                         state.fit_zoom();
+                        state.follow_mini();
                     }
                 });
             }

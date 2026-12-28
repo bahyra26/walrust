@@ -3,11 +3,12 @@ use super::{Backend, Updates, handle_local};
 use crate::model::{
     Audience, Branch, Call, ChatAction, Command, Community, Connection, Frame, Info, Kind, Media,
     Member, Mention, MessageKey, Moving, NewMessage, Outcome, Paper, PastCall, Picture, Place,
-    PrivacyItem, Release, STATUS, Spot, Stage, Status, Sticker, UiUpdate, Update, Wish,
+    PrivacyItem, Release, Rules, STATUS, Spot, Stage, Status, Sticker, UiUpdate, Update, Wish,
 };
 use crate::say;
 use crate::store::Store;
 use crate::story::PAPERS;
+use crate::view;
 use rusqlite::Result;
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -417,10 +418,17 @@ impl DemoBackend {
                 let members = known.chain(["demo-me".into()]).chain(others);
                 let members = members.enumerate().map(|(n, id)| Member {
                     id,
-                    admin: n == 0 || n == 4,
+                    // One group is only written to by others.
+                    admin: n == 0 || n == 4 && i != 4,
                     ..Default::default()
                 });
                 s.set_member_list(&format!("demo-{i}"), &members.collect::<Vec<_>>())?;
+                let rules = Rules {
+                    quiet: i == 4,
+                    approval: i == 2,
+                    ..Default::default()
+                };
+                s.set_rules(&format!("demo-{i}"), rules)?;
             }
             let minute = 60;
             for (n, (who, mine, video, seconds, outcome)) in [
@@ -550,15 +558,8 @@ impl DemoBackend {
                 return Ok(());
             }
             Command::LoadMembers { chat } => {
-                let members = self.store.member_list(&chat)?.into_iter();
-                let members = members.filter(|m| !m.me).take(4).map(|m| Mention {
-                    address: m.id,
-                    name: m.name,
-                });
-                updates(UiUpdate::Members {
-                    chat,
-                    members: members.collect(),
-                });
+                let members = super::wa::groups::to_mention(self.store.member_list(&chat)?);
+                updates(UiUpdate::Members { chat, members });
                 return Ok(());
             }
             // Someone answers at the same time, to show what that looks like.
@@ -688,6 +689,7 @@ impl DemoBackend {
                         self.store.set_pinned(&chat, i64::from(on) * self.clock)?
                     }
                     ChatAction::Archive(on) => self.store.set_archived(&chat, on)?,
+                    ChatAction::Lock(on) => self.store.set_chat_locked(&chat, on)?,
                     ChatAction::Mute(until) => self.store.set_muted(&chat, until)?,
                     ChatAction::Unread(on) => {
                         self.store.set_marked(&chat, on)?;
@@ -700,7 +702,14 @@ impl DemoBackend {
                     ChatAction::Clear => self.store.clear_chat(&chat)?,
                     ChatAction::Timer(seconds) => self.store.set_expiration(&chat, seconds)?,
                     ChatAction::Rename(name) => self.store.upsert_chat(&chat, &name, true)?,
+                    ChatAction::Rule(rule, on) => {
+                        let mut rules = self.store.rules(&chat)?;
+                        rules.set(rule, on);
+                        self.store.set_rules(&chat, rules)?;
+                        self.handle(Command::LoadInfo { id: chat.clone() }, updates)?;
+                    }
                     ChatAction::Leave
+                    | ChatAction::Admit(..)
                     | ChatAction::Describe(_)
                     | ChatAction::Add(_)
                     | ChatAction::Remove(_)
@@ -725,6 +734,22 @@ impl DemoBackend {
                     .any(|(i, c)| c.1 && id == format!("demo-{i}"));
                 let members = self.store.member_list(&id)?;
                 let timer = self.store.expiration(&id)?;
+                let rules = self.store.rules(&id)?;
+                if rules.approval {
+                    let asks = |id: &str, name: &str| Member {
+                        id: id.into(),
+                        name: name.into(),
+                        number: view::number(id),
+                        ..Default::default()
+                    };
+                    updates(UiUpdate::Requests {
+                        chat: id.clone(),
+                        people: vec![
+                            asks("6280011112222@s.whatsapp.net", "~Laras"),
+                            asks("6280033334444@s.whatsapp.net", "~Hendra"),
+                        ],
+                    });
+                }
                 let about = "Info kegiatan warga. Tolong tidak kirim iklan.\n\nJadwal: https://example.com/jadwal\n1. Kerja bakti tiap Minggu pagi, kumpul di balai warga jam 6.\n2. Iuran dibayar sebelum tanggal 10.\n3. Rapat bulanan di minggu pertama.\n4. Titip kunci balai ke Rani.\n5. Lapor lampu jalan mati di sini.";
                 updates(UiUpdate::Info(Info {
                     name: self.store.chat_name(&id)?,
@@ -737,6 +762,7 @@ impl DemoBackend {
                     members,
                     common: self.store.common_groups(&id)?,
                     timer,
+                    rules,
                     id,
                     blocked: false,
                 }));
@@ -1107,6 +1133,10 @@ impl DemoBackend {
                 return Ok(());
             }
             Command::Focus(_) | Command::NewQr | Command::Retry { .. } => return Ok(()),
+            Command::LinkNumber(_) => {
+                updates(UiUpdate::LinkCode("DEMO1234".into()));
+                return Ok(());
+            }
             Command::MarkRead { chat } => {
                 self.store.set_unread(&chat, 0)?;
                 chat

@@ -234,6 +234,15 @@ ALTER TABLE places ADD COLUMN map BLOB NOT NULL DEFAULT x'';
 DELETE FROM avatars WHERE length(jpeg) = 0
     AND (id IN (SELECT parent FROM chats) OR id IN (SELECT id FROM chats WHERE community = 1));
 ",
+    "
+-- The people mentioned in the draft: a line with the address and the name for each.
+ALTER TABLE chats ADD COLUMN draft_mentions TEXT NOT NULL DEFAULT '';
+-- What a group allows its members, as in `model::Rules`.
+ALTER TABLE chats ADD COLUMN rules INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
+-- For the chats that are locked on the phone already.
+INSERT OR IGNORE INTO todo SELECT 'resync' WHERE EXISTS (SELECT 1 FROM chats);
+",
 ];
 
 pub fn migrate(db: &mut Connection) -> Result<()> {

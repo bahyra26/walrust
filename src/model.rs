@@ -95,6 +95,20 @@ pub struct Mention {
     pub name: String,
 }
 
+/// The address of a mention of the whole group, which WhatsApp writes as `@all`.
+pub const EVERYONE: &str = "all";
+/// In bigger groups only admins may mention everyone.
+pub const MOST_FOR_EVERYONE: usize = 32;
+
+impl Mention {
+    pub fn everyone() -> Self {
+        Mention {
+            address: EVERYONE.into(),
+            name: crate::lang::t("semua").into(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewMessage {
     pub key: MessageKey,
@@ -357,6 +371,8 @@ pub struct Message {
     /// Mentions appear by name.
     pub body: String,
     pub mentions: Vec<Mention>,
+    /// We are one of those mentioned.
+    pub tags_me: bool,
     pub quote: Option<Quote>,
     pub status: Status,
     pub forwarded: bool,
@@ -383,11 +399,19 @@ pub struct Chat {
     pub marked: bool,
     pub pinned: bool,
     pub archived: bool,
+    /// Only listed in the folder behind the password.
+    pub locked: bool,
     /// Unix seconds; 0 when not muted.
     pub muted_until: i64,
     /// The message pinned at the top, in one line.
     pub pinned_message: Option<Pinned>,
+    /// Only admins may write here, and we are not one.
+    pub quiet: bool,
     pub draft: String,
+    /// The people mentioned in the draft.
+    pub draft_mentions: Vec<Mention>,
+    /// The unread messages that mention us, oldest first.
+    pub tags: Vec<Cursor>,
     /// Who wrote the last message; empty if it was us.
     pub last_sender: String,
     /// The community this group belongs to; empty if none.
@@ -554,6 +578,8 @@ pub struct Voice {
 pub enum ChatAction {
     Pin(bool),
     Archive(bool),
+    /// Behind the password, or back to the others.
+    Lock(bool),
     /// Until this time in Unix seconds, `i64::MAX` for always, 0 for no longer.
     Mute(i64),
     Unread(bool),
@@ -570,7 +596,59 @@ pub enum ChatAction {
     Admin(String, bool),
     /// An empty one is removed.
     Describe(String),
+    /// Changes one of the [`Rules`].
+    Rule(Rule, bool),
+    /// Lets someone in who asked to join, or not.
+    Admit(String, bool),
     Leave,
+}
+
+/// What a group allows its members. Admins may do everything.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    /// Only admins may change the name, the photo and the description.
+    pub locked: bool,
+    /// Only admins may write.
+    pub quiet: bool,
+    /// Admins decide who gets in.
+    pub approval: bool,
+    /// Members may add others.
+    pub open: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    Locked,
+    Quiet,
+    Approval,
+    Open,
+}
+
+impl Rules {
+    pub fn set(&mut self, rule: Rule, on: bool) {
+        *match rule {
+            Rule::Locked => &mut self.locked,
+            Rule::Quiet => &mut self.quiet,
+            Rule::Approval => &mut self.approval,
+            Rule::Open => &mut self.open,
+        } = on;
+    }
+
+    pub fn to_i64(self) -> i64 {
+        let all = [self.locked, self.quiet, self.approval, self.open];
+        let bits = all.iter().enumerate();
+        bits.map(|(i, on)| i64::from(*on) << i).sum()
+    }
+
+    pub fn from_i64(bits: i64) -> Self {
+        let on = |i: i64| bits >> i & 1 == 1;
+        Rules {
+            locked: on(0),
+            quiet: on(1),
+            approval: on(2),
+            open: on(3),
+        }
+    }
 }
 
 /// Who may see something, as WhatsApp's settings have it.
@@ -655,6 +733,7 @@ pub struct Info {
     pub timer: u32,
     /// Groups that both of us are in.
     pub common: Vec<Common>,
+    pub rules: Rules,
 }
 
 /// A group that someone else is in too.
@@ -669,8 +748,25 @@ pub struct Common {
 pub enum Connection {
     Connecting,
     Online,
-    Offline,
+    Offline(Trouble),
     LoggedOut,
+}
+
+/// Why there is no connection, as far as that is known.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Trouble {
+    #[default]
+    Unknown,
+    /// This PC has no way to the internet.
+    NoInternet,
+    /// There is one, but no server of WhatsApp answers.
+    Unreachable,
+    /// WhatsApp wants a newer version of the app.
+    Outdated,
+    /// Another program took over this session.
+    Replaced,
+    /// WhatsApp turned the account away.
+    Refused,
 }
 
 /// Choices of the user. They stay on this PC, also after logging out.
@@ -727,6 +823,29 @@ pub struct Settings {
     pub microphone: bool,
     /// The last messages of a chat are shown while the pointer rests on it.
     pub peek: bool,
+    /// What calls and recordings use, as [`Device::id`]; 0 for what Windows uses.
+    pub mic: i32,
+    pub speaker: i32,
+    pub webcam: i32,
+    /// Calls ring and can be made here. The phone rings in any case.
+    pub voice_calls: bool,
+    pub video_calls: bool,
+    /// A video call goes on in a small window while this one is away.
+    pub mini: bool,
+}
+
+/// Something that hears, speaks or sees.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    pub id: i32,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Devices {
+    pub mics: Vec<Device>,
+    pub speakers: Vec<Device>,
+    pub webcams: Vec<Device>,
 }
 
 /// Something that must not show up in logs.
@@ -789,6 +908,12 @@ impl Default for Settings {
             location: false,
             microphone: false,
             peek: true,
+            mic: 0,
+            speaker: 0,
+            webcam: 0,
+            voice_calls: true,
+            video_calls: true,
+            mini: true,
         }
     }
 }
@@ -852,6 +977,7 @@ pub enum Command {
     SaveDraft {
         chat: String,
         text: String,
+        mentions: Vec<Mention>,
     },
     MarkRead {
         chat: String,
@@ -927,6 +1053,10 @@ pub enum Command {
     CreateGroup {
         name: String,
         people: Vec<String>,
+    },
+    /// Who asked to join a group.
+    LoadRequests {
+        chat: String,
     },
     /// The link that lets people join a group.
     LoadInvite {
@@ -1112,6 +1242,11 @@ pub enum Command {
     LoadShared {
         chat: String,
     },
+    /// The photos of a chat right before and after the one at this place.
+    LoadBeside {
+        chat: String,
+        at: Cursor,
+    },
     SetPrivacy(PrivacyItem, Audience),
     /// People in the address book whose name or number contains this.
     FindPeople {
@@ -1157,6 +1292,8 @@ pub enum Command {
     Focus(bool),
     /// Pairing codes ran out; start over.
     NewQr,
+    /// Link with a code for the phone of this number instead of scanning.
+    LinkNumber(Secret),
     /// Unlinks the device and deletes all local data.
     LogOut,
 }
@@ -1170,9 +1307,21 @@ pub enum UiUpdate {
         told: crate::pdf::Told,
     },
     Connection(Connection),
+    /// The data of the app cannot be opened yet, for this reason. It is tried again.
+    NotStarted(String),
+    /// There is no code for the phone: it is being made, or this keeps it from us.
+    NoCode(Option<Trouble>),
     /// Secret pairing payload: render it, never log it.
     PairingQr(String),
     PairingExpired,
+    /// To be typed on the phone instead of scanning. Secret as well.
+    LinkCode(String),
+    /// There is no such code, for this reason.
+    LinkCodeFailed(String),
+    /// The phone accepted this PC. Its history comes next.
+    Linked,
+    /// Part of the history came: how much of all is there, in percent.
+    History(Option<u32>),
     Chats(Vec<Chat>),
     /// Oldest first. `before` echoes the request; `focus` is the message to scroll to.
     Messages {
@@ -1239,6 +1388,11 @@ pub enum UiUpdate {
     Lock(bool),
     /// Whether the password was right.
     Unlocked(bool),
+    /// The password stays as it is. `wrong`: the one given for it was not right.
+    LockRefused {
+        wrong: bool,
+        why: String,
+    },
     /// The address book changed.
     ContactSaved,
     /// Who will see what we post, in words; empty while that is unknown.
@@ -1315,6 +1469,11 @@ pub enum UiUpdate {
         path: PathBuf,
     },
     Info(Info),
+    /// Those who asked to join this group.
+    Requests {
+        chat: String,
+        people: Vec<Member>,
+    },
     Invite(String),
     /// Our own line about ourselves, and who may see what.
     Privacy {
@@ -1324,6 +1483,15 @@ pub enum UiUpdate {
     },
     /// Messages with photos, videos and documents, newest first.
     Shared(Vec<Message>),
+    /// What can be chosen for calls.
+    Devices(Devices),
+    /// Back from the small window of a call to this one.
+    LeaveMini,
+    /// The photo at `at`, with the one before and the one after it.
+    Beside {
+        at: Cursor,
+        photos: Vec<Message>,
+    },
     Blocked {
         id: String,
         blocked: bool,

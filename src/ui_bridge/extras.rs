@@ -77,7 +77,7 @@ impl State {
         });
         let queue = self.queue.clone();
         let show = move |seen| queue.send(UiUpdate::Camera(seen));
-        self.camera = Some(crate::camera::Camera::open(show));
+        self.camera = Some(crate::camera::Camera::open(self.settings.webcam, show));
     }
 
     pub(super) fn close_camera(&mut self) {

@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 use walrust::{backend::demo::DemoBackend, model::UiUpdate, ui_bridge, ui_bridge::ui::*};
 
 fn save(w: &AppWindow, path: PathBuf) {
-    let b = w.window().take_snapshot().expect("snapshot");
+    save_picture(&w.window().take_snapshot().expect("snapshot"), path);
+}
+
+fn save_picture(b: &ui_bridge::Shot, path: PathBuf) {
     let mut ppm = format!("P6 {} {} 255\n", b.width(), b.height()).into_bytes();
     ppm.extend(b.as_slice().iter().flat_map(|p| [p.r, p.g, p.b]));
     std::fs::write(path, ppm).expect("write screenshot");
@@ -71,6 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let make_sticker = app.sticker_for_test();
     let rest = app.rest_for_test();
     let lost_escape = app.escape_for_test();
+    let mini = app.mini_for_test();
     let tell = app.tell_for_test();
     let rings = move |call: &str| {
         tell(UiUpdate::Ringing {
@@ -208,11 +212,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 type_text(&w, "Hai @");
             }
             10 => {
-                assert_eq!(
-                    b.get_mentions().row_count(),
-                    4,
-                    "offered without another key"
-                );
+                let people = b.get_mentions().iter().filter(|m| m.id != "all").count();
+                assert_eq!(people, 4, "offered without another key");
                 assert!(b.get_typing());
                 assert!(
                     w.get_at_bottom(),
@@ -220,7 +221,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 );
                 save(&w, dir.join("8-mention.ppm"));
                 type_text(&w, "d");
-                assert_eq!(b.get_mentions().iter().collect::<Vec<_>>(), ["Dina"]);
+                let offered: Vec<_> = b.get_mentions().iter().map(|p| p.name).collect();
+                assert_eq!(offered, ["Dina"]);
                 type_text(&w, "\n");
                 assert_eq!(b.get_mentions().row_count(), 0);
                 type_text(&w, "siap?\n");
@@ -708,11 +710,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 assert!(last(&b).contains("Kontak: Ayu"), "{}", last(&b));
                 b.invoke_open_settings();
                 b.set_settings_page(3);
-                b.invoke_set_lock("".into(), "rahasia".into());
+                b.invoke_open_lock_form(1);
+                b.invoke_save_lock("".into(), "abc".into(), "abc".into());
+                assert!(b.get_lock_form() == 1 && b.get_lock_form_problem() != "");
+                save(&w, dir.join("50-lock-form.ppm"));
+                b.invoke_save_lock("".into(), "rahasia".into(), "rahasia".into());
             }
             115 => {
                 assert!(
-                    b.get_has_lock() && !b.get_locked(),
+                    b.get_has_lock() && !b.get_locked() && b.get_lock_form() == 0,
                     "{} {}",
                     b.get_has_lock(),
                     b.get_error()
@@ -1379,6 +1385,237 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 assert!(b.invoke_picture(photo, 0).image.size().width > 0);
                 step = 15;
             }
+            // What came with 0.7.2, in any look:
+            // `-- <folder> 400 440 <language> <theme> <width> <height>`.
+            400 => {
+                let mut new = b.get_settings();
+                (new.shown_in, new.theme) = (number(4).unwrap_or(1), number(5).unwrap_or(1));
+                b.invoke_change_settings(new);
+                let side = |at, usual| number(at).unwrap_or(usual) as f32;
+                w.window()
+                    .set_size(LogicalSize::new(side(6, 1080), side(7, 720)));
+                b.invoke_open_chat("demo-4".into());
+            }
+            401 => {
+                assert!(b.get_silent(), "only admins write there");
+                save(&w, dir.join("400-silent.ppm"));
+                b.invoke_open_chat("demo-2".into());
+                b.invoke_draft_changed("@".into(), 1);
+            }
+            402 => {
+                assert!(b.get_mentions().iter().any(|m| m.id == "all"));
+                save(&w, dir.join("401-mentions.ppm"));
+                b.invoke_draft_changed("".into(), 0);
+                b.invoke_open_info();
+            }
+            403 => {
+                assert_eq!(b.get_info_requests().row_count(), 2);
+                save(&w, dir.join("402-group.ppm"));
+                b.invoke_open_rules();
+            }
+            404 => {
+                save(&w, dir.join("403-rules.ppm"));
+                b.invoke_set_rule(1, true);
+            }
+            405 => {
+                assert!(b.get_info_rules().quiet, "{}", b.get_error());
+                b.invoke_close_rules();
+                b.invoke_close_info();
+                b.invoke_lock_chat("demo-3".into(), true);
+                assert_eq!(b.get_lock_form(), 1, "there is no password yet");
+                save(&w, dir.join("404-make-password.ppm"));
+                type_text(&w, "rahasia\nrahasi\n");
+            }
+            406 => {
+                assert!(b.get_lock_form() == 1 && b.get_lock_form_problem() != "");
+                save(&w, dir.join("405-password-differs.ppm"));
+                type_text(&w, "a\n");
+            }
+            407 => {
+                assert!(b.get_has_lock() && b.get_lock_form() == 0);
+                assert_eq!(b.get_locked_chats(), 1);
+                assert!(b.get_chats().iter().all(|c| c.id != "demo-3"));
+                save(&w, dir.join("406-folder.ppm"));
+                b.invoke_lock();
+            }
+            408 => {
+                save(&w, dir.join("407-locked.ppm"));
+                type_text(&w, "salah\n");
+            }
+            409 => {
+                assert!(b.get_locked() && b.get_lock_problem() != "");
+                save(&w, dir.join("408-wrong.ppm"));
+                type_text(&w, "rahasia");
+                // The button does what Enter does.
+                let size = w.window().size().to_logical(w.window().scale_factor());
+                for at in (0..size.height as i32).step_by(12) {
+                    click(&w, size.width / 2., at as f32);
+                }
+            }
+            410 => {
+                assert!(!b.get_locked(), "{}", b.get_lock_problem());
+                assert_eq!(b.get_filter(), 0);
+                b.invoke_open_folder();
+                assert!(b.get_folder_asks());
+                save(&w, dir.join("409-folder-asks.ppm"));
+                type_text(&w, "rahasia\n");
+            }
+            411 => {
+                assert!(!b.get_folder_asks() && b.get_filter() == 9);
+                assert!(b.get_chats().iter().any(|c| c.id == "demo-3"));
+                save(&w, dir.join("410-inside-folder.ppm"));
+                b.invoke_set_filter(0);
+                b.invoke_open_settings();
+                b.set_settings_page(3);
+                // Tall, so that all of the page is seen.
+                let size = w.window().size().to_logical(w.window().scale_factor());
+                w.window()
+                    .set_size(LogicalSize::new(size.width, size.height + 900.));
+            }
+            412 => {
+                save(&w, dir.join("411-privacy.ppm"));
+                let size = w.window().size().to_logical(w.window().scale_factor());
+                w.window()
+                    .set_size(LogicalSize::new(size.width, size.height - 900.));
+                b.invoke_open_lock_form(3);
+                b.invoke_save_lock("rahasia".into(), "".into(), "".into());
+            }
+            413 => {
+                assert!(b.get_has_lock(), "a chat is still behind it");
+                assert!(b.get_lock_form() == 3 && b.get_lock_form_problem() != "");
+                save(&w, dir.join("412-still-needed.ppm"));
+                b.invoke_open_lock_form(2);
+            }
+            414 => {
+                save(&w, dir.join("413-change-password.ppm"));
+                b.invoke_close_lock_form();
+                b.set_settings_page(10);
+            }
+            415 => {
+                save(&w, dir.join("414-calls.ppm"));
+                let mut new = b.get_settings();
+                (new.voice_calls, new.mic) = (false, 12345);
+                b.invoke_change_settings(new);
+                b.invoke_look_for_devices();
+            }
+            416 => {
+                let gone = b.get_mics().iter().last().unwrap();
+                assert_eq!(gone.id, 12345, "still the choice while it is unplugged");
+                save(&w, dir.join("415-calls-off.ppm"));
+                b.invoke_close_settings();
+                b.invoke_open_chat("demo-1".into());
+                b.invoke_start_call("demo-1".into(), false);
+                assert!(b.get_asking() == 0 && !b.get_calling(), "turned off");
+                b.set_error("".into());
+            }
+            417 => {
+                // Nobody in the demo has a number to call.
+                b.set_can_call(true);
+                save(&w, dir.join("416-no-voice-button.ppm"));
+                let mut new = b.get_settings();
+                (new.microphone, new.camera) = (true, true);
+                b.invoke_change_settings(new);
+                b.invoke_start_call("demo-1".into(), true);
+            }
+            418 => {
+                save(&w, dir.join("417-video.ppm"));
+                b.set_devices_open(true);
+            }
+            419 => {
+                save(&w, dir.join("418-devices.ppm"));
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_devices_open() && b.get_calling());
+                assert!(mini().is_none());
+                b.invoke_open_mini();
+            }
+            420 => {
+                save_picture(&mini().expect("small window"), dir.join("419-mini.ppm"));
+                save(&w, dir.join("420-beside-mini.ppm"));
+                b.invoke_lock();
+                assert!(mini().is_none(), "nobody is seen behind the password");
+                type_text(&w, "rahasia\n");
+            }
+            421 => {
+                assert!(!b.get_locked());
+                b.invoke_end_call();
+            }
+            422 => {
+                assert!(mini().is_none() && !b.get_calling());
+                b.invoke_open_chat("demo-7".into());
+            }
+            423 => {
+                // Only drawn: nothing is recorded here.
+                b.set_recording(true);
+                b.set_recorded_time("0.07".into());
+                let level = |i: i32| ((i as f32 * 0.7).sin() * (i as f32 * 0.23).cos()).abs();
+                let levels: Vec<f32> = (0..60).map(level).collect();
+                b.set_recorded_levels(levels.as_slice().into());
+                save(&w, dir.join("421-recording.ppm"));
+                b.set_recorded_levels([0f32; 60].as_slice().into());
+                b.set_recorded_nothing(true);
+                save(&w, dir.join("422-nothing-heard.ppm"));
+                b.set_recording(false);
+                b.set_ready(false);
+            }
+            426 => {
+                save(&w, dir.join("423-loading.ppm"));
+                b.set_syncing(true);
+                b.set_sync_long(true);
+                b.set_sync_percent(42);
+            }
+            428 => {
+                save(&w, dir.join("424-syncing.ppm"));
+                b.set_not_started("Data chat tidak bisa dibuka.".into());
+            }
+            429 => {
+                save(&w, dir.join("425-not-started.ppm"));
+                b.set_connection(walrust::ui_bridge::ui::Connection::LoggedOut);
+                b.set_has_qr(false);
+                b.set_qr_trouble("WhatsApp tidak bisa dihubungi.".into());
+            }
+            430 => {
+                save(&w, dir.join("426-no-code.ppm"));
+                b.set_connection(walrust::ui_bridge::ui::Connection::Offline);
+                b.set_trouble("WhatsApp tidak bisa dihubungi. Cek internet PC ini.".into());
+                b.set_ready(true);
+            }
+            431 => {
+                save(&w, dir.join("427-offline.ppm"));
+                b.set_connection(walrust::ui_bridge::ui::Connection::Online);
+                // The last one of an album.
+                let rows = b.get_rows();
+                let album = rows.iter().find(|r| r.media == 7).expect("an album");
+                let tile = album.album.iter().last().unwrap();
+                b.invoke_open_item(tile.id);
+            }
+            433 => {
+                assert!(b.get_viewing());
+                println!(
+                    "older {} newer {}",
+                    b.get_viewer_older(),
+                    b.get_viewer_newer()
+                );
+                save(&w, dir.join("428-viewer.ppm"));
+                type_text(&w, "\u{f702}");
+            }
+            434 => {
+                save(&w, dir.join("429-viewer-older.ppm"));
+                type_text(&w, "\u{1b}");
+                b.invoke_start_call("demo-1".into(), true);
+            }
+            435 => {
+                assert!(b.get_calling() && mini().is_none());
+                w.window().set_minimized(true);
+            }
+            437 => {
+                assert!(mini().is_some(), "the call stays in sight");
+                w.window().set_minimized(false);
+            }
+            439 => {
+                assert!(mini().is_none(), "the large window is back");
+                b.invoke_end_call();
+            }
+            424 | 425 | 427 | 432 | 436 | 438 => {}
             _ => slint::quit_event_loop().expect("event loop is running"),
         }
         if began.elapsed() > Duration::from_millis(900) {

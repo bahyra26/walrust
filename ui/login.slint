@@ -1,4 +1,4 @@
-import { Theme, TextButton, Logo } from "theme.slint";
+import { Theme, TextButton, Logo, Field, Spinner } from "theme.slint";
 import { Bridge } from "bridge.slint";
 
 component QrCard inherits Rectangle {
@@ -24,22 +24,85 @@ component QrCard inherits Rectangle {
             TextButton { label: @tr("Buat kode baru"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.new-qr(); } }
         }
     }
-    if !Bridge.has-qr && !Bridge.qr-expired: Text { text: @tr("Menyiapkan kode…"); color: #5c6470; font-size: 14px; }
+    if !Bridge.has-qr && !Bridge.qr-expired && Bridge.qr-trouble == "": VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        HorizontalLayout { alignment: center; Spinner { width: 30px; height: 30px; stroke: #5c6470; } }
+        Text { text: @tr("Menyiapkan kode…"); color: #5c6470; font-size: 14px; horizontal-alignment: center; }
+    }
+    if !Bridge.has-qr && !Bridge.qr-expired && Bridge.qr-trouble != "": VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        padding: 24px;
+        Text { text: @tr("Kode belum bisa dibuat"); color: #14171a; font-size: 15px; font-weight: 600; horizontal-alignment: center; }
+        Text { text: Bridge.qr-trouble; color: #5c6470; font-size: 13.5px; horizontal-alignment: center; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: center;
+            TextButton { label: @tr("Coba lagi"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.reconnect(); } }
+        }
+    }
+}
+
+// The code to type on the phone, for whom scanning does not work.
+component CodeCard inherits Rectangle {
+    property <string> written;
+    width: 320px;
+    height: 280px;
+    border-radius: 20px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        padding: 22px;
+        if Bridge.link-code == "": Text { text: @tr("Nomor WhatsApp kamu"); color: Theme.ink; font-size: 15px; font-weight: 600; }
+        if Bridge.link-code == "": Field { hint: "+62 812 3456 7890"; text <=> root.written; init => { self.take-focus(); } accepted => { Bridge.link-number(root.written); } }
+        if Bridge.link-code == "" && Bridge.link-trouble != "": Text { text: Bridge.link-trouble; color: Theme.danger; font-size: 13px; wrap: word-wrap; }
+        if Bridge.link-code == "" && Bridge.link-trouble == "" && Bridge.qr-trouble != "": Text { text: Bridge.qr-trouble; color: Theme.danger; font-size: 13px; wrap: word-wrap; }
+        if Bridge.link-code == "": HorizontalLayout {
+            alignment: start;
+            spacing: 12px;
+            if !Bridge.linking: TextButton { label: @tr("Minta kode"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.link-number(root.written); } }
+            if Bridge.linking: Spinner { width: 26px; height: 26px; stroke: Theme.accent; }
+        }
+        if Bridge.link-code != "": Text { text: @tr("Ketik kode ini di HP"); color: Theme.muted; font-size: 14px; horizontal-alignment: center; }
+        if Bridge.link-code != "": Text { text: Bridge.link-code; color: Theme.ink; font-size: 32px; font-weight: 700; letter-spacing: 3px; horizontal-alignment: center; accessible-role: text; accessible-label: Bridge.link-code; }
+        if Bridge.link-code != "": Text { text: @tr("Berlaku sekitar 3 menit. Jangan berikan kode ini ke siapa pun."); color: Theme.muted; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+        if Bridge.link-code != "": HorizontalLayout { alignment: center; TextButton { label: @tr("Ganti nomor atau minta kode baru"); height: 34px; fill: transparent; ink: Theme.muted; clicked => { Bridge.forget-link-code(); } } }
+    }
 }
 
 component Steps inherits VerticalLayout {
+    in property <bool> by-number;
+    callback other-way();
+    property <bool> help;
     alignment: center;
     spacing: 12px;
     width: 320px;
     HorizontalLayout { alignment: start; Logo { width: 72px; height: 72px; } }
     Text { text: @tr("Tautkan ke HP kamu"); color: Theme.ink; font-size: 26px; font-weight: 700; wrap: word-wrap; }
-    for s[i] in [@tr("Buka WhatsApp di HP"), @tr("Masuk ke Perangkat tertaut"), @tr("Pilih Tautkan perangkat, lalu scan kode ini")]: Text {
+    for s[i] in root.by-number
+        ? [@tr("Buka WhatsApp di HP"), @tr("Masuk ke Perangkat tertaut, lalu Tautkan perangkat"), @tr("Pilih Tautkan dengan nomor telepon, lalu ketik kodenya")]
+        : [@tr("Buka WhatsApp di HP"), @tr("Masuk ke Perangkat tertaut"), @tr("Pilih Tautkan perangkat, lalu scan kode ini")]: Text {
         text: (i + 1) + ".  " + s;
         color: Theme.ink;
         font-size: 15px;
         wrap: word-wrap;
     }
-    Text {
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        TextButton { label: root.by-number ? @tr("Pakai kode QR") : @tr("Pakai nomor HP"); height: 34px; clicked => { root.other-way(); } }
+        TextButton { label: @tr("Tidak bisa?"); height: 34px; fill: transparent; ink: Theme.muted; clicked => { root.help = !root.help; } }
+    }
+    if root.help: Text {
+        text: @tr("Yang sering jadi sebab: perangkat tertaut di HP sudah penuh, jadi keluarkan satu yang tidak dipakai. WhatsApp di HP belum versi terbaru. Tanggal dan jam di PC salah. HP sedang tidak ada internet.");
+        color: Theme.ink;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+    if !root.help: Text {
         text: @tr("Chat hanya disimpan di PC ini. Walrust adalah aplikasi tidak resmi dan tidak berafiliasi dengan WhatsApp.");
         color: Theme.muted;
         font-size: 13px;
@@ -49,19 +112,39 @@ component Steps inherits VerticalLayout {
 
 export component Login inherits Rectangle {
     in property <bool> narrow;
+    property <bool> by-number;
     background: Theme.canvas;
     accessible-role: groupbox;
     accessible-label: @tr("Tautkan perangkat");
-    if !root.narrow: HorizontalLayout {
-        alignment: center;
-        spacing: 48px;
-        VerticalLayout { alignment: center; QrCard { } }
-        Steps { }
+    // In a low window the rest is reached by scrolling.
+    if !root.narrow: Flickable {
+        viewport-width: self.width;
+        viewport-height: max(self.height, side.preferred-height + 32px);
+        side := HorizontalLayout {
+            alignment: center;
+            spacing: 48px;
+            VerticalLayout {
+                alignment: center;
+                if !root.by-number: QrCard { }
+                if root.by-number: CodeCard { }
+            }
+            Steps { by-number: root.by-number; other-way => { root.by-number = !root.by-number; } }
+        }
     }
-    if root.narrow: VerticalLayout {
-        alignment: center;
-        spacing: 24px;
-        HorizontalLayout { alignment: center; QrCard { } }
-        HorizontalLayout { alignment: center; Steps { } }
+    if root.narrow: Flickable {
+        viewport-width: self.width;
+        viewport-height: max(self.height, below.preferred-height);
+        below := VerticalLayout {
+            alignment: center;
+            spacing: 24px;
+            padding-top: 24px;
+            padding-bottom: 24px;
+            HorizontalLayout {
+                alignment: center;
+                if !root.by-number: QrCard { }
+                if root.by-number: CodeCard { }
+            }
+            HorizontalLayout { alignment: center; Steps { by-number: root.by-number; other-way => { root.by-number = !root.by-number; } } }
+        }
     }
 }

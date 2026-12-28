@@ -1,7 +1,7 @@
 //! Turns what WhatsApp sends into changes in the store. No network and no clock here,
 //! so all of it can be tested with made-up messages.
 use super::files;
-use crate::model::{Kind, Media, MessageKey, NewMessage, Paper, STATUS, Status};
+use crate::model::{EVERYONE, Kind, Media, MessageKey, NewMessage, Paper, STATUS, Status};
 use crate::store::Store;
 use rusqlite::Result;
 use std::collections::BTreeSet;
@@ -94,7 +94,7 @@ enum Content<'a> {
     Edit {
         id: &'a str,
         body: &'a str,
-        mentions: &'a [String],
+        mentions: Vec<String>,
     },
     Revoke(&'a wa::MessageKey),
     React(&'a wa::MessageKey, &'a str),
@@ -104,6 +104,16 @@ enum Content<'a> {
     Timer(u32),
     /// Protocol traffic with nothing to show.
     Nothing,
+}
+
+/// The addresses of those a message mentions.
+fn mentioned(context: Option<&wa::ContextInfo>) -> Vec<String> {
+    let Some(context) = context else {
+        return vec![];
+    };
+    let all = context.non_jid_mentions.is_some_and(|n| n > 0);
+    let people = context.mentioned_jid.iter().cloned();
+    people.chain(all.then(|| EVERYONE.into())).collect()
 }
 
 fn text(message: &wa::Message) -> &str {
@@ -143,7 +153,7 @@ fn content(message: &wa::Message) -> Content<'_> {
                 Content::Edit {
                     id: key.id.as_deref().unwrap_or_default(),
                     body: text(edited),
-                    mentions: edited.context_info().map_or(&[], |c| &c.mentioned_jid),
+                    mentions: mentioned(edited.context_info()),
                 }
             }
             (Some(Type::REVOKE), Some(key)) => Content::Revoke(key),
@@ -504,6 +514,11 @@ impl Ingest<'_> {
                 body,
                 context,
             } => {
+                let mentions = mentioned(context);
+                // Asks who the hidden ones are.
+                for person in mentions.iter().filter(|m| *m != EVERYONE) {
+                    self.person(person)?;
+                }
                 let new = self.store.receive_message(&NewMessage {
                     key: key(from.sender.clone(), message_id),
                     timestamp,
@@ -512,7 +527,7 @@ impl Ingest<'_> {
                     quoted_id: context.and_then(|c| c.stanza_id.clone()),
                     status: Status::Sent,
                     address: from.address.clone(),
-                    mentions: context.map_or(vec![], |c| c.mentioned_jid.clone()),
+                    mentions,
                     forwarded: context.is_some_and(|c| c.is_forwarded == Some(true)),
                     expires_at,
                     media,
@@ -529,7 +544,7 @@ impl Ingest<'_> {
             }
             Content::Edit { id, body, mentions } => {
                 self.store
-                    .edit_message(&key(from.sender.clone(), id), body, mentions)?
+                    .edit_message(&key(from.sender.clone(), id), body, &mentions)?
             }
             Content::Revoke(target) => {
                 // Only admins of a group can delete what others wrote.
@@ -634,6 +649,9 @@ impl Ingest<'_> {
             if c.archived == Some(true) {
                 self.store.set_archived(&chat, true)?;
             }
+            if c.locked == Some(true) {
+                self.store.set_chat_locked(&chat, true)?;
+            }
             if c.marked_as_unread == Some(true) {
                 self.store.set_marked(&chat, true)?;
             }
@@ -734,7 +752,7 @@ impl Ingest<'_> {
                 _ => Status::Sent,
             },
             address,
-            mentions: context.map_or(vec![], |c| c.mentioned_jid.clone()),
+            mentions: mentioned(context),
             forwarded: context.is_some_and(|c| c.is_forwarded == Some(true)),
             expires_at: match status {
                 true => Some(timestamp + STATUS_SHOWN),

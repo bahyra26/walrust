@@ -39,16 +39,21 @@ pub struct Camera(Arc<Shared>);
 impl Camera {
     /// `show` gets one picture after the other, or `None` if there is no camera or Windows
     /// does not let apps use it.
-    pub fn open(show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
-        Self::start(PAUSE, show)
+    /// `webcam` is the chosen one, as in the settings.
+    pub fn open(webcam: i32, show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
+        Self::start(webcam, PAUSE, show)
     }
 
     /// The same, with small pictures that follow each other quickly.
-    pub fn for_call(show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
-        Self::start(CALL_PAUSE, show)
+    pub fn for_call(webcam: i32, show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
+        Self::start(webcam, CALL_PAUSE, show)
     }
 
-    fn start(pause: Duration, show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
+    fn start(
+        webcam: i32,
+        pause: Duration,
+        show: impl Fn(Option<Picture>) + Send + 'static,
+    ) -> Self {
         let shared = Arc::new(Shared::default());
         let own = shared.clone();
         let started = std::thread::Builder::new()
@@ -58,7 +63,7 @@ impl Camera {
                 if own.stop.load(Ordering::Relaxed) {
                     return;
                 }
-                let ended = watch(&own, pause, &show);
+                let ended = watch(&own, webcam, pause, &show);
                 drop(turn);
                 if ended.is_err() && !own.stop.load(Ordering::Relaxed) {
                     show(None);
@@ -82,8 +87,17 @@ impl Drop for Camera {
     }
 }
 
-fn watch(shared: &Shared, pause: Duration, show: &impl Fn(Option<Picture>)) -> Result<()> {
+fn watch(
+    shared: &Shared,
+    webcam: i32,
+    pause: Duration,
+    show: &impl Fn(Option<Picture>),
+) -> Result<()> {
     let settings = MediaCaptureInitializationSettings::new()?;
+    // One that is not plugged in now gives way to the one Windows uses.
+    if let Some(id) = crate::devices::webcam(webcam) {
+        settings.SetVideoDeviceId(&id)?;
+    }
     // Without the microphone.
     settings.SetStreamingCaptureMode(StreamingCaptureMode::Video)?;
     settings.SetSharingMode(MediaCaptureSharingMode::ExclusiveControl)?;
@@ -219,7 +233,7 @@ mod tests {
     fn the_camera_shows_something_and_lets_go() {
         for _ in 0..2 {
             let (out, shown) = std::sync::mpsc::channel();
-            let camera = Camera::open(move |p| {
+            let camera = Camera::open(0, move |p| {
                 let _ = out.send(p.map(|p| (p.width, p.height)));
             });
             let first = shown.recv_timeout(Duration::from_secs(15)).unwrap();

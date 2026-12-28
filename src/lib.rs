@@ -3,6 +3,7 @@ pub mod autostart;
 pub mod awake;
 pub mod backend;
 pub mod camera;
+pub mod devices;
 pub mod emoji;
 pub mod faces;
 pub mod film;

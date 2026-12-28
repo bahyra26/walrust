@@ -171,6 +171,10 @@ impl Engine<'_> {
 
     /// `false` after telling why it cannot be posted.
     pub fn may_post(&self, chat: &str) -> Result<bool> {
+        if self.store.is_silent(chat)? {
+            self.error("Hanya admin yang bisa mengirim pesan di grup ini.");
+            return Ok(false);
+        }
         let known = chat != STATUS || self.status_people()?.is_some();
         if !known {
             self.error(

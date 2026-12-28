@@ -100,7 +100,7 @@ impl State {
     fn start_recording(&mut self) {
         // The microphone must not hear what is being played.
         self.player = None;
-        self.recorder = Recorder::start();
+        self.recorder = Recorder::start(self.settings.mic);
         if self.recorder.is_none() {
             self.error("Mikrofon tidak bisa dipakai. Cek izin mikrofon di Pengaturan Windows.");
         }
@@ -483,7 +483,8 @@ impl State {
             .messages
             .iter()
             .chain(&self.shared)
-            .chain(&self.results);
+            .chain(&self.results)
+            .chain(&self.gallery);
         all.into_iter().find(|m| m.cursor.row == row)
     }
 
@@ -533,7 +534,11 @@ impl State {
                 self.send(Command::Pin { target, on });
                 self.bridge(|b| b.set_viewer_pinned(on));
             }
-            "older" | "newer" => self.view_next(&m, action == "newer"),
+            "older" | "newer" => {
+                if let Some(next) = self.photo_beside(&m, action == "newer").cloned() {
+                    self.view_photo(&next);
+                }
+            }
             "ask-delete" => {
                 self.to_revoke = Some(target);
                 self.close_viewer();
@@ -559,27 +564,49 @@ impl State {
         }
     }
 
-    /// The next photo of the same list.
-    fn view_next(&mut self, now: &Message, newer: bool) {
-        let at = |list: &[Message]| list.iter().any(|m| m.cursor == now.cursor);
-        let list = [&self.messages, &self.shared, &self.results];
-        let Some(list) = list.into_iter().find(|l| at(l)) else {
+    /// The photo before or after this one in its chat, as far as that is known here.
+    pub(super) fn photo_beside(&self, now: &Message, newer: bool) -> Option<&Message> {
+        // What the backend told comes first: the other lists end somewhere.
+        let lists = [&self.gallery, &self.messages, &self.shared];
+        lists.into_iter().find_map(|list| {
+            list.iter().find(|m| m.cursor == now.cursor)?;
+            let photos = list
+                .iter()
+                .filter(|m| m.kind == Kind::Image && !m.revoked && m.key.chat == now.key.chat);
+            // Some lists have the newest first.
+            match newer {
+                true => photos
+                    .filter(|m| m.cursor > now.cursor)
+                    .min_by_key(|m| m.cursor),
+                false => photos
+                    .filter(|m| m.cursor < now.cursor)
+                    .max_by_key(|m| m.cursor),
+            }
+        })
+    }
+
+    /// Whether there is anything to go to from the photo in the viewer.
+    fn viewer_ends(&self) {
+        let Some(m) = self.viewed() else { return };
+        let (older, newer) = (self.photo_beside(m, false), self.photo_beside(m, true));
+        self.bridge(|b| {
+            b.set_viewer_older(older.is_some());
+            b.set_viewer_newer(newer.is_some());
+        });
+    }
+
+    /// Photos next to the one that was asked about.
+    pub(super) fn beside_loaded(&mut self, at: Cursor, photos: Vec<Message>) {
+        if self.viewing != Some(at.row) {
             return;
-        };
-        let photo = |m: &&Message| m.kind == Kind::Image && !m.revoked;
-        let photos = list.iter().filter(photo);
-        // Some lists have the newest first.
-        let next = match newer {
-            true => photos
-                .filter(|m| m.cursor > now.cursor)
-                .min_by_key(|m| m.cursor),
-            false => photos
-                .filter(|m| m.cursor < now.cursor)
-                .max_by_key(|m| m.cursor),
-        };
-        if let Some(next) = next.cloned() {
-            self.view_photo(&next);
         }
+        for photo in photos {
+            // Their small pictures are there before anybody goes to them.
+            self.pictures.borrow_mut().get(photo.cursor.row as i32);
+            self.gallery.retain(|m| m.cursor != photo.cursor);
+            self.gallery.push(photo);
+        }
+        self.viewer_ends();
     }
 
     pub(super) fn reply_to(&mut self, m: &Message) {
@@ -597,6 +624,10 @@ impl State {
 
     /// The starred messages of one chat, or of all.
     pub(super) fn open_stars(&mut self, chat: &str) {
+        // Also reachable from the page of a person in a group.
+        if self.is_hidden(chat) {
+            return self.open_folder(Some((chat.into(), None)));
+        }
         self.starred_in = Some(chat.to_string()).filter(|c| !c.is_empty());
         self.close_info();
         self.choose_filter(4);

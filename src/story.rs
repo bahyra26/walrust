@@ -120,6 +120,7 @@ mod tests {
             },
             sender_name: sender.to_uppercase(),
             stranger: false,
+            tags_me: false,
             address: String::new(),
             kind: Kind::Text,
             media: None,

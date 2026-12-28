@@ -496,9 +496,6 @@ msgstr "Search for a place, or use the location of this PC.\nUntil then, no map 
 msgid "Cari tempat, atau tempel link peta"
 msgstr "Search for a place, or paste a map link"
 
-msgid "Cek internetmu. Walrust menyambung lagi sendiri."
-msgstr "Check your internet. Walrust reconnects by itself."
-
 msgid "Cek pembaruan"
 msgstr "Check for updates"
 
@@ -1618,9 +1615,6 @@ msgstr "Nov"
 msgid "Nyala"
 msgstr "On"
 
-msgid "Nyalakan kunci"
-msgstr "Turn lock on"
-
 msgid "Nyalakan lagi untuk Walrust supaya notifikasi bisa muncul."
 msgstr "Turn them back on for Walrust so that they can appear."
 
@@ -2605,9 +2599,6 @@ msgstr "WhatsApp on your phone is too old. Update it, then scan again."
 msgid "WhatsApp memblokir nomor ini untuk sementara. Tutup Walrust dan cek WhatsApp di HP."
 msgstr "WhatsApp has blocked this number for a while. Close Walrust and check WhatsApp on your phone."
 
-msgid "WhatsApp menolak akun ini untuk sementara. Chat di PC ini tetap disimpan. Cek WhatsApp di HP, lalu buka ulang Walrust."
-msgstr "WhatsApp refuses this account for now. The chats on this PC are kept. Check WhatsApp on your phone, then open Walrust again."
-
 msgid "WhatsApp menolak versi ini. Pakai Walrust versi terbaru."
 msgstr "WhatsApp rejects this version. Use the newest Walrust."
 
@@ -2757,3 +2748,243 @@ msgstr "The video could not be opened. Try again."
 
 msgid "Video tidak diterima. Panggilannya tetap jalan."
 msgstr "Video was not accepted. The call goes on."
+
+msgid "Berlaku sekitar 3 menit. Jangan berikan kode ini ke siapa pun."
+msgstr "Valid for about 3 minutes. Never give this code to anyone."
+
+msgid "Biarkan WhatsApp di HP terbuka dan tersambung ke internet."
+msgstr "Keep WhatsApp open on your phone, with internet."
+
+msgid "Ganti nomor atau minta kode baru"
+msgstr "Change number or get a new code"
+
+msgid "Ketik kode ini di HP"
+msgstr "Type this code on your phone"
+
+msgid "Kode belum bisa dibuat"
+msgstr "The code could not be made"
+
+msgid "Kode belum bisa dibuat. Coba lagi, atau pakai kode QR."
+msgstr "The code could not be made. Try again, or use the QR code."
+
+msgid "Kode ini tidak berlaku lagi. Minta kode baru."
+msgstr "This code is no longer valid. Get a new one."
+
+msgid "Lewati, buka chat sekarang"
+msgstr "Skip, open chats now"
+
+msgid "Masuk ke Perangkat tertaut, lalu Tautkan perangkat"
+msgstr "Go to Linked devices, then Link a device"
+
+msgid "Membuka chat"
+msgstr "Opening chats"
+
+msgid "Mengambil chat dari HP"
+msgstr "Getting chats from your phone"
+
+msgid "Minta kode"
+msgstr "Get code"
+
+msgid "Nomor WhatsApp kamu"
+msgstr "Your WhatsApp number"
+
+msgid "Nomor ini belum bisa ditautkan dengan kode. Pakai kode QR."
+msgstr "This number cannot be linked with a code yet. Use the QR code."
+
+msgid "Nomornya tidak dikenali WhatsApp, atau terlalu sering minta kode. Cek nomornya, atau tunggu beberapa menit."
+msgstr "WhatsApp does not know this number, or codes were asked for too often. Check the number, or wait a few minutes."
+
+msgid "Pakai kode QR"
+msgstr "Use the QR code"
+
+msgid "Pakai nomor HP"
+msgstr "Use phone number"
+
+msgid "Pilih Tautkan dengan nomor telepon, lalu ketik kodenya"
+msgstr "Choose Link with phone number, then type the code"
+
+msgid "Terenkripsi end-to-end"
+msgstr "End-to-end encrypted"
+
+msgid "Tidak bisa?"
+msgstr "Not working?"
+
+msgid "WhatsApp menolak akun ini untuk sementara. Chat di PC ini tetap disimpan. Cek WhatsApp di HP, lalu coba sambungkan lagi."
+msgstr "WhatsApp is refusing this account for now. The chats on this PC are kept. Check WhatsApp on your phone, then try to connect again."
+
+msgid "Yang sering jadi sebab: perangkat tertaut di HP sudah penuh, jadi keluarkan satu yang tidak dipakai. WhatsApp di HP belum versi terbaru. Tanggal dan jam di PC salah. HP sedang tidak ada internet."
+msgstr "Common causes: your phone already has the most linked devices allowed, so remove one you do not use. WhatsApp on your phone is not up to date. The date and time on the PC are wrong. The phone has no internet."
+
+msgid "semua"
+msgstr "all"
+
+msgid "Beri tahu semua anggota"
+msgstr "Notify every member"
+
+msgid "{who} menyebut kamu: {body}"
+msgstr "{who} mentioned you: {body}"
+
+msgid "{who} menyebut kamu"
+msgstr "{who} mentioned you"
+
+msgid ", kamu disebut"
+msgstr ", you were mentioned"
+
+msgid "Ke pesan yang menyebut kamu"
+msgstr "Go to the message that mentions you"
+
+msgid "Izin grup"
+msgstr "Group permissions"
+
+msgid "Anggota boleh"
+msgstr "Members can"
+
+msgid "Mengubah info grup"
+msgstr "Edit group info"
+
+msgid "Nama, foto, dan deskripsi"
+msgstr "Name, photo and description"
+
+msgid "Mengirim pesan"
+msgstr "Send messages"
+
+msgid "Kalau mati, hanya admin yang bisa menulis"
+msgstr "When off, only admins can write"
+
+msgid "Menambah anggota"
+msgstr "Add members"
+
+msgid "Admin"
+msgstr "Admins"
+
+msgid "Menyetujui anggota baru"
+msgstr "Approve new members"
+
+msgid "Yang mau bergabung harus disetujui admin dulu"
+msgstr "An admin has to approve everyone who wants to join"
+
+msgid "Belum ada permintaan bergabung"
+msgstr "No requests to join yet"
+
+msgid "Minta bergabung"
+msgstr "Asked to join"
+
+msgid "Tolak "
+msgstr "Decline "
+
+msgid "Setujui "
+msgstr "Approve "
+
+msgid "{} orang minta bergabung"
+msgstr "{} asked to join"
+
+msgid "Siapa boleh menulis, mengubah info, dan menambah anggota"
+msgstr "Who can write, edit the info and add members"
+
+msgid "Hanya admin yang bisa mengirim pesan di grup ini"
+msgstr "Only admins can send messages in this group"
+
+msgid "Hanya admin yang bisa mengirim pesan di grup ini."
+msgstr "Only admins can send messages in this group."
+
+msgid "Belum ada suara. Cek mikrofonmu."
+msgstr "No sound yet. Check your microphone."
+
+msgid "Masih ada chat terkunci. Buka dulu kunci chat itu satu per satu."
+msgstr "There are still locked chats. Unlock them one by one first."
+
+msgid "Pesan baru di chat terkunci"
+msgstr "New message in a locked chat"
+
+msgid "Chat terkunci"
+msgstr "Locked chats"
+
+msgid "Masukkan kata sandi Walrust untuk membukanya."
+msgstr "Enter your Walrust password to open them."
+
+msgid "Buka kunci chat"
+msgstr "Unlock chat"
+
+msgid "Kunci chat"
+msgstr "Lock chat"
+
+msgid "Tertutup lagi begitu kamu ke bagian lain, atau tidak memakai Walrust."
+msgstr "Closes again when you go elsewhere or stop using Walrust."
+
+msgid "Tidak ada chat terkunci."
+msgstr "No locked chats."
+
+msgid "Pindah ke folder Chat terkunci, dibuka dengan kata sandi"
+msgstr "Moves to the Locked chats folder, opened with your password"
+
+msgid "Masuk"
+msgstr "Enter"
+
+msgid "Minimal 4 karakter."
+msgstr "At least 4 characters."
+
+msgid "Buat kata sandi"
+msgstr "Create a password"
+
+msgid "Walrust bisa dibuka siapa saja yang memakai PC ini."
+msgstr "Anyone who uses this PC can open Walrust."
+
+msgid "Diminta setiap Walrust dibuka, dan untuk membuka Chat terkunci. Kata sandi yang lupa tidak bisa dilihat lagi."
+msgstr "Asked for whenever Walrust opens, and to open Locked chats. A forgotten password cannot be recovered."
+
+msgid "Minta kata sandi"
+msgstr "Ask for a password"
+
+msgid "Terkunci sendiri setelah tidak dipakai:"
+msgstr "Locks by itself when not used for:"
+
+msgid "Speaker panggilan"
+msgstr "Call speaker"
+
+msgid "Mikrofon, speaker, dan kamera"
+msgstr "Microphone, speaker and camera"
+
+msgid "Mikrofon, speaker, kamera"
+msgstr "Microphone, speaker, camera"
+
+msgid "Telepon, video call, matikan panggilan, jendela kecil, headset"
+msgstr "Voice call, video call, turn calls off, small window, headset"
+
+msgid "Kembali ke Walrust"
+msgstr "Back to Walrust"
+
+msgid "Pilihanmu (sedang tidak terpasang)"
+msgstr "Your choice (not connected now)"
+
+msgid "Panggilan ini dimatikan di Pengaturan, Panggilan."
+msgstr "These calls are turned off in Settings, Calls."
+
+msgid "Jendela kecil di atas aplikasi lain"
+msgstr "Small window above other apps"
+
+msgid "Panggilan di PC ini"
+msgstr "Calls on this PC"
+
+msgid "Panggilan suara"
+msgstr "Voice calls"
+
+msgid "Kalau dimatikan, PC ini tidak berdering. HP kamu tetap berdering."
+msgstr "When off, this PC does not ring. Your phone still rings."
+
+msgid "Jendela kecil"
+msgstr "Small window"
+
+msgid "Video call tetap terlihat di atas aplikasi lain saat Walrust diperkecil."
+msgstr "A video call stays visible above other apps while Walrust is minimized."
+
+msgid "Yang dipakai"
+msgstr "In use"
+
+msgid "Bisa diganti juga di tengah panggilan. Mikrofon ini dipakai untuk pesan suara juga."
+msgstr "Can also be changed during a call. This microphone is used for voice messages too."
+
+msgid "Selesai"
+msgstr "Done"
+
+msgid "Belum ada suara"
+msgstr "No sound yet"

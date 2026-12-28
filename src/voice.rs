@@ -4,10 +4,10 @@ use crate::film::{Latest, Screen};
 use crate::model::Voice;
 use crate::plain::Plain;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use whatsapp_rust::async_channel::{self, Receiver, Sender};
 use windows::Foundation::{TimeSpan, TypedEventHandler, Uri};
 use windows::Media::Core::MediaSource;
@@ -33,25 +33,42 @@ pub struct Recorder {
     stop: Arc<AtomicBool>,
     /// Samples so far.
     length: Arc<AtomicU32>,
+    /// How loud each tenth of a second was, from 0 to 1.
+    levels: Arc<Mutex<Vec<f32>>>,
     thread: Option<JoinHandle<Vec<i16>>>,
 }
 
 impl Recorder {
     /// `None` without a microphone, or when Windows does not let apps use it.
-    pub fn start() -> Option<Self> {
+    /// `mic` is the chosen one, as in the settings.
+    pub fn start(mic: i32) -> Option<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let length = Arc::new(AtomicU32::new(0));
+        let levels = Arc::new(Mutex::new(vec![]));
         let (started, ready) = std::sync::mpsc::channel();
-        let (stopping, counting) = (stop.clone(), length.clone());
+        let (stopping, counting, drawing) = (stop.clone(), length.clone(), levels.clone());
         let thread = std::thread::Builder::new()
             .name("recorder".into())
-            .spawn(move || record(&stopping, &counting, &started))
+            .spawn(move || record(mic, &stopping, &counting, &drawing, &started))
             .ok()?;
         ready.recv().ok()?.then_some(Self {
             stop,
             length,
+            levels,
             thread: Some(thread),
         })
+    }
+
+    /// How loud the last `count` tenths of a second were, from 0 to 1.
+    pub fn levels(&self, count: usize) -> Vec<f32> {
+        let levels = self.levels.lock().unwrap_or_else(PoisonError::into_inner);
+        levels[levels.len().saturating_sub(count)..].to_vec()
+    }
+
+    /// For some time now, and nothing but silence: the microphone may be muted or a wrong one.
+    pub fn hears_nothing(&self) -> bool {
+        let levels = self.levels.lock().unwrap_or_else(PoisonError::into_inner);
+        is_silent(&levels)
     }
 
     pub fn seconds(&self) -> u32 {
@@ -73,17 +90,32 @@ impl Drop for Recorder {
 }
 
 fn record(
+    mic: i32,
     stop: &AtomicBool,
     length: &AtomicU32,
+    levels: &Mutex<Vec<f32>>,
     started: &std::sync::mpsc::Sender<bool>,
 ) -> Vec<i16> {
     let mut samples = Vec::new();
-    listen(RATE as usize / 10, stop, started, |new| {
+    listen(mic, RATE as usize / 10, stop, started, |new| {
         samples.extend_from_slice(new);
+        let mut levels = levels.lock().unwrap_or_else(PoisonError::into_inner);
+        levels.push(level(new));
         length.store(samples.len() as u32, Ordering::Relaxed);
         samples.len() < LONGEST
     });
     samples
+}
+
+/// Loudness as it is heard: from 0 at -60 dB, which is a quiet room, to 1 at the loudest.
+fn level(samples: &[i16]) -> f32 {
+    let power = samples.iter().map(|s| f32::from(*s).powi(2)).sum::<f32>();
+    let loud = (power / samples.len().max(1) as f32).sqrt() / f32::from(i16::MAX);
+    (loud.max(1e-6).log10() / 3. + 1.).clamp(0., 1.)
+}
+
+fn is_silent(levels: &[f32]) -> bool {
+    levels.len() >= 25 && levels.iter().all(|l| *l < 0.05)
 }
 
 /// Mono, with so many samples per second.
@@ -119,29 +151,76 @@ pub(crate) unsafe fn is_done(header: *const WAVEHDR) -> bool {
     unsafe { (&raw const (*header).dwFlags).read_volatile() & WHDR_DONE != 0 }
 }
 
+/// How the use of a sound device came to its end.
+#[derive(PartialEq)]
+enum End {
+    /// As it was meant to.
+    Done,
+    /// It could not be used, or was unplugged.
+    Gone,
+}
+
+/// Nothing from a device for so long means that it is gone.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+/// Uses the chosen device, and the one Windows uses once that is gone. `started` hears
+/// whether that worked at first.
+fn with_device(
+    chosen: u32,
+    stop: &AtomicBool,
+    started: &std::sync::mpsc::Sender<bool>,
+    mut use_it: impl FnMut(u32, &mut dyn FnMut()) -> End,
+) {
+    let (mut device, mut began) = (chosen, false);
+    while !stop.load(Ordering::Relaxed) {
+        let mut on = || {
+            if !std::mem::replace(&mut began, true) {
+                let _ = started.send(true);
+            }
+        };
+        if use_it(device, &mut on) == End::Done {
+            return;
+        }
+        if device == WAVE_MAPPER {
+            if !began {
+                let _ = started.send(false);
+                return;
+            }
+            // Another one may be plugged in later.
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        device = WAVE_MAPPER;
+    }
+}
+
 /// Hands what the microphone hears to `heard`, `part` samples at a time, until that
 /// returns false or `stop` is set.
 fn listen(
+    mic: i32,
     part: usize,
     stop: &AtomicBool,
     started: &std::sync::mpsc::Sender<bool>,
     mut heard: impl FnMut(&[i16]) -> bool,
 ) {
+    let chosen = crate::devices::microphone(mic);
+    with_device(chosen, stop, started, |device, on| {
+        listen_to(device, part, stop, on, &mut heard)
+    });
+}
+
+fn listen_to(
+    chosen: u32,
+    part: usize,
+    stop: &AtomicBool,
+    on: &mut dyn FnMut(),
+    heard: &mut impl FnMut(&[i16]) -> bool,
+) -> End {
     let mut device = HWAVEIN::default();
     // SAFETY: the format and `device` live through the call.
-    let opened = unsafe {
-        waveInOpen(
-            Some(&mut device),
-            WAVE_MAPPER,
-            &SOUND,
-            None,
-            None,
-            CALLBACK_NULL,
-        )
-    };
+    let opened =
+        unsafe { waveInOpen(Some(&mut device), chosen, &SOUND, None, None, CALLBACK_NULL) };
     if opened != 0 {
-        let _ = started.send(false);
-        return;
+        return End::Gone;
     }
     // Filled in turn.
     let mut sound = vec![vec![0i16; part]; 8];
@@ -154,20 +233,25 @@ fn listen(
         }
         waveInStart(device) == 0
     };
-    let _ = started.send(running);
-    let (mut next, mut more) = (0, running);
-    while more && !stop.load(Ordering::Relaxed) {
+    if running {
+        on();
+    }
+    let (mut next, mut more, mut there) = (0, running, running);
+    let mut last = Instant::now();
+    while more && there && !stop.load(Ordering::Relaxed) {
         let header = &raw mut headers[next];
         // SAFETY: a buffer is read only after Windows is done with it, and handed back
         // afterwards.
         unsafe {
             if !is_done(header) {
+                there = last.elapsed() < PATIENCE;
                 std::thread::sleep(Duration::from_millis(10));
                 continue;
             }
+            last = Instant::now();
             let filled = (*header).dwBytesRecorded as usize / 2;
             more = heard(&sound[next][..filled]);
-            waveInAddBuffer(device, header, HEADER);
+            there = waveInAddBuffer(device, header, HEADER) == 0;
         }
         next = (next + 1) % headers.len();
     }
@@ -184,6 +268,7 @@ fn listen(
         }
         waveInClose(device);
     }
+    if there { End::Done } else { End::Gone }
 }
 
 /// Samples in one piece of a call: 60 ms, what WhatsApp's call sound is cut into.
@@ -191,71 +276,96 @@ const PIECE: usize = 960;
 
 /// Microphone and speaker during a call. Dropping it turns both off.
 pub struct Line {
-    stop: Arc<AtomicBool>,
     pub heard: Receiver<Vec<i16>>,
     pub said: Sender<Vec<i16>>,
+    /// The other ends of both, for when a device is changed in the middle of the call.
+    ear: Sender<Vec<i16>>,
+    mouth: Receiver<Vec<i16>>,
+    /// Stop what listens and what speaks now.
+    deaf: Arc<AtomicBool>,
+    mute: Arc<AtomicBool>,
 }
 
 impl Line {
-    /// `None` without a microphone or a speaker.
-    pub fn open() -> Option<Self> {
-        let stop = Arc::new(AtomicBool::new(false));
+    /// `None` without a microphone or a speaker. Those chosen are given as in the settings.
+    pub fn open(mic: i32, speaker: i32) -> Option<Self> {
         // Late sound is worth nothing, so little is kept.
-        let (mic, heard) = async_channel::bounded(4);
-        let (said, speaker) = async_channel::bounded(8);
-        // Made first: if anything below fails, it stops what already runs.
-        let line = Self { stop, heard, said };
+        let (ear, heard) = async_channel::bounded(4);
+        let (said, mouth) = async_channel::bounded(8);
+        let mut line = Self {
+            heard,
+            said,
+            ear,
+            mouth,
+            deaf: Default::default(),
+            mute: Default::default(),
+        };
+        (line.hear_with(mic) && line.speak_with(speaker)).then_some(line)
+    }
+
+    /// This microphone from now on; false if there is none at all.
+    pub fn hear_with(&mut self, mic: i32) -> bool {
+        self.deaf.store(true, Ordering::Relaxed);
+        self.deaf = Default::default();
+        let (stop, ear) = (self.deaf.clone(), self.ear.clone());
         let (started, ready) = std::sync::mpsc::channel();
-        let (stop, up) = (line.stop.clone(), started.clone());
-        std::thread::Builder::new()
-            .name("call mic".into())
-            .spawn(move || {
-                listen(PIECE, &stop, &up, |piece| {
-                    if piece.len() == PIECE {
-                        let _ = mic.try_send(piece.to_vec());
-                    }
-                    !mic.is_closed()
-                });
-            })
-            .ok()?;
-        ready.recv().ok()?.then_some(())?;
-        std::thread::Builder::new()
-            .name("call sound".into())
-            .spawn(move || speak(&speaker, &started))
-            .ok()?;
-        ready.recv().ok()?.then_some(line)
+        let thread = std::thread::Builder::new().name("call mic".into());
+        let running = thread.spawn(move || {
+            listen(mic, PIECE, &stop, &started, |piece| {
+                if piece.len() == PIECE {
+                    let _ = ear.try_send(piece.to_vec());
+                }
+                !ear.is_closed()
+            });
+        });
+        running.is_ok() && ready.recv() == Ok(true)
+    }
+
+    /// The same for the speaker.
+    pub fn speak_with(&mut self, speaker: i32) -> bool {
+        self.mute.store(true, Ordering::Relaxed);
+        self.mute = Default::default();
+        let (stop, mouth) = (self.mute.clone(), self.mouth.clone());
+        let (started, ready) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new().name("call sound".into());
+        let running = thread.spawn(move || {
+            let chosen = crate::devices::speaker(speaker);
+            with_device(chosen, &stop, &started, |device, on| {
+                speak_to(device, &mouth, &stop, on)
+            });
+        });
+        running.is_ok() && ready.recv() == Ok(true)
     }
 }
 
 impl Drop for Line {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.deaf.store(true, Ordering::Relaxed);
+        self.mute.store(true, Ordering::Relaxed);
         self.said.close();
     }
 }
 
-/// Plays what comes in until the channel is closed.
-fn speak(pieces: &Receiver<Vec<i16>>, started: &std::sync::mpsc::Sender<bool>) {
+/// Plays what comes in until the channel is closed or `stop` is set.
+fn speak_to(
+    chosen: u32,
+    pieces: &Receiver<Vec<i16>>,
+    stop: &AtomicBool,
+    on: &mut dyn FnMut(),
+) -> End {
     let mut device = HWAVEOUT::default();
     // SAFETY: the format and `device` live through the call.
-    let opened = unsafe {
-        waveOutOpen(
-            Some(&mut device),
-            WAVE_MAPPER,
-            &SOUND,
-            None,
-            None,
-            CALLBACK_NULL,
-        )
-    };
-    let _ = started.send(opened == 0);
+    let opened =
+        unsafe { waveOutOpen(Some(&mut device), chosen, &SOUND, None, None, CALLBACK_NULL) };
     if opened != 0 {
-        return;
+        return End::Gone;
     }
+    on();
     let mut sound = vec![vec![0i16; PIECE]; 6];
     let mut headers = headers(&mut sound);
     let mut used = vec![false; headers.len()];
     let mut next = 0;
+    let (mut end, mut last) = (End::Done, Instant::now());
     // SAFETY: buffers and headers stay where they are until the device is closed below, and
     // are written only while Windows does not play them.
     unsafe {
@@ -263,15 +373,26 @@ fn speak(pieces: &Receiver<Vec<i16>>, started: &std::sync::mpsc::Sender<bool>) {
             waveOutPrepareHeader(device, h, HEADER);
         }
         while let Ok(piece) = pieces.recv_blocking() {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
             let header = &raw mut headers[next];
             // All are waiting to be played: the call would lag behind more and more.
             if used[next] && !is_done(header) {
+                if last.elapsed() > PATIENCE {
+                    end = End::Gone;
+                    break;
+                }
                 continue;
             }
+            last = Instant::now();
             let length = piece.len().min(PIECE);
             sound[next][..length].copy_from_slice(&piece[..length]);
             (*header).dwBufferLength = length as u32 * 2;
-            waveOutWrite(device, header, HEADER);
+            if waveOutWrite(device, header, HEADER) != 0 {
+                end = End::Gone;
+                break;
+            }
             used[next] = true;
             next = (next + 1) % headers.len();
         }
@@ -281,6 +402,7 @@ fn speak(pieces: &Receiver<Vec<i16>>, started: &std::sync::mpsc::Sender<bool>) {
         }
         waveOutClose(device);
     }
+    end
 }
 
 /// The first `seconds` of the sound in any file Windows can play, films too.
@@ -672,11 +794,87 @@ mod tests {
         assert_eq!(pages, 5, "two headers and a page per second");
     }
 
+    #[test]
+    fn loudness_is_drawn_and_silence_is_noticed() {
+        assert_eq!(level(&[]), 0.);
+        assert_eq!(level(&[0; 1600]), 0.);
+        assert!(level(&[i16::MAX; 1600]) > 0.99);
+        let (quiet, normal) = (level(&[40, -40]), level(&tone(1)));
+        assert!(
+            quiet > 0. && quiet < 0.05 && normal > 0.6,
+            "{quiet} {normal}"
+        );
+        assert!(!is_silent(&[0.; 10]), "too early to say");
+        assert!(is_silent(&[0.01; 30]));
+        let mut spoken = vec![0.; 30];
+        spoken[3] = 0.4;
+        assert!(!is_silent(&spoken));
+    }
+
+    #[test]
+    fn a_device_that_is_gone_gives_way_to_the_usual_one() {
+        let run = |chosen, ends: &[End]| {
+            let (started, ready) = std::sync::mpsc::channel();
+            let (stop, mut tried) = (AtomicBool::new(false), vec![]);
+            let mut ends = ends.iter();
+            with_device(chosen, &stop, &started, |device, on| {
+                tried.push(device);
+                match ends.next() {
+                    // One that worked for a while.
+                    Some(End::Done) => on(),
+                    Some(End::Gone) => return End::Gone,
+                    None => return End::Done,
+                }
+                End::Gone
+            });
+            (tried, ready.try_recv().ok())
+        };
+        const USUAL: u32 = WAVE_MAPPER;
+        // It cannot be opened, and nor can the usual one.
+        let nothing = run(3, &[End::Gone, End::Gone]);
+        assert_eq!(nothing, (vec![3, USUAL], Some(false)));
+        // The usual one can.
+        let other = run(3, &[End::Gone, End::Done]);
+        assert_eq!(other, (vec![3, USUAL, USUAL], Some(true)));
+        // Unplugged in the middle.
+        assert_eq!(run(3, &[End::Done]), (vec![3, USUAL], Some(true)));
+    }
+
+    /// Only silence is played.
+    #[test]
+    #[ignore = "needs a speaker"]
+    fn the_speaker_can_be_changed_while_somebody_speaks() {
+        let (ear, heard) = async_channel::bounded(4);
+        let (said, mouth) = async_channel::bounded(8);
+        let mut line = Line {
+            heard,
+            said,
+            ear,
+            mouth,
+            deaf: Default::default(),
+            mute: Default::default(),
+        };
+        let speakers = crate::devices::all().speakers;
+        let first = speakers.first().expect("a speaker").id;
+        // The usual one, one of the list, and one that is not plugged in.
+        for chosen in [0, first, 12345] {
+            assert!(line.speak_with(chosen));
+            for _ in 0..20 {
+                line.said.send_blocking(vec![0; PIECE]).unwrap();
+            }
+            let waits = (0..100).any(|_| {
+                std::thread::sleep(Duration::from_millis(20));
+                line.said.is_empty()
+            });
+            assert!(waits, "{chosen} plays");
+        }
+    }
+
     /// Only silence is played, and what is heard is thrown away.
     #[test]
     #[ignore = "needs a microphone and a sound device"]
     fn a_call_hears_and_speaks_at_once() {
-        let line = Line::open().expect("microphone and speaker");
+        let line = Line::open(0, 0).expect("microphone and speaker");
         for _ in 0..5 {
             line.said.send_blocking(vec![0; PIECE]).unwrap();
             assert_eq!(line.heard.recv_blocking().unwrap().len(), PIECE);

@@ -97,6 +97,10 @@ pub(crate) fn handle_local(
             updates(UiUpdate::Error(told));
         }
         Command::LoadShared { chat } => updates(UiUpdate::Shared(store.shared(chat)?)),
+        Command::LoadBeside { chat, at } => updates(UiUpdate::Beside {
+            at: *at,
+            photos: store.beside(chat, *at)?,
+        }),
         Command::FindPeople { query } => updates(UiUpdate::People(store.find_people(query)?)),
         Command::LoadLock => updates(UiUpdate::Lock(store.lock()?.is_some())),
         Command::Unlock(word) => {
@@ -105,15 +109,63 @@ pub(crate) fn handle_local(
         }
         Command::SetLock { old, new } => {
             if store.lock()?.is_some_and(|p| !lock::fits(&old.0, &p)) {
-                updates(UiUpdate::Error(t("Kata sandi lama tidak cocok.").into()));
+                let why = t("Kata sandi lama tidak cocok.").into();
+                updates(UiUpdate::LockRefused { wrong: true, why });
+                return Ok(true);
+            }
+            // Without a password anybody could make one and look at them.
+            if new.0.is_empty() && store.has_locked_chats()? {
+                let why = t("Masih ada chat terkunci. Buka dulu kunci chat itu satu per satu.");
+                updates(UiUpdate::LockRefused {
+                    wrong: false,
+                    why: why.into(),
+                });
                 return Ok(true);
             }
             let proof = (!new.0.is_empty()).then(|| lock::proof(&new.0));
             store.set_lock(proof.as_deref())?;
             updates(UiUpdate::Lock(proof.is_some()));
         }
-        Command::SaveDraft { chat, text } => store.set_draft(chat, text)?,
+        Command::SaveDraft {
+            chat,
+            text,
+            mentions,
+        } => store.set_draft(chat, text, mentions)?,
         _ => return Ok(false),
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Secret;
+
+    #[test]
+    fn the_password_stays_while_chats_are_behind_it() {
+        let store = Store::in_memory().unwrap();
+        store.upsert_chat("a", "Ayu", false).unwrap();
+        let (out, told) = std::sync::mpsc::channel();
+        let updates: Updates = Arc::new(move |u| out.send(u).unwrap());
+        // What was answered: the password there is now, or whether the old one was wrong.
+        let set = |old: &str, new: &str| {
+            let [old, new] = [old, new].map(|w| Secret(w.into()));
+            let command = Command::SetLock { old, new };
+            assert!(handle_local(&store, &command, &updates).unwrap());
+            match told.try_recv().unwrap() {
+                UiUpdate::Lock(on) => Ok(on),
+                UiUpdate::LockRefused { wrong, .. } => Err(wrong),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(set("", "anjing laut"), Ok(true));
+        store.set_chat_locked("a", true).unwrap();
+        assert_eq!(set("salah", ""), Err(true));
+        assert_eq!(set("anjing laut", ""), Err(false));
+        assert!(store.lock().unwrap().is_some());
+        assert_eq!(set("anjing laut", "singa laut"), Ok(true), "changed");
+        store.set_chat_locked("a", false).unwrap();
+        assert_eq!(set("singa laut", ""), Ok(false));
+        assert!(store.lock().unwrap().is_none());
+    }
 }
