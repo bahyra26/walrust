@@ -1,12 +1,12 @@
 import { Palette } from "std-widgets.slint";
-import { Theme, TextButton, IconButton, Logo, Check, Icon } from "theme.slint";
+import { Theme, TextButton, IconButton, Logo, Check, Icon, Spinner } from "theme.slint";
 import { Glyphs } from "menu.slint";
-import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, AlbumTile, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
+import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, AlbumTile, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView } from "bridge.slint";
 import { StatusList, StatusHome, StatusWriter, StatusFiles, StatusViewer } from "status.slint";
 import { CallCard, CallPage, CallList, CallTime } from "call.slint";
 import { LockScreen } from "lock.slint";
 import { ChatList, CommunityPanel, CommunitySheet } from "chat_list.slint";
-import { Conversation } from "conversation.slint";
+import { Conversation, StickerPeek } from "conversation.slint";
 import { Login } from "login.slint";
 import { Forward } from "forward.slint";
 import { Viewer } from "viewer.slint";
@@ -20,7 +20,7 @@ import { PaperPage } from "paper.slint";
 import { MakerPage, CameraPage, VotesPage, NewCommunityPage } from "extras.slint";
 import { AskPage, PlacePage, EventPage } from "places.slint";
 
-export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, Palette }
+export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, Palette }
 
 export component Tray inherits SystemTrayIcon {
     in property <int> unread;
@@ -131,7 +131,8 @@ export component AppWindow inherits Window {
     default-font-family: Bridge.fonts[Bridge.settings.font];
     default-font-size: 14px;
 
-    property <bool> narrow: root.width < 720px;
+    // One thing at a time, as on a phone: in a small window, and in one that stands upright.
+    property <bool> narrow: root.width < 720px || (root.width < root.height && root.width < 1100px);
     property <bool> chat-open: Bridge.current-id != "";
     property <bool> confirm-revoke;
     property <bool> revoke-all;
@@ -243,7 +244,7 @@ export component AppWindow inherits Window {
             x: root.narrow ? 0px : chats.x + chats.width + 1px;
             width: root.width - self.x - (Bridge.info-open && root.beside ? root.side-width : 0px);
             show-back: root.narrow;
-            covered: root.filmed || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.making-event || Bridge.asking > 0 || Bridge.attachments.length > 0;
+            covered: Bridge.locked || !Bridge.lock-known || root.filmed || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.making-event || Bridge.asking > 0 || Bridge.attachments.length > 0 || Bridge.sticker-open;
             ask-revoke(r) => { root.revoke-all = Bridge.rows[r].mine; Bridge.ask-revoke(r); root.confirm-revoke = true; }
             copy-text(t) => { root.copy(t); }
             ask-delete-selected => { root.confirm-selected = true; }
@@ -317,6 +318,7 @@ export component AppWindow inherits Window {
             copy-text(t) => { root.copy(t); }
         }
         if Bridge.shortcuts-open: ShortcutsPage { }
+        if Bridge.sticker-open: StickerPeek { }
         if Bridge.forwarding: Forward { }
         if Bridge.members-open: MembersPage { }
         if Bridge.shared-open: SharedPage { }
@@ -360,6 +362,17 @@ export component AppWindow inherits Window {
         if Bridge.calling && !root.filmed: CallCard { y: 12px; width: min(420px, root.width - 32px); }
         // Above a call: it can ask for the camera.
         if Bridge.asking > 0: AskPage { }
+        // Covers the still empty lists right after linking.
+        if Bridge.loading-chats && Bridge.connection != Connection.logged-out: Rectangle {
+            background: Theme.canvas;
+            TouchArea { }
+            VerticalLayout {
+                alignment: center;
+                spacing: 16px;
+                HorizontalLayout { alignment: center; Rectangle { width: 48px; height: 48px; Spinner { } } }
+                Text { text: @tr("Memuat chat kamu…"); color: Theme.ink; font-size: 16px; horizontal-alignment: center; }
+            }
+        }
         if Bridge.error != "": Rectangle {
             y: Bridge.calling ? 96px : 12px;
             width: min(480px, root.width - 32px);

@@ -79,7 +79,7 @@ export component CameraPage inherits Sheet {
             if Bridge.camera-state == 1: Image { width: 100%; height: 100%; source: Bridge.camera-image; image-fit: contain; accessible-role: none; }
             if Bridge.camera-state != 1: Text {
                 width: parent.width - 32px;
-                text: Bridge.camera-state == 2 ? @tr("Kamera tidak bisa dipakai. Cek kabelnya, lalu izinkan aplikasi desktop di Pengaturan Windows, Privasi, Kamera.") : @tr("Menyalakan kamera…");
+                text: Bridge.camera-state == 2 ? (Bridge.linux ? @tr("Kamera tidak bisa dipakai. Cek kabelnya, dan pastikan akunmu boleh memakai kamera.") : @tr("Kamera tidak bisa dipakai. Cek kabelnya, lalu izinkan aplikasi desktop di Pengaturan Windows, Privasi, Kamera.")) : @tr("Menyalakan kamera…");
                 color: #d8dcda;
                 font-size: 14px;
                 horizontal-alignment: center;

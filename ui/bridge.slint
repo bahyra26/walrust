@@ -7,9 +7,17 @@ export struct ChatRow {
     parent: string, roof: bool, parent-id: string, parent-initials: string, parent-tint: int,
     // Who wrote the last message of a group, and what it is, as in `Signs`.
     sender: string, kind: int,
+    // The last message answers a status.
+    story: bool,
+    // Of a community: its groups are not listed below it.
+    folded: bool,
 }
 // One line of a menu; `line` draws a separator instead.
-export struct MenuRow { label: string, action: string, icon: string, danger: bool, line: bool, hidden: bool, tinted: bool, tint: color }
+export struct MenuRow { label: string, action: string, icon: string, danger: bool, line: bool, hidden: bool, tinted: bool, tint: color,
+    // A second line below the label.
+    detail: string,
+    // In place of the icon, when there is one.
+    photo: image }
 // Someone with status updates. `ring-new` and `ring-old` draw the parts of the ring.
 export struct StoryRow {
     id: string, name: string, initials: string, tint: int, time: string,
@@ -20,10 +28,11 @@ export struct StoryRow {
 // The update being looked at. kind: 0 words, 1 photo, 3 video, 4 sound, 5 anything else
 // state: -1 failed, 0 pending, 1 sent
 export struct StoryView {
-    id: string, name: string, initials: string, tint: int, mine: bool, time: string,
+    id: string, name: string, initials: string, tint: int, mine: bool, reaction: string, time: string,
     kind: int, media-id: int, text: string, color: color, dark-text: bool, font: int,
     index: int, count: int, state: int,
 }
+export struct AccountRow { id: int, name: string, number: string, current: bool, photo: image }
 export struct PersonRow { id: string, name: string, number: string, initials: string, tint: int }
 // A line of three photos and videos, or the name of a month.
 // stage: 0 rings here, 1 calling, 2 rings there, 3 connecting, 4 talking
@@ -69,6 +78,10 @@ export struct MessageRow {
     // The number is told only of people who are not in the address book.
     author: string, author-tint: int, author-number: string,
     has-quote: bool, quote-author: string, quote-body: string,
+    // The message whose picture is shown in the quote; 0 for none.
+    quote-picture: int,
+    // The sign before the words of the quote, as in `Signs`; 0 for none.
+    quote-kind: int,
     // The card of a link: 0 none, 1 words only, 2 a small picture, 3 a wide one that is `link-ratio` as high.
     link-shape: int, link-ratio: float, link-title: string, link-text: string, link-site: string, link-url: string,
     // -1 failed, 0 pending, 1 sent, 2 delivered, 3 read
@@ -108,6 +121,8 @@ export struct Settings {
     camera: bool, location: bool, microphone: bool,
     // The last messages of a chat while the pointer rests on it.
     peek: bool,
+    // Our own sound when a message comes in.
+    sound: bool,
 }
 // Colours made from the chosen one, for light and dark.
 export struct Look {
@@ -242,6 +257,8 @@ export global Bridge {
     callback cut-maker(cut: int);
     callback finish-maker(send: bool);
 
+    /// Some words differ from those on Windows.
+    in property <bool> linux;
     in property <[string]> fonts: ["Segoe UI"];
 
     // A newer version. state: 0 not asked, 1 asking, 2 this is the newest, 3 there is one,
@@ -309,6 +326,8 @@ export global Bridge {
     in property <[BranchRow]> community-groups;
     in-out property <bool> making-community;
     callback open-community(id: string);
+    // Shows or hides the groups below a community in the list.
+    callback toggle-community(id: string);
     callback close-community();
     callback join-branch(id: string);
     callback make-community(name: string, about: string);
@@ -342,6 +361,7 @@ export global Bridge {
     in property <int> selected-count;
     callback start-select(row: int);
     callback open-item(id: int);
+    callback copy-item(id: int);
     // A video: 0 loading, 1 played or paused, 2 not playable, 3 over. Its pictures are in
     // `viewer-image`, drawn for as many pixels as `film-width` and `film-height` say.
     in property <bool> film-open;
@@ -401,6 +421,7 @@ export global Bridge {
     in property <bool> has-story;
     // Of a person, or with "" our own.
     callback open-story(id: string);
+    pure callback story-matches(name: string, query: string) -> bool;
     callback close-story();
     callback story-step(delta: int);
     callback story-reply(text: string);
@@ -426,6 +447,12 @@ export global Bridge {
     callback post-story(text: string, color: int, font: int) -> bool;
     callback story-closed();
     pure callback join(text: string, cursor: int, added: string) -> string;
+    // Writing ":smile": what to offer, what a second colon stands for, and the text and the
+    // place of the cursor with the emoji in place of the code.
+    pure callback code-offers(text: string, cursor: int) -> [string];
+    pure callback code-closed(text: string, cursor: int) -> string;
+    pure callback code-put(text: string, cursor: int, emoji: string) -> string;
+    pure callback code-cursor(text: string, cursor: int, emoji: string) -> int;
     // Photos and videos before they are posted.
     callback pick-story-files();
     in property <int> story-files;
@@ -508,6 +535,11 @@ export global Bridge {
     in property <bool> info-from-group;
     callback info-back();
     callback open-person(id: string, name: string);
+    // A reaction to the update on screen; the same one again takes it back.
+    callback story-react(emoji: string);
+    // A sticker of a chat, looked at large.
+    in-out property <bool> sticker-open;
+    in-out property <MessageRow> sticker-shown;
     callback view-photo-of(id: string, name: string);
     in property <string> info-about;
     in property <styled-text> info-about-styled;
@@ -580,6 +612,10 @@ export global Bridge {
     in property <length> right-x;
     in property <length> right-y;
     in property <int> right-clicks;
+    // The left mouse button was clicked twice here.
+    in property <length> double-x;
+    in property <length> double-y;
+    in property <int> double-clicks;
 
     // Choosing people, for a new group or to add to the open one.
     in property <bool> pick-open;
@@ -608,10 +644,28 @@ export global Bridge {
     // The message pinned at the top of the open chat.
     in property <string> pinned-text;
     callback open-pinned();
+    // Goes to the message that the one in this row replies to.
+    callback open-quote(row: int);
     callback unpin();
     callback pin(row: int);
 
     in property <string> me-about;
+    // Without the @; empty if there is none.
+    in property <string> me-username;
+    // Empty in the demo.
+    in property <[AccountRow]> accounts;
+    callback switch-account(id: int);
+    callback add-account();
+    // What the picture of ourselves offers.
+    in property <[MenuRow]> account-menu;
+    in property <length> account-menu-height;
+    callback account-picked(action: string);
+    // Linking with a code instead of the QR code.
+    in-out property <string> pair-code;
+    in-out property <bool> pair-waiting;
+    callback request-pair-code(phone: string);
+    // Just linked, and the chats are not here yet.
+    in-out property <bool> loading-chats;
     in property <[PrivacyRow]> privacy;
     in property <[PersonRow]> blocked;
     callback save-name(name: string);
@@ -711,6 +765,7 @@ export global Bridge {
     callback new-qr();
     callback near-top();
     callback copy(row: int) -> string;
+    callback copy-image(row: int);
     callback reply(row: int);
     callback edit(row: int);
     callback edit-last();

@@ -1,5 +1,6 @@
 import { Theme, IconButton, TextButton, Fine } from "theme.slint";
 import { ActionMenu, Glyphs } from "menu.slint";
+import { CodeBar } from "emoji.slint";
 import { Bridge, ComposerMode } from "bridge.slint";
 
 export component Composer inherits Rectangle {
@@ -9,6 +10,28 @@ export component Composer inherits Rectangle {
     public function set-text(text: string, cursor: int) {
         input.text = text;
         input.set-selection-offsets(cursor, cursor);
+        root.codes = [];
+    }
+    // Emoji offered for a ":code", and the one marked.
+    property <[string]> codes;
+    property <int> code;
+    function put(emoji: string) {
+        let cursor = input.cursor-position-byte-offset;
+        let after = Bridge.code-cursor(input.text, cursor, emoji);
+        input.text = Bridge.code-put(input.text, cursor, emoji);
+        input.set-selection-offsets(after, after);
+        root.codes = [];
+        Bridge.use-emoji(emoji);
+        Bridge.draft-changed(input.text, after);
+        input.focus();
+    }
+    function written() {
+        let cursor = input.cursor-position-byte-offset;
+        let closed = Bridge.code-closed(input.text, cursor);
+        if closed != "" { root.put(closed); return; }
+        root.codes = Bridge.code-offers(input.text, cursor);
+        root.code = 0;
+        Bridge.draft-changed(input.text, cursor);
     }
     public function focus-input() { input.focus(); }
     property <bool> ready: !input.text.is-empty || Bridge.attachments.length > 0;
@@ -23,6 +46,7 @@ export component Composer inherits Rectangle {
     function submit() {
         if root.ready {
             Bridge.send(input.text);
+            root.codes = [];
         }
     }
 
@@ -50,6 +74,10 @@ export component Composer inherits Rectangle {
                 person := TouchArea { mouse-cursor: pointer; clicked => { root.pick(i); } }
                 Text { x: 12px; width: parent.width - 24px; text: name; color: Theme.ink; font-size: 14px; overflow: elide; }
             }
+        }
+        if root.codes.length > 0: HorizontalLayout {
+            padding-left: 60px;
+            CodeBar { found: root.codes; at: root.code; picked(e) => { root.put(e); } }
         }
         if Bridge.card-shape > 0 && Bridge.attachments.length == 0: Rectangle {
             height: 84px;
@@ -152,6 +180,8 @@ export component Composer inherits Rectangle {
                 border-radius: 20px;
                 background: Theme.field;
                 clip: true;
+                // How much of the text does not fit.
+                property <length> most: max(0px, input.preferred-height + 20px - self.height);
                 Text {
                     x: 14px;
                     text: Bridge.attachments.length > 0 ? @tr("Tulis keterangan") : @tr("Tulis pesan");
@@ -160,48 +190,71 @@ export component Composer inherits Rectangle {
                     visible: input.text == "";
                     accessible-role: none;
                 }
-                input := TextInput {
-                    property <length> offset: 0px;
-                    x: 14px;
-                    y: 10px - self.offset;
-                    width: parent.width - 28px;
-                    height: max(self.preferred-height, parent.height - 20px);
-                    single-line: false;
-                    wrap: word-wrap;
-                    color: Theme.ink;
-                    selection-background-color: Theme.accent;
-                    selection-foreground-color: Theme.on-accent;
-                    font-size: 14.5px;
-                    accessible-label: @tr("Tulis pesan");
-                    edited => { Bridge.draft-changed(self.text, self.cursor-position-byte-offset); }
-                    cursor-position-changed(p) => {
-                        // Keep the caret in view once the field stops growing.
-                        self.offset = clamp(self.offset, p.y + 40px - field.height, max(0px, p.y));
+                // The wheel moves long text; the field itself only follows the caret.
+                TouchArea {
+                    scroll-event(e) => {
+                        if field.most <= 0px { return reject; }
+                        input.offset = clamp(input.offset - e.delta-y, 0px, field.most);
+                        return accept;
                     }
-                    key-pressed(e) => {
-                        if e.modifiers.control && e.text == "v" && Bridge.paste() { return accept; }
-                        if root.offered > 0 {
-                            if e.text == Key.Return || e.text == Key.Tab { root.pick(root.mention); return accept; }
-                            if e.text == Key.DownArrow { root.mention = mod(root.mention + 1, root.offered); return accept; }
-                            if e.text == Key.UpArrow { root.mention = mod(root.mention + root.offered - 1, root.offered); return accept; }
-                            if e.text == Key.Escape { Bridge.close-mentions(); return accept; }
+                    input := TextInput {
+                        property <length> offset: 0px;
+                        x: 14px;
+                        y: 10px - self.offset;
+                        width: parent.width - 28px;
+                        height: max(self.preferred-height, parent.height - 20px);
+                        single-line: false;
+                        wrap: word-wrap;
+                        color: Theme.ink;
+                        selection-background-color: Theme.accent;
+                        selection-foreground-color: Theme.on-accent;
+                        font-size: 14.5px;
+                        accessible-label: @tr("Tulis pesan");
+                        edited => { root.written(); }
+                        cursor-position-changed(p) => {
+                            // Keep the caret in view once the field stops growing.
+                            self.offset = clamp(self.offset, p.y + 40px - field.height, max(0px, p.y));
                         }
-                        if e.text == Key.Return && !e.modifiers.shift && (Bridge.settings.enter-sends || e.modifiers.control) {
-                            root.submit();
-                            return accept;
+                        key-pressed(e) => {
+                            if e.modifiers.control && e.text == "v" && Bridge.paste() { return accept; }
+                            if root.offered == 0 && root.codes.length > 0 {
+                                if e.text == Key.Return || e.text == Key.Tab { root.put(root.codes[root.code]); return accept; }
+                                if e.text == Key.RightArrow { root.code = mod(root.code + 1, root.codes.length); return accept; }
+                                if e.text == Key.LeftArrow { root.code = mod(root.code + root.codes.length - 1, root.codes.length); return accept; }
+                                if e.text == Key.Escape { root.codes = []; return accept; }
+                            }
+                            if root.offered > 0 {
+                                if e.text == Key.Return || e.text == Key.Tab { root.pick(root.mention); return accept; }
+                                if e.text == Key.DownArrow { root.mention = mod(root.mention + 1, root.offered); return accept; }
+                                if e.text == Key.UpArrow { root.mention = mod(root.mention + root.offered - 1, root.offered); return accept; }
+                                if e.text == Key.Escape { Bridge.close-mentions(); return accept; }
+                            }
+                            if e.text == Key.Return && !e.modifiers.shift && (Bridge.settings.enter-sends || e.modifiers.control) {
+                                root.submit();
+                                return accept;
+                            }
+                            if e.text == Key.Escape && Bridge.emoji-open { Bridge.emoji-open = false; return accept; }
+                            if e.text == Key.Escape && Bridge.attachments.length > 0 { Bridge.detach(-1); return accept; }
+                            if e.text == Key.Escape && Bridge.mode != ComposerMode.new {
+                                Bridge.cancel-mode();
+                                return accept;
+                            }
+                            if e.text == Key.UpArrow && self.text == "" {
+                                Bridge.edit-last();
+                                return accept;
+                            }
+                            return reject;
                         }
-                        if e.text == Key.Escape && Bridge.emoji-open { Bridge.emoji-open = false; return accept; }
-                        if e.text == Key.Escape && Bridge.attachments.length > 0 { Bridge.detach(-1); return accept; }
-                        if e.text == Key.Escape && Bridge.mode != ComposerMode.new {
-                            Bridge.cancel-mode();
-                            return accept;
-                        }
-                        if e.text == Key.UpArrow && self.text == "" {
-                            Bridge.edit-last();
-                            return accept;
-                        }
-                        return reject;
                     }
+                }
+                // How far down, while there is more than fits.
+                if field.most > 0px: Rectangle {
+                    x: parent.width - 8px;
+                    y: 8px + (parent.height - 16px - self.height) * clamp(input.offset / field.most, 0, 1);
+                    width: 3px;
+                    height: max(20px, (parent.height - 16px) * (parent.height / (parent.height + field.most)));
+                    border-radius: 1.5px;
+                    background: Theme.muted.with-alpha(0.6);
                 }
             }
             VerticalLayout {

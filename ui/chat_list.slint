@@ -26,6 +26,9 @@ component Tab inherits Rectangle {
 component ChatItem inherits Rectangle {
     in property <ChatRow> chat;
     in property <bool> selected: root.chat.id == Bridge.current-id;
+    // In the list of chats, where a community opens downwards to its groups.
+    in property <bool> tree;
+    property <bool> branch: root.tree && !root.chat.roof && root.chat.parent == "" && root.chat.parent-id != "";
     callback ask-delete(id: string);
     // Before the chat is opened.
     callback clicked-first();
@@ -62,7 +65,7 @@ component ChatItem inherits Rectangle {
     accessible-label: root.chat.name + ", " + (root.chat.sender != "" ? root.chat.sender + " " : "") + root.chat.preview
         + (root.chat.unread > 0 ? ", " + root.chat.unread + @tr(" belum dibaca") : "");
     accessible-item-selected: root.selected;
-    function open() { root.clicked-first(); if root.chat.roof { Bridge.open-community(root.chat.id); } else { Bridge.open-chat(root.chat.id); } }
+    function open() { root.clicked-first(); if root.chat.roof && root.tree { Bridge.toggle-community(root.chat.id); } else if root.chat.roof { Bridge.open-community(root.chat.id); } else { Bridge.open-chat(root.chat.id); } }
     accessible-action-default => { root.open(); }
     Rectangle {
         x: 8px;
@@ -95,8 +98,13 @@ component ChatItem inherits Rectangle {
         }
         // The next page of the menu, once this one is gone.
         again := Timer { interval: 1ms; running: false; triggered => { self.running = false; menu.show-at(touch.mouse-x, touch.mouse-y); } }
+        // Groups of a community: their pictures are in one column with every other, joined by a line.
+        if root.branch: Rectangle { x: 35px; width: 2px; height: parent.height + 2px; background: Theme.line; }
+        // It begins below the picture of the community.
+        if root.tree && root.chat.roof && !root.chat.folded: Rectangle { x: 35px; y: parent.height / 2 + 24px; width: 2px; height: parent.height / 2 - 22px; background: Theme.line; }
         HorizontalLayout {
             padding: 12px;
+            padding-left: 12px;
             padding-top: 6px;
             padding-bottom: 6px;
             spacing: 15px;
@@ -143,6 +151,7 @@ component ChatItem inherits Rectangle {
                         overflow: elide;
                         vertical-alignment: center;
                     }
+                    if root.chat.story: VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; stroke-width: 1.4px; commands: "M 12 3.5 A 8.5 8.5 0 1 0 12.1 3.5 M 12 8.5 A 3.5 3.5 0 1 0 12.1 8.5"; } }
                     if root.chat.kind > 0: VerticalLayout { alignment: center; Icon { width: 16px; height: 16px; stroke-width: 1.4px; commands: Signs.of(root.chat.kind); } }
                     Text {
                         text: root.chat.preview;
@@ -155,6 +164,7 @@ component ChatItem inherits Rectangle {
                     if root.chat.muted: VerticalLayout { alignment: center; Icon { width: 15px; height: 15px; commands: "M 6 16.5 V 11 A 6 6 0 0 1 18 11 V 16.5 Z M 10 19.5 H 14 M 4 4 L 20 20"; } }
                     if root.chat.pinned: VerticalLayout { alignment: center; Icon { width: 15px; height: 15px; commands: "M 9 4 H 15 L 14.5 10 L 17.5 13.5 H 6.5 L 9.5 10 Z M 12 13.5 V 20"; } }
                     if root.chat.marked && root.chat.unread == 0: VerticalLayout { alignment: center; Rectangle { width: 12px; height: 12px; border-radius: 6px; background: Theme.accent; } }
+                    if root.tree && root.chat.roof: Icon { width: 16px; height: 16px; commands: root.chat.folded ? "M 9 5 L 16 12 L 9 19" : "M 5 9 L 12 16 L 19 9"; }
                     if root.chat.unread > 0: Rectangle {
                         width: max(20px, count.preferred-width + 12px);
                         border-radius: 10px;
@@ -167,6 +177,10 @@ component ChatItem inherits Rectangle {
                         }
                     }
                 }
+            }
+            if root.tree && root.chat.roof: VerticalLayout {
+                alignment: center;
+                IconButton { label: @tr("Info komunitas"); icon: Glyphs.community; clicked => { Bridge.open-community(root.chat.id); } }
             }
         }
     }
@@ -511,7 +525,7 @@ export component ChatList inherits Rectangle {
                     accessible-label: @tr("Cari chat atau pesan");
                     edited => { Bridge.query-changed(self.text); }
                     accepted => {
-                        if Bridge.chats.length > 0 { Bridge.open-chat(Bridge.chats[0].id); }
+                        if Bridge.chats.length > 0 && !Bridge.chats[0].roof { Bridge.open-chat(Bridge.chats[0].id); }
                         else if Bridge.results.length > 0 { Bridge.open-result(0); }
                     }
                     key-pressed(e) => {
@@ -574,7 +588,7 @@ export component ChatList inherits Rectangle {
             max-height: self.shares ? self.needs : 100000px;
             accessible-label: @tr("Daftar chat");
             changed content-y => { Bridge.hover-chat("", false, 0px); }
-            for c in Bridge.chats: ChatItem { chat: c; ask-delete(id) => { root.ask-delete(id); } }
+            for c in Bridge.chats: ChatItem { chat: c; tree: true; ask-delete(id) => { root.ask-delete(id); } }
         }
         if root.starred && Bridge.stars-in != "": Rectangle {
             height: 40px;

@@ -223,3 +223,30 @@ export component EmojiPanel inherits Rectangle {
         }
     }
 }
+
+// The emoji offered for a ":code" that is being written.
+export component CodeBar inherits Rectangle {
+    in property <[string]> found;
+    in property <int> at;
+    callback picked(emoji: string);
+    height: 48px;
+    accessible-role: list;
+    accessible-label: @tr("Saran emoji");
+    HorizontalLayout {
+        alignment: start;
+        padding: 4px;
+        spacing: 2px;
+        for e[i] in root.found: Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: i == root.at ? Theme.selected : over.has-hover ? Theme.hover : transparent;
+            accessible-role: list-item;
+            accessible-label: e;
+            accessible-item-selected: i == root.at;
+            accessible-action-default => { root.picked(e); }
+            Text { text: e; font-size: 24px; accessible-role: none; }
+            over := TouchArea { mouse-cursor: pointer; clicked => { root.picked(e); } }
+        }
+    }
+}

@@ -189,9 +189,14 @@ component Sticker inherits StickerView {
     accessible-action-default => { hit.clicked(); }
     if self.view.state == 2: Text { text: @tr("Stiker belum\nbisa dimuat"); color: Theme.muted; font-size: 12.5px; horizontal-alignment: center; }
     hit := TouchArea {
-        enabled: m.sounds || root.view.state == 2;
-        mouse-cursor: self.enabled ? pointer : default;
-        clicked => { if root.view.state == 2 { Bridge.retry-picture(m.media-id); } else { Bridge.open-media(root.row-index); } }
+        mouse-cursor: pointer;
+        clicked => {
+            if root.view.state == 2 { Bridge.retry-picture(m.media-id); return; }
+            Bridge.sticker-shown = root.m;
+            Bridge.sticker-open = true;
+            // One with a sound is heard as before.
+            if m.sounds { Bridge.open-media(root.row-index); }
+        }
     }
 }
 
@@ -431,7 +436,7 @@ export component Bubble inherits Rectangle {
     property <length> text-width: min(body.preferred-width, root.most);
     property <length> content-width: root.framed ? root.most : max(
         root.inline ? root.text-width + meta.width + 12px : max(root.text-width, meta.width),
-        m.has-quote ? min(max-text, max(quote-author.preferred-width, quote-body.preferred-width) + 22px) : 0px,
+        m.has-quote ? min(max-text, max(quote-author.preferred-width, quote-body.preferred-width + root.quote-sign) + 22px + root.quote-thumb) : 0px,
         author.visible ? min(max-text, author.preferred-width + (m.author-number != "" ? number.preferred-width + 12px : 0px)) : 0px,
         media-w,
         card-w,
@@ -442,9 +447,34 @@ export component Bubble inherits Rectangle {
     property <length> name-h: author.visible ? 20px : 0px;
     property <length> author-h: name-h + (m.forwarded ? 19px : 0px);
     property <length> quote-h: m.has-quote ? 50px : 0px;
+    property <length> quote-thumb: m.has-quote && m.quote-picture > 0 ? 44px : 0px;
+    property <length> quote-sign: m.has-quote && m.quote-kind > 0 ? 18px : 0px;
     property <length> poll-h: m.poll ? 24px + m.poll-options.length * 26px + m.poll-lines * 20px * zoom + 40px : 0px;
     property <length> answer-h: m.answer != "" ? answer.preferred-height + 34px : 0px;
     property <float> zoom: Bridge.settings.text-size > 0 ? Bridge.settings.text-size / 100 : 1;
+
+    // Whether this far down there is a photo, a player, a file or a poll to click.
+    public pure function busy(y: length) -> bool {
+        return (m.has-quote && y >= root.top + root.author-h + 1px && y < root.top + root.author-h + 45px)
+            || (m.in-group && m.author != "" && y < root.top + root.name-h)
+            || (m.media != 0 && y >= root.media-y && y < root.media-y + root.media-h)
+            || (m.media == 2 && y >= root.height - root.foot)
+            || (m.poll && y >= body.y + body.height && y < body.y + body.height + root.poll-h);
+    }
+
+    callback open-quote();
+
+    // The photo of an album at this spot, 0 on a video. Beside the tiles it is the first photo.
+    public pure function photo-at(x: length, y: length) -> int {
+        if x < root.media-x || x >= root.media-x + root.media-w || y < root.media-y || y >= root.media-y + root.media-h {
+            return !m.album[0].video ? m.album[0].id : !m.album[1].video ? m.album[1].id : !m.album[2].video ? m.album[2].id : !m.album[3].video ? m.album[3].id : 0;
+        }
+        // Laid out as in `Album`.
+        return root.tile(m.album.length == 2 ? (x - root.media-x < root.media-w / 2 ? 0 : 1)
+            : m.album.length == 3 ? (x - root.media-x < root.media-w / 2 ? 0 : y - root.media-y < root.media-h / 2 ? 1 : 2)
+            : (x - root.media-x < root.media-w / 2 ? 0 : 1) + (y - root.media-y < root.media-h / 2 ? 0 : 2));
+    }
+    pure function tile(i: int) -> int { return m.album[i].video ? 0 : m.album[i].id; }
 
     width: content-width + 24px;
     height: root.on-photo ? root.media-y + root.media-h + 3px : top + author-h + quote-h + card-h + media-space + text-h + poll-h + answer-h + (inline ? 0px : meta.height + 1px) + 7px + root.foot;
@@ -475,6 +505,15 @@ export component Bubble inherits Rectangle {
         font-size: 12px;
         font-weight: 300;
     }
+    // The name and the number lead to their page.
+    if m.in-group && m.author != "": TouchArea {
+        x: 12px;
+        y: root.top;
+        width: root.content-width;
+        height: root.name-h;
+        mouse-cursor: pointer;
+        clicked => { Bridge.open-person(m.author-id, ""); }
+    }
     if m.forwarded: HorizontalLayout {
         x: 12px;
         y: root.top + root.name-h;
@@ -493,8 +532,20 @@ export component Bubble inherits Rectangle {
         clip: true;
         background: Theme.ink.with-alpha(0.07);
         Rectangle { x: 0; width: 3px; background: Theme.accent; }
-        quote-author := Text { x: 11px; y: 5px; width: parent.width - 22px; text: m.quote-author; color: Theme.ink; font-size: 12px; font-weight: 600; overflow: elide; }
-        quote-body := Text { x: 11px; y: 22px; width: parent.width - 22px; text: m.quote-body; color: Theme.muted; font-size: 13px; overflow: elide; }
+        quote-author := Text { x: 11px; y: 5px; width: parent.width - 22px - root.quote-thumb; text: m.quote-author; color: Theme.ink; font-size: 12px; font-weight: 600; overflow: elide; }
+        if root.quote-sign > 0px: Icon { x: 11px; y: 24px; width: 14px; height: 14px; stroke-width: 1.4px; stroke: Theme.muted; commands: Signs.of(m.quote-kind); }
+        quote-body := Text { x: 11px + root.quote-sign; y: 22px; width: parent.width - 22px - root.quote-sign - root.quote-thumb; text: m.quote-body; color: Theme.muted; font-size: 13px; overflow: elide; }
+        if root.quote-thumb > 0px: Image {
+            x: parent.width - self.width;
+            width: 44px;
+            height: 44px;
+            image-fit: cover;
+            source: Bridge.picture(m.quote-picture, Bridge.picture-version).image;
+        }
+        accessible-role: button;
+        accessible-label: m.quote-author + ", " + m.quote-body;
+        accessible-action-default => { root.open-quote(); }
+        TouchArea { mouse-cursor: pointer; clicked => { root.open-quote(); } }
     }
     card := LinkCard {
         visible: m.link-shape > 0;
@@ -660,6 +711,7 @@ component MessageItem inherits Rectangle {
             { label: @tr("Balas"), action: "reply", icon: Glyphs.reply, hidden: !root.writable },
             { label: @tr("Teruskan"), action: "forward", icon: Glyphs.forward, hidden: !m.can-forward },
             { label: @tr("Salin teks"), action: "copy", icon: Glyphs.copy, hidden: !root.words },
+            { label: @tr("Salin gambar"), action: "copy-image", icon: Glyphs.copy, hidden: m.media != 1 && (m.media != 7 || root.photo == 0) },
             { label: @tr("Kirim ulang"), action: "retry", icon: Glyphs.again, hidden: !m.mine || m.status >= 0 },
             { label: @tr("Buka"), action: "open", icon: Glyphs.open, hidden: m.media != 2 && m.media != 3 },
             { label: m.media == 7 ? @tr("Simpan semua ke Unduhan") : @tr("Simpan ke Unduhan"), action: "keep-file", icon: Glyphs.save, hidden: m.media == 0 || m.media == 5 || m.media == 6 },
@@ -683,6 +735,8 @@ component MessageItem inherits Rectangle {
             if action == "reply" { Bridge.reply(root.row-index); }
             else if action == "forward" { Bridge.forward(root.row-index); }
             else if action == "copy" { root.copy-text(Bridge.copy(root.row-index)); }
+            else if action == "copy-image" && m.media == 7 { Bridge.copy-item(root.photo); }
+            else if action == "copy-image" { Bridge.copy-image(root.row-index); }
             else if action == "retry" { Bridge.retry(root.row-index); }
             else if action == "open" { Bridge.open-media(root.row-index); }
             else if action == "keep-file" { Bridge.keep-media(root.row-index); }
@@ -712,13 +766,39 @@ component MessageItem inherits Rectangle {
         tint: m.author-tint;
         TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-person(m.author-id, ""); } }
     }
+    // Of an album, the clipboard takes the one photo that was clicked.
+    property <int> photo;
     property <int> right-clicks: Bridge.right-clicks;
     changed right-clicks => {
         if root.actionable && m.day == "" && !root.covered
             && Bridge.right-y >= max(root.absolute-position.y, root.top) && Bridge.right-y < min(root.absolute-position.y + root.height, root.bottom)
             && Bridge.right-x >= root.absolute-position.x && Bridge.right-x < root.absolute-position.x + root.width {
+            root.photo = m.media == 7 ? bubble.photo-at(Bridge.right-x - bubble.absolute-position.x, Bridge.right-y - bubble.absolute-position.y) : 0;
             menu.show-at(Bridge.right-x - root.absolute-position.x, Bridge.right-y - root.absolute-position.y);
         }
+    }
+    // A double click on the row of a message replies to it, but not on what a click already
+    // does: what is in the bubble, and the buttons beside it.
+    property <int> double-clicks: Bridge.double-clicks;
+    changed double-clicks => {
+        if root.actionable && root.writable && m.day == "" && !root.covered
+            && Bridge.double-y >= max(root.absolute-position.y, root.top) && Bridge.double-y < min(root.absolute-position.y + root.height, root.bottom)
+            && Bridge.double-x >= root.absolute-position.x && Bridge.double-x < root.absolute-position.x + root.width
+            && !root.taken(Bridge.double-x - bubble.absolute-position.x, Bridge.double-y - bubble.absolute-position.y) {
+            Bridge.reply(root.row-index);
+        }
+    }
+    // As many as show beside the bubble, by the conditions they have below.
+    property <int> buttons: (m.can-forward && bubble.framed ? 1 : 0) + (bubble.framed && m.media != 6 ? 1 : 0) + (root.writable ? 1 : 0);
+    // From the corner of the bubble. All of the row beside it counts, but for what is clicked.
+    pure function taken(x: length, y: length) -> bool {
+        if x >= 0 && x < bubble.width && y >= 0 && y < bubble.height { return bubble.busy(y); }
+        // The picture of who wrote it.
+        if m.in-group && m.starts-run && x >= -36px && x < -8px && y >= 0 && y < 28px { return true; }
+        // The buttons that show on hover.
+        return y >= bubble.height / 2 - 16px && y < bubble.height / 2 + 16px
+            && (m.mine ? x >= -6px - root.buttons * 32px && x < -6px
+                : x >= bubble.width + 6px && x < bubble.width + 6px + root.buttons * 32px);
     }
     feelings := ActionMenu {
         x: 0px;
@@ -739,6 +819,7 @@ component MessageItem inherits Rectangle {
             if root.writable: IconButton { width: 32px; height: 32px; label: @tr("Beri reaksi"); icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 A 8.5 8.5 0 1 0 12 3.5 M 8.5 14 A 4.2 4.2 0 0 0 15.5 14 M 9 9.5 V 10 M 15 9.5 V 10"; clicked => { feelings.show-at(self.absolute-position.x - root.absolute-position.x, self.absolute-position.y - root.absolute-position.y + 36px); } }
         }
         bubble := Bubble {
+            open-quote => { Bridge.open-quote(root.row-index); }
             m: root.m;
             row-index: root.row-index;
             available: root.width - (m.in-group ? 28px : 0px) - root.shift;
@@ -1125,6 +1206,57 @@ export component Conversation inherits Rectangle {
             label: @tr("Ke pesan terbaru");
             icon: "M 6 9 L 12 15 L 18 9";
             clicked => { root.scroll-to-end(); }
+        }
+    }
+}
+
+// A sticker of a chat, large, over the whole window.
+export component StickerPeek inherits Rectangle {
+    property <MessageRow> m: Bridge.sticker-shown;
+    property <bool> kept: self.m.kept;
+    function done() { Bridge.sticker-open = false; Theme.refocus += 1; }
+    background: #000000.with-alpha(0.55);
+    accessible-role: groupbox;
+    accessible-label: @tr("Stiker");
+    init => { keys.focus(); }
+    TouchArea { clicked => { root.done(); } }
+    keys := FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { root.done(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(360px, parent.width - 24px);
+            height: min(420px, parent.height - 24px);
+            border-radius: 20px;
+            background: Theme.panel;
+            drop-shadow-blur: 30px;
+            drop-shadow-color: #00000060;
+            TouchArea { }
+            IconButton { x: parent.width - 46px; y: 10px; label: @tr("Tutup"); icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { root.done(); } }
+            StickerView {
+                x: (parent.width - self.width) / 2;
+                y: 56px;
+                width: min(256px, parent.width - 48px, parent.height - 140px);
+                height: self.width;
+                id: root.m.media-id;
+                side: 256;
+                sounds: root.m.sounds;
+            }
+            HorizontalLayout {
+                y: parent.height - 62px;
+                height: 38px;
+                alignment: center;
+                TextButton {
+                    label: root.kept ? @tr("Hapus dari Favorit") : @tr("Tambah ke Favorit");
+                    fill: root.kept ? Theme.field : Theme.accent;
+                    ink: root.kept ? Theme.ink : Theme.on-accent;
+                    clicked => {
+                        Bridge.keep-sticker(root.m.media-id, !root.kept);
+                        root.kept = !root.kept;
+                    }
+                }
+            }
         }
     }
 }

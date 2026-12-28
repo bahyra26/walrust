@@ -1,5 +1,5 @@
 import { Theme, Icon, Avatar } from "theme.slint";
-import { Glyphs } from "menu.slint";
+import { Glyphs, ActionMenu } from "menu.slint";
 import { Bridge } from "bridge.slint";
 
 component Place inherits Rectangle {
@@ -70,7 +70,8 @@ export component Rail inherits Rectangle {
             accessible-label: @tr("Profil");
             accessible-action-default => { me.clicked(); }
             Avatar { width: 34px; height: 34px; chat: Bridge.me-id; initials: Bridge.me-initials; tint: Bridge.me-tint; }
-            me := TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-settings(); Bridge.settings-page = 0; } }
+            me := TouchArea { mouse-cursor: pointer; clicked => { accounts.show-at(48px, 36px - Bridge.account-menu-height); } }
+            accounts := ActionMenu { x: 0px; y: 0px; rows: Bridge.account-menu; picked(action) => { Bridge.account-picked(action); } }
         }
     }
 }

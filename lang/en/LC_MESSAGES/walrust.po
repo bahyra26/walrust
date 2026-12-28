@@ -2757,3 +2757,159 @@ msgstr "The video could not be opened. Try again."
 
 msgid "Video tidak diterima. Panggilannya tetap jalan."
 msgstr "Video was not accepted. The call goes on."
+
+msgid "Versi Linux diperbarui dengan memasang paket .deb atau AppImage yang baru."
+msgstr "To update on Linux, install the new .deb package or AppImage."
+
+msgid "Kamera tidak bisa dipakai. Cek kabelnya, dan pastikan akunmu boleh memakai kamera."
+msgstr "The camera cannot be used. Check its cable, and make sure your account may use it."
+
+msgid "Lokasi tidak didapat. Nyalakan di pengaturan privasi sistem, atau cari tempatnya di atas."
+msgstr "No location was found. Turn it on in the privacy settings of your system, or search for the place above."
+
+msgid "Jalan di latar, buka saat masuk, zoom persen, ukuran tampilan"
+msgstr "Run in the background, start at sign-in, zoom percent, display size"
+
+msgid "Ikuti sistem"
+msgstr "Follow system"
+
+msgid "Bawaan sistem"
+msgstr "From the system"
+
+msgid "Emoji iPhone milik Apple, jadi tidak boleh ikut di Walrust. Kalau file font-nya (Apple Color Emoji) ada di folder Unduhan atau terpasang di sistem, Walrust langsung memakainya. Kalau tidak, pilih filenya. File itu hanya disalin di PC ini."
+msgstr "iPhone emoji belong to Apple, so Walrust may not include them. If the font file (Apple Color Emoji) is in your Downloads folder or installed on your system, Walrust uses it right away. If not, pick the file. It is only copied on this PC."
+
+msgid "Jangan Ganggu sedang menyala"
+msgstr "Do Not Disturb is on"
+
+msgid "Desktop ini tidak menampilkan notifikasi"
+msgstr "This desktop shows no notifications"
+
+msgid "Buka pengaturan sistem"
+msgstr "Open system settings"
+
+msgid "Key sudah tersimpan, terenkripsi untuk akun ini."
+msgstr "A key is saved, encrypted for this account."
+
+msgid "Buka saat masuk"
+msgstr "Start at sign-in"
+
+msgid "Suara ini tidak bisa diputar. Simpan dulu, lalu buka di aplikasi lain."
+msgstr "This sound cannot be played. Save it first, then open it in another app."
+
+msgid "Notifikasi tidak bisa ditampilkan."
+msgstr "The notification could not be shown."
+
+msgid "Mikrofon tidak bisa dipakai. Cek pengaturan suara sistem."
+msgstr "The microphone could not be used. Check the sound settings of your system."
+
+msgid "Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara sistem."
+msgstr "The microphone or speaker could not be used. Check the sound settings of your system."
+
+msgid "Pengaturan sistem tidak bisa dibuka."
+msgstr "System settings could not be opened."
+
+msgid "Autostart tidak bisa diubah: {e}"
+msgstr "Autostart could not be changed: {e}"
+
+msgid "Chat di PC ini terkunci untuk akun lain, atau kuncinya hilang atau keyring masih terkunci. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP."
+msgstr "The chats on this PC are locked for another account, their key is gone, or the keyring is still locked. To start again, delete the folder {folder} and link again from your phone."
+
+msgid "Sistem tidak memberi angka acak."
+msgstr "The system gave no random numbers."
+
+msgid "Salin gambar"
+msgstr "Copy image"
+
+msgid "Gambar tidak bisa disalin: {e}"
+msgstr "The picture could not be copied: {e}"
+
+msgid "Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari Walrust menghapus semuanya."
+msgstr "Chats are kept only on this PC, in the folder ~/.local/share/Walrust. Signing out of Walrust deletes all of them."
+
+msgid "Hanya akun yang dipakai yang menerima pesan dan notifikasi. Berganti akun memulai ulang Walrust."
+msgstr "Only the account in use receives messages and notifications. Switching restarts Walrust."
+
+msgid "Belum ditautkan"
+msgstr "Not linked yet"
+
+msgid "Sedang dipakai"
+msgstr "In use"
+
+msgid "Tambah akun"
+msgstr "Add account"
+
+msgid "Akun tidak bisa diganti: {e}"
+msgstr "The account could not be changed: {e}"
+
+msgid "Pakai {name}"
+msgstr "Use {name}"
+
+msgid "Tulis nomor lengkap dengan kode negara, misalnya 62812…"
+msgstr "Enter the full number with country code, e.g. 62812…"
+
+msgid "Kode tidak bisa diminta: {e}"
+msgstr "Could not get a code: {e}"
+
+msgid "Nomor telepon, mis. 62812…"
+msgstr "Phone number, e.g. 62812…"
+
+msgid "Meminta kode…"
+msgstr "Getting a code…"
+
+msgid "Minta kode"
+msgstr "Get code"
+
+msgid "Ketik kode ini di HP kamu"
+msgstr "Type this code on your phone"
+
+msgid "Pilih Tautkan perangkat, lalu Tautkan dengan nomor telepon"
+msgstr "Choose Link a device, then Link with phone number"
+
+msgid "Pakai kode QR"
+msgstr "Use the QR code"
+
+msgid "Masuk dengan kode"
+msgstr "Log in with a code"
+
+msgid "Memuat chat kamu…"
+msgstr "Loading your chats…"
+
+msgid "Suara pesan masuk"
+msgstr "Message sound"
+
+msgid "Nada pendek khas Walrust."
+msgstr "A short chime of Walrust's own."
+
+msgid "Edit info"
+msgstr "Edit about"
+
+msgid "Hapus dari Favorit"
+msgstr "Remove from Favorites"
+
+msgid "Tambah ke Favorit"
+msgstr "Add to Favorites"
+
+msgid "Salin {}"
+msgstr "Copy {}"
+
+msgid "Suka status"
+msgstr "Like status"
+
+msgid "Tentang kamu"
+msgstr "About you"
+
+msgid "Saran emoji"
+msgstr "Emoji suggestions"
+
+msgid "Pilih reaksi"
+msgstr "Choose a reaction"
+
+msgid "Kembali ke akun lain"
+msgstr "Back to another account"
+
+msgid "Cari status"
+msgstr "Search statuses"
+
+msgid "Info komunitas"
+msgstr "Community info"

@@ -31,6 +31,7 @@ export component Viewer inherits Rectangle {
             if e.text == Key.Escape { Bridge.close-viewer(); return accept; }
             if e.text == "+" || e.text == "=" { root.scale(1.4); return accept; }
             if e.text == "-" { root.scale(1 / 1.4); return accept; }
+            if e.modifiers.control && e.text == "c" && root.message { root.do("copy"); return accept; }
             if e.text == Key.LeftArrow && root.message { root.do("older"); return accept; }
             if e.text == Key.RightArrow && root.message { root.do("newer"); return accept; }
             return reject;
@@ -60,6 +61,7 @@ export component Viewer inherits Rectangle {
                     feelings := ActionMenu { x: 0px; y: 0px; reactions: true; reacted(e) => { root.do("react:" + e); } }
                 }
                 if root.message: Tool { label: @tr("Teruskan"); icon: Glyphs.forward; clicked => { root.do("forward"); } }
+                if root.message: Tool { label: @tr("Salin gambar"); icon: Glyphs.copy; clicked => { root.do("copy"); } }
                 if root.message: Tool { label: @tr("Simpan sebagai"); icon: Glyphs.save; clicked => { Bridge.save-viewed(); } }
                 if root.message: Rectangle {
                     width: 36px;

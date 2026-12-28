@@ -91,7 +91,7 @@ export component PlacePage inherits Sheet {
             if Bridge.map-image.width > 0: Image { x: map.dragged-x; y: map.dragged-y; width: 100%; height: 100%; source: Bridge.map-image; image-fit: fill; image-rendering: smooth; accessible-role: none; }
             if Bridge.map-image.width == 0 && !Bridge.map-loading && Bridge.place-state != 1: Text {
                 width: parent.width - 48px;
-                text: Bridge.place-state == 3 ? @tr("Windows tidak memberi lokasi. Nyalakan di Pengaturan Windows, Privasi, Lokasi, atau cari tempatnya di atas.") : @tr("Cari tempat, atau pakai lokasi PC ini.\nSampai itu dilakukan, tidak ada peta yang diminta dari internet.");
+                text: Bridge.place-state == 3 ? (Bridge.linux ? @tr("Lokasi tidak didapat. Nyalakan di pengaturan privasi sistem, atau cari tempatnya di atas.") : @tr("Windows tidak memberi lokasi. Nyalakan di Pengaturan Windows, Privasi, Lokasi, atau cari tempatnya di atas.")) : @tr("Cari tempat, atau pakai lokasi PC ini.\nSampai itu dilakukan, tidak ada peta yang diminta dari internet.");
                 color: Bridge.place-state == 3 ? Theme.danger : Theme.muted;
                 font-size: 14px;
                 horizontal-alignment: center;
