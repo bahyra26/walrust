@@ -7,6 +7,11 @@ use crate::lang::t;
 use crate::story;
 use model::{Kind, STATUS, Status};
 
+/// Of someone else's update only our own reaction is known.
+fn own_reaction(m: &Message) -> &str {
+    m.reactions.first().map_or("", |(emoji, _)| emoji)
+}
+
 /// The updates being looked at.
 #[derive(Default)]
 pub(super) struct Story {
@@ -189,12 +194,46 @@ impl State {
             });
         }
         self.show_story();
-        // The next one is there when its turn comes.
-        let updates = self.updates_of(&m.key.sender);
-        let next = updates.into_iter().find(|u| u.cursor > m.cursor);
-        if let Some(row) = next.filter(|n| n.media.is_some()).map(|n| n.cursor.row) {
+        // What comes next is there when its turn comes.
+        for row in self.ahead_of(&m) {
             self.send(Command::FetchFile { row });
         }
+    }
+
+    /// The next three of this person, and where the person after them begins.
+    fn ahead_of(&self, shown: &Message) -> Vec<i64> {
+        let later = self.updates_of(&shown.key.sender).into_iter();
+        let later = later.filter(|u| u.cursor > shown.cursor).take(3);
+        let mut ahead: Vec<&Message> = later.collect();
+        if let Some(open) = &self.story
+            && let Some(at) = open.queue.iter().position(|p| *p == open.person)
+            && let Some(person) = open.queue.get(at + 1)
+        {
+            let theirs = self.updates_of(person);
+            let first = theirs.iter().find(|m| !story::is_seen(m));
+            ahead.extend(first.or(theirs.first()));
+        }
+        let with_file = ahead.into_iter().filter(|m| m.media.is_some());
+        with_file.map(|m| m.cursor.row).collect()
+    }
+
+    /// A reaction to the update on screen; the same one again takes it back.
+    pub(super) fn react_story(&mut self, emoji: &str) {
+        let Some(m) = self.current_story().filter(|m| !m.key.from_me()) else {
+            return;
+        };
+        let (target, given) = (m.key.clone(), own_reaction(m));
+        let emoji = if given == emoji { "" } else { emoji };
+        self.send(Command::React {
+            target,
+            emoji: emoji.into(),
+        });
+        // Seen at once; what WhatsApp says follows.
+        self.bridge(|b| {
+            let mut story = b.get_story();
+            story.reaction = emoji.into();
+            b.set_story(story);
+        });
     }
 
     fn show_story(&self) {
@@ -230,6 +269,10 @@ impl State {
                 },
                 tint: if mine { tint } else { view::tint(&open.person) },
                 mine,
+                reaction: match mine {
+                    true => "".into(),
+                    false => own_reaction(m).into(),
+                },
                 time: view::day_and_time(m.cursor.timestamp, &now).into(),
                 kind,
                 media_id: m.cursor.row as i32,
@@ -262,7 +305,7 @@ impl State {
             b.set_story_open(false);
             b.set_viewer_image(Image::default());
         });
-        self.send(Command::ForgetStatusFiles);
+        // The files stay until Walrust starts again, so that looking twice is quick.
         self.focus_back();
     }
 

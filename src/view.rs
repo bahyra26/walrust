@@ -154,6 +154,17 @@ fn written_number(digits: &str) -> String {
     }
 }
 
+/// The sender chooses what is mentioned, and only an address may become a link.
+fn is_address(text: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "._:-".contains(c);
+    text.split_once('@').is_some_and(|(user, server)| {
+        !user.is_empty() && user.chars().all(plain) && matches!(server, "s.whatsapp.net" | "lid")
+    })
+}
+
+/// What a mention links to, before the address of the person.
+pub const PERSON_LINK: &str = "walrust:person/";
+
 /// The phone number in a link such as `wa.me/62812…`.
 pub fn number_in_link(link: &str) -> Option<&str> {
     let link = link.trim();
@@ -442,7 +453,7 @@ pub fn shelf<Tz: TimeZone>(messages: &[Message], now: &DateTime<Tz>) -> Shelf {
                 }
             }
             (Some(file), Kind::Document) => shelf.documents.push(SharedItem {
-                name: file.name.as_str().into(),
+                name: crate::media::visible(&file.name).into(),
                 detail: format!(
                     "{} · {}",
                     file_info(&file.name, file.size, file.seconds, false),
@@ -608,6 +619,91 @@ pub fn chat_rows<Tz: TimeZone>(
     shown.into_iter().map(row).collect()
 }
 
+/// Puts the groups of a community under one row for it, where its latest group would
+/// be. They show only while the community is in `open`.
+pub fn nest<Tz: TimeZone>(
+    chats: &[Chat],
+    rows: Vec<ChatRow>,
+    open: &HashSet<String>,
+    typing: &HashMap<String, Vec<String>>,
+    now: &DateTime<Tz>,
+) -> Vec<ChatRow> {
+    let under = |row: &ChatRow| match row.roof {
+        true => row.id.clone(),
+        false => row.parent_id.clone(),
+    };
+    let mut done = HashSet::new();
+    let mut nested = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let id = under(row);
+        let roof = chats.iter().find(|c| c.id.as_str() == id.as_str());
+        let Some(roof) = roof.filter(|c| c.community == Community::Itself) else {
+            nested.push(row.clone());
+            continue;
+        };
+        if !done.insert(id.clone()) {
+            continue;
+        }
+        let mut groups: Vec<&ChatRow> = rows
+            .iter()
+            .filter(|r| !r.roof && r.parent_id == id)
+            .collect();
+        // Announcements first; the others keep their order.
+        let news = |id: &str| {
+            let mut all = chats.iter();
+            all.any(|c| c.id == id && c.community == Community::News)
+        };
+        groups.sort_by_key(|g| !news(g.id.as_str()));
+        let mut top = chat_row(roof, "", typing, now);
+        top.folded = !open.contains(id.as_str());
+        let ours = chats.iter().filter(|c| c.parent.as_str() == id.as_str());
+        if let Some(latest) = ours.max_by_key(|c| c.last_timestamp) {
+            let latest = chat_row(latest, "", typing, now);
+            top.sender = format!("{}:", latest.name).into();
+            top.preview = latest.preview;
+            top.kind = latest.kind;
+            top.typing = latest.typing;
+            top.time = latest.time;
+            (top.status, top.is_draft, top.story) = (-2, false, false);
+        }
+        top.unread = groups.iter().map(|g| g.unread).sum();
+        top.marked = groups.iter().any(|g| g.marked);
+        top.muted = !groups.is_empty() && groups.iter().all(|g| g.muted);
+        let folded = top.folded;
+        nested.push(top);
+        if !folded {
+            nested.extend(groups.into_iter().map(|g| ChatRow {
+                // It is under the name already.
+                parent: Default::default(),
+                ..g.clone()
+            }));
+        }
+    }
+    nested
+}
+
+/// Selected messages as they are copied, each on its own line with date, time and name:
+/// `[12/28, 5:54 AM] Adi: Pagi`.
+pub fn transcript<'a>(messages: impl Iterator<Item = &'a Message>, me: &str) -> Vec<String> {
+    let text = |m: &Message| {
+        let name = m.media.as_ref().map_or("", |f| &f.name);
+        caption(&m.body, name).to_string()
+    };
+    let line = |m: &Message| {
+        let at = chrono::DateTime::from_timestamp(m.cursor.timestamp, 0).unwrap_or_default();
+        let at = at
+            .with_timezone(&chrono::Local)
+            .format("%-m/%-d, %-I:%M %p");
+        let who = if m.key.from_me() { me } else { &m.sender_name };
+        let said = match text(m) {
+            said if said.is_empty() => one_line(m.kind, &m.body),
+            said => said,
+        };
+        format!("[{at}] {who}: {said}")
+    };
+    messages.map(line).collect()
+}
+
 pub fn community_name<'a>(chats: &'a [Chat], id: &str) -> &'a str {
     let itself = chats.iter().find(|c| c.id == id);
     itself.map_or("", |c| &c.name)
@@ -638,6 +734,8 @@ fn chat_row<Tz: TimeZone>(
     let types = typing.get(&c.id);
     let plain = types.is_none() && c.draft.is_empty();
     ChatRow {
+        story: plain && c.last_to_status,
+        folded: false,
         id: c.id.as_str().into(),
         roof: c.community == Community::Itself,
         parent: parent.into(),
@@ -928,9 +1026,32 @@ pub fn message_rows<Tz: TimeZone>(
             author_tint: tint(&m.key.sender),
             has_quote: m.quote.is_some() && !m.revoked,
             quote_author: match &m.quote {
-                Some(q) if q.from_me => t("Kamu").into(),
-                Some(q) => q.author.as_str().into(),
+                Some(q) => {
+                    let who = if q.from_me { t("Kamu") } else { &q.author };
+                    match q.status {
+                        true if who.is_empty() => t("Status").into(),
+                        true => format!("{who} • {}", t("Status")).into(),
+                        false => who.into(),
+                    }
+                }
                 None => "".into(),
+            },
+            // Only what has a picture: photos, videos and stickers.
+            quote_picture: match &m.quote {
+                Some(q) if matches!(q.kind, Some(Kind::Image | Kind::Video | Kind::Sticker)) => {
+                    q.row as i32
+                }
+                _ => 0,
+            },
+            quote_kind: match m.quote.as_ref().and_then(|q| q.kind) {
+                Some(Kind::Image) => 1,
+                Some(Kind::Video) => 2,
+                Some(Kind::Audio) => 3,
+                Some(Kind::Sticker) => 4,
+                Some(Kind::Document) => 5,
+                Some(Kind::Place) => 6,
+                Some(Kind::Poll) => 7,
+                _ => 0,
             },
             link_shape: link.map_or(0, link_shape),
             link_ratio: link.map_or(0., |l| l.height as f32 / l.width.max(1) as f32),
@@ -957,6 +1078,9 @@ pub fn message_rows<Tz: TimeZone>(
                 .as_ref()
                 .map_or(String::new(), |q| match q.kind {
                     Some(Kind::Text) if q.body.is_empty() => t("Pesan ini dihapus").into(),
+                    Some(kind @ (Kind::Video | Kind::Audio)) if q.seconds > 0 => {
+                        format!("{} ({})", one_line(kind, &q.body), length(q.seconds))
+                    }
                     Some(kind) => one_line(kind, &q.body),
                     None => t("Pesan asli tidak tersedia").into(),
                 })
@@ -1175,9 +1299,16 @@ fn inline(line: &str, out: &mut String, markdown: bool, mentions: &[Mention]) ->
                     .filter(mentioned)
                     .max_by_key(|m| m.name.len())
             {
-                out.push_str("**@");
-                escape(&m.name, out);
-                out.push_str("**");
+                // Who is known by their address can be looked at.
+                if markdown && is_address(&m.address) {
+                    out.push_str("[@");
+                    escape(&m.name, out);
+                    let _ = write!(out, "](<{PERSON_LINK}{}>)", m.address);
+                } else {
+                    out.push_str("**@");
+                    escape(&m.name, out);
+                    out.push_str("**");
+                }
                 rest = &rest[1 + m.name.len()..];
                 before = ' ';
                 formatted = true;
@@ -1283,6 +1414,30 @@ mod tests {
             starred: false,
             reactions: vec![],
         }
+    }
+
+    #[test]
+    fn selected_messages_are_copied_with_date_time_and_name() {
+        // 1767200400 is Thursday 2026-01-01 00:00 in Jakarta; here the zone of this PC counts.
+        let at = chrono::DateTime::from_timestamp(1_767_200_400, 0).unwrap();
+        let at = at
+            .with_timezone(&chrono::Local)
+            .format("%-m/%-d, %-I:%M %p");
+        let mut theirs = message("1@lid", 1_767_200_400, "Pagi\nPak");
+        theirs.sender_name = "Adi".into();
+        let ours = message("", 1_767_200_400, "Pagi, Mas.");
+        let both = transcript([&theirs, &ours].into_iter(), "Klien");
+        assert_eq!(
+            both,
+            [
+                format!("[{at}] Adi: Pagi\nPak"),
+                format!("[{at}] Klien: Pagi, Mas.")
+            ]
+        );
+        assert_eq!(
+            transcript([&ours].into_iter(), "Klien"),
+            [format!("[{at}] Klien: Pagi, Mas.")]
+        );
     }
 
     #[test]

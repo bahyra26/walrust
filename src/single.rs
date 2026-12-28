@@ -20,7 +20,60 @@ pub fn show_running() -> bool {
         .write(true)
         .security_qos_flags(SECURITY_IDENTIFICATION)
         .open(pipe())
-        .is_ok_and(|mut p| p.write_all(b"show").is_ok())
+        .is_ok_and(|mut p| ours(&p) && p.write_all(b"show").is_ok())
+}
+
+/// Whether the other end of the pipe runs as this user. Someone else on the PC could have
+/// taken the name first, and Walrust would then never start.
+fn ours(pipe: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{
+        EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    };
+    use windows::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    /// Room for a `TOKEN_USER` and the id it points to, aligned for both.
+    fn user(process: HANDLE) -> Option<[u64; 32]> {
+        let mut token = HANDLE::default();
+        let mut found = [0u64; 32];
+        let mut length = 0;
+        // SAFETY: the buffer is as large as said, and the token is closed again.
+        unsafe {
+            OpenProcessToken(process, TOKEN_QUERY, &mut token).ok()?;
+            let read = GetTokenInformation(
+                token,
+                TokenUser,
+                Some(found.as_mut_ptr().cast()),
+                size_of_val(&found) as u32,
+                &mut length,
+            );
+            let _ = CloseHandle(token);
+            read.ok()?;
+        }
+        Some(found)
+    }
+
+    let mut id = 0;
+    // SAFETY: the pipe is open, and both handles are only used while they are.
+    unsafe {
+        if GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &mut id).is_err() {
+            return false;
+        }
+        let Ok(server) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id) else {
+            return false;
+        };
+        let theirs = user(server);
+        let _ = CloseHandle(server);
+        let (Some(theirs), Some(own)) = (theirs, user(GetCurrentProcess())) else {
+            return false;
+        };
+        let sid = |found: &[u64; 32]| (*found.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+        EqualSid(sid(&theirs), sid(&own)).is_ok()
+    }
 }
 
 /// Calls `show` whenever Walrust is started again.

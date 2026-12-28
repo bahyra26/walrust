@@ -118,7 +118,8 @@ impl Store {
         // it must survive a power cut. secure_delete: revoked and wiped text must not linger in free pages.
         db.execute_batch(
             "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;
-             PRAGMA cache_size = -2048; PRAGMA secure_delete = ON;",
+             PRAGMA cache_size = -2048; PRAGMA secure_delete = ON;
+             PRAGMA temp_store = MEMORY;",
         )?;
         schema::migrate(&mut db)?;
         Ok(Self {
@@ -572,6 +573,16 @@ impl Store {
                 m.expires_at,
                 m.forwarded
             ])?;
+        if m.quoted_id.is_some() {
+            // Ours, and those whose status is here; others are told by `mark_status_reply`.
+            self.db
+                .prepare_cached(
+                    "UPDATE messages SET to_status = 1
+                     WHERE chat = ?1 AND sender = ?2 AND id = ?3 AND chat <> 'status@broadcast'
+                         AND quoted_id IN (SELECT id FROM messages WHERE chat = 'status@broadcast')",
+                )?
+                .execute([&m.key.chat, &m.key.sender, &m.key.id])?;
+        }
         if let (1, Some(media)) = (n, &m.media) {
             self.db
                 .prepare_cached(
@@ -602,6 +613,40 @@ impl Store {
                     media.sticker.feel
                 ])?;
         }
+        Ok(n == 1)
+    }
+
+    /// For a message that was stored without its file. `false` if it has one already.
+    pub fn add_media(&self, key: &MessageKey, media: &Media) -> Result<bool> {
+        let n = self
+            .db
+            .prepare_cached(
+                "INSERT OR IGNORE INTO media
+                     (message, name, mime, size, width, height, file, source, thumbnail, seconds,
+                      hash, moves, sounds, sound, feel)
+                 SELECT row, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17
+                 FROM messages
+                 WHERE chat = ?1 AND sender = ?2 AND id = ?3 AND revoked = 0",
+            )?
+            .execute(params![
+                key.chat,
+                key.sender,
+                key.id,
+                media.name,
+                media.mime,
+                media.size as i64,
+                media.width,
+                media.height,
+                media.file,
+                media.source,
+                media.thumbnail,
+                media.seconds,
+                media.sticker.hash,
+                media.sticker.moves,
+                media.sticker.sounds,
+                media.sticker.sound,
+                media.sticker.feel
+            ])?;
         Ok(n == 1)
     }
 
@@ -759,6 +804,7 @@ impl Store {
                 "location" => found.location = value != 0,
                 "microphone" => found.microphone = value != 0,
                 "peek" => found.peek = value != 0,
+                "sound" => found.sound = value != 0,
                 "font" => found.font = value as i32,
                 "text_size" => found.text_size = value.clamp(80, 160) as u32,
                 _ => {}
@@ -777,7 +823,7 @@ impl Store {
              ('blink', ?18), ('zoom', ?19), ('camera', ?20), ('location', ?21),
              ('microphone', ?22), ('cards', ?23), ('quality', ?24),
              ('auto_photos', ?25), ('auto_audio', ?26), ('auto_videos', ?27),
-             ('auto_documents', ?28), ('peek', ?29)",
+             ('auto_documents', ?28), ('peek', ?29), ('sound', ?30)",
             params![
                 s.theme as i64,
                 s.notify,
@@ -807,7 +853,8 @@ impl Store {
                 s.auto_audio,
                 s.auto_videos,
                 s.auto_documents,
-                s.peek
+                s.peek,
+                s.sound
             ],
         )?;
         Ok(())
@@ -1534,6 +1581,16 @@ impl Store {
         Ok(new)
     }
 
+    /// This message answers a status.
+    pub fn mark_status_reply(&self, key: &MessageKey) -> Result<()> {
+        self.db
+            .prepare_cached(
+                "UPDATE messages SET to_status = 1 WHERE chat = ?1 AND sender = ?2 AND id = ?3",
+            )?
+            .execute([&key.chat, &key.sender, &key.id])?;
+        Ok(())
+    }
+
     pub fn unread(&self, chat: &str) -> Result<u32> {
         self.db
             .prepare_cached("SELECT unread FROM chats WHERE id = ?1")?
@@ -1861,7 +1918,7 @@ impl Store {
                  c.unread, c.draft, m.body, m.kind, m.timestamp, m.mentions, c.marked, c.pinned > 0,
                  c.archived, c.muted_until, t.row, t.timestamp, t.kind, t.body, t.mentions,
                  t.sender, t.id, m.sender, m.status, c.parent, c.community,
-                 coalesce(p.name, '') = ''
+                 coalesce(p.name, '') = '', m.to_status
              FROM chats c LEFT JOIN messages t ON t.row = (SELECT row FROM messages
                  WHERE c.pinned_message <> '' AND chat = c.id AND id = c.pinned_message
                      AND revoked = 0 LIMIT 1) LEFT JOIN people p ON p.id = c.id LEFT JOIN messages m ON m.row = (
@@ -1918,6 +1975,7 @@ impl Store {
                 _ => String::new(),
             };
             found.push(Chat {
+                last_to_status: r.get::<_, Option<bool>>(25)?.unwrap_or_default(),
                 pinned_message,
                 last_sender,
                 last_status,
@@ -2066,7 +2124,8 @@ impl Store {
         )?;
         // Answers to a status are ordinary messages.
         let mut quoted = self.db.prepare_cached(
-            "SELECT m.sender, m.body, m.mentions, m.kind
+            "SELECT m.sender, m.body, m.mentions, m.kind, m.row, m.chat = 'status@broadcast',
+                 coalesce((SELECT seconds FROM media WHERE message = m.row), 0), m.timestamp
              FROM messages m WHERE m.chat IN (?1, 'status@broadcast') AND m.id = ?2 LIMIT 1",
         )?;
         let mut previews = self.db.prepare_cached(
@@ -2084,11 +2143,28 @@ impl Store {
                             r.get::<_, String>(1)?,
                             r.get::<_, String>(2)?,
                             r.get(3)?,
+                            r.get::<_, i64>(4)?,
+                            r.get::<_, bool>(5)?,
+                            r.get::<_, u32>(6)?,
+                            r.get::<_, i64>(7)?,
                         ))
                     })
                     .optional()?;
+                let to_status: bool = self
+                    .db
+                    .prepare_cached("SELECT to_status FROM messages WHERE row = ?1")?
+                    .query_row([m.cursor.row], |r| r.get(0))?;
                 *quote = match found {
-                    Some((sender, mut body, mentions, kind)) => {
+                    Some((
+                        sender,
+                        mut body,
+                        mentions,
+                        kind,
+                        row,
+                        is_status,
+                        seconds,
+                        timestamp,
+                    )) => {
                         self.name_mentions(&mut body, &mentions)?;
                         Quote {
                             from_me: sender.is_empty(),
@@ -2099,9 +2175,16 @@ impl Store {
                             },
                             kind: Some(Kind::from_i64(kind)),
                             body,
+                            status: to_status || is_status,
+                            row,
+                            timestamp,
+                            seconds,
                         }
                     }
-                    None => Quote::default(),
+                    None => Quote {
+                        status: to_status,
+                        ..Quote::default()
+                    },
                 };
             }
             if !m.key.from_me() {

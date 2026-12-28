@@ -340,6 +340,14 @@ pub struct Quote {
     /// `None` if the message is not stored here.
     pub kind: Option<Kind>,
     pub body: String,
+    /// It is a status that was answered.
+    pub status: bool,
+    /// Where the quoted message is stored, for its picture; 0 if it is not.
+    pub row: i64,
+    /// With `row`, where it is in its chat.
+    pub timestamp: i64,
+    /// How long a quoted video or sound lasts.
+    pub seconds: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -397,6 +405,8 @@ pub struct Chat {
     pub last_status: Option<Status>,
     pub last_body: String,
     pub last_kind: Option<Kind>,
+    /// The last message answers a status.
+    pub last_to_status: bool,
     pub last_timestamp: i64,
 }
 
@@ -727,6 +737,8 @@ pub struct Settings {
     pub microphone: bool,
     /// The last messages of a chat are shown while the pointer rests on it.
     pub peek: bool,
+    /// Walrust's own sound when a message comes in.
+    pub sound: bool,
 }
 
 /// Something that must not show up in logs.
@@ -789,6 +801,7 @@ impl Default for Settings {
             location: false,
             microphone: false,
             peek: true,
+            sound: true,
         }
     }
 }
@@ -1105,7 +1118,6 @@ pub enum Command {
         row: i64,
     },
     /// Nobody looks at updates any more.
-    ForgetStatusFiles,
     LoadPrivacy,
     LoadChannels,
     /// Files in a chat.
@@ -1120,6 +1132,10 @@ pub enum Command {
     /// Opens a chat with a known id, or with a phone number as typed.
     StartChat {
         who: String,
+    },
+    /// Puts a photo on the clipboard.
+    CopyImage {
+        row: i64,
     },
     SaveFile {
         row: i64,
@@ -1157,6 +1173,8 @@ pub enum Command {
     Focus(bool),
     /// Pairing codes ran out; start over.
     NewQr,
+    /// Link with a code instead, for this phone number with its country code.
+    PairCode(String),
     /// Unlinks the device and deletes all local data.
     LogOut,
 }
@@ -1172,6 +1190,10 @@ pub enum UiUpdate {
     Connection(Connection),
     /// Secret pairing payload: render it, never log it.
     PairingQr(String),
+    /// The code to type on the phone; empty if none could be had.
+    PairingCode(String),
+    /// The phone has just linked this PC; its chats are on their way.
+    Linked,
     PairingExpired,
     Chats(Vec<Chat>),
     /// Oldest first. `before` echoes the request; `focus` is the message to scroll to.
@@ -1316,6 +1338,12 @@ pub enum UiUpdate {
     },
     Info(Info),
     Invite(String),
+    /// What the account says about itself, when it was asked for or changed on the phone.
+    /// `None` leaves what is shown.
+    Profile {
+        about: Option<String>,
+        username: Option<String>,
+    },
     /// Our own line about ourselves, and who may see what.
     Privacy {
         about: String,

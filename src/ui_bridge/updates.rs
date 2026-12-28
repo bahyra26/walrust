@@ -86,6 +86,10 @@ impl State {
                     self.show_members("");
                     self.starred_in = None;
                     self.me.clear();
+                    self.bridge(|b| {
+                        b.set_me_about("".into());
+                        b.set_me_username("".into());
+                    });
                     self.attachments.clear();
                     self.show_attachments();
                     self.close_viewer();
@@ -110,6 +114,11 @@ impl State {
                     model::Connection::LoggedOut => Connection::LoggedOut,
                 };
                 self.bridge(|b| {
+                    if c == Connection::LoggedOut {
+                        b.set_loading_chats(false);
+                        b.set_pair_code("".into());
+                        b.set_pair_waiting(false);
+                    }
                     b.set_connection(c);
                     b.set_qr_expired(false);
                     if c == Connection::LoggedOut {
@@ -127,8 +136,34 @@ impl State {
                 }),
                 Err(e) => self.error(&say!("Kode QR gagal dibuat: {e}", e)),
             },
+            UiUpdate::PairingCode(code) => self.bridge(|b| {
+                // Read in two halves, as the phone shows it.
+                let code = match code.split_at_checked(4) {
+                    Some((a, rest)) if !rest.is_empty() => format!("{a}-{rest}"),
+                    _ => code,
+                };
+                b.set_pair_code(code.into());
+                b.set_pair_waiting(false);
+            }),
+            UiUpdate::Linked => {
+                self.logged_out = false;
+                self.bridge(|b| {
+                    b.set_loading_chats(true);
+                    b.set_connection(Connection::Connecting);
+                });
+                // A phone without chats sends none; do not wait for them forever.
+                let window = self.window.clone();
+                slint::Timer::single_shot(std::time::Duration::from_secs(60), move || {
+                    if let Some(w) = window.upgrade() {
+                        w.global::<Bridge>().set_loading_chats(false);
+                    }
+                });
+            }
             UiUpdate::PairingExpired => self.bridge(|b| b.set_qr_expired(true)),
             UiUpdate::Chats(mut chats) => {
+                if chats.iter().any(|c| c.id != model::STATUS) {
+                    self.bridge(|b| b.set_loading_chats(false));
+                }
                 // What is being written here is newer than what was stored when asked.
                 if let Some(open) = self.chat()
                     && let Some(c) = chats.iter_mut().find(|c| c.id == open.id)
@@ -292,6 +327,14 @@ impl State {
                 self.error("Link undangan disalin. Siapa pun yang punya link bisa bergabung.");
             }
             UiUpdate::Shared(messages) => self.shared_loaded(messages),
+            UiUpdate::Profile { about, username } => self.bridge(|b| {
+                if let Some(about) = about {
+                    b.set_me_about(about.into());
+                }
+                if let Some(username) = username {
+                    b.set_me_username(username.into());
+                }
+            }),
             UiUpdate::Privacy {
                 about,
                 items,
@@ -382,11 +425,14 @@ impl State {
                     b.set_me_number(number.into());
                     b.set_me_id(id.into());
                 });
+                self.show_accounts();
             }
             UiUpdate::Avatar { id, picture } => {
                 if id == self.me {
                     self.bridge(|b| b.set_me_photo(Image::default()));
                     self.load_me();
+                    // Its photo is in the menu of the accounts too.
+                    self.show_accounts();
                 }
                 self.faces.retain(|(of, _)| *of != id);
                 self.avatars.borrow_mut().add(id, picture.as_ref());
@@ -465,6 +511,7 @@ impl State {
             }
             UiUpdate::Show(chat) => {
                 self.show_window();
+                let chat = chat.filter(|_| !self.guard.locked);
                 if let Some(chat) = chat.filter(|id| self.chats.iter().any(|c| c.id == *id)) {
                     self.open(&chat, None);
                 }
@@ -665,7 +712,15 @@ impl State {
 
     pub(super) fn show_chats(&self) {
         let now = chrono::Local::now();
-        let chats = view::chat_rows(&self.chats, &self.typing, &self.query, self.filter, &now);
+        let mut chats = view::chat_rows(&self.chats, &self.typing, &self.query, self.filter, &now);
+        // Search results stay flat, and so do the lists that are not for reading along.
+        use view::Filter::{All, Communities, Groups, Unread};
+        if self.filter == Communities
+            || (self.query.is_empty() && matches!(self.filter, All | Unread | Groups))
+        {
+            let open = &self.open_communities;
+            chats = view::nest(&self.chats, chats, open, &self.typing, &now);
+        }
         let results = view::result_rows(&self.results, &self.chats, &now);
         let waiting = |c: &&Chat| (c.unread > 0 || c.marked) && !c.archived && !view::is_apart(c);
         let groups = self.chats.iter().filter(|c| waiting(c) && c.is_group);

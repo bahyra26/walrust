@@ -234,6 +234,12 @@ ALTER TABLE places ADD COLUMN map BLOB NOT NULL DEFAULT x'';
 DELETE FROM avatars WHERE length(jpeg) = 0
     AND (id IN (SELECT parent FROM chats) OR id IN (SELECT id FROM chats WHERE community = 1));
 ",
+    "
+-- Answers to a status are told apart, also once the status is gone.
+ALTER TABLE messages ADD COLUMN to_status INTEGER NOT NULL DEFAULT 0;
+UPDATE messages SET to_status = 1
+    WHERE quoted_id IN (SELECT id FROM messages WHERE chat = 'status@broadcast');
+",
 ];
 
 pub fn migrate(db: &mut Connection) -> Result<()> {

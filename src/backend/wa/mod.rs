@@ -38,6 +38,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::time::{Instant, timeout};
+use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::types::events::ConnectFailureReason;
 use whatsapp_rust::wacore::store::device::DevicePropsOverride;
@@ -114,7 +115,15 @@ fn adopt_old_data(folder: &Path) -> Result<(), String> {
     })
 }
 
+/// How the phone lists this PC under linked devices. It is told when linking.
+const DEVICE_NAME: &str = if cfg!(windows) {
+    "Walrust Desktop (Unofficial) for Windows"
+} else {
+    "Walrust Desktop (Unofficial) for Linux"
+};
+
 /// Only one process may use a session, or WhatsApp keeps disconnecting both.
+#[cfg(windows)]
 fn lock(folder: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
@@ -125,13 +134,32 @@ fn lock(folder: &Path) -> std::io::Result<std::fs::File> {
         .open(folder.join("walrust.lock"))
 }
 
+#[cfg(target_os = "linux")]
+fn lock(folder: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::PermissionsExt;
+    // Nobody else may look at the chats or the files in them.
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(folder.join("walrust.lock"))?;
+    file.try_lock()?;
+    Ok(file)
+}
+
 /// The font for emoji that the user picked. It says nothing about them, so it stays.
 const EMOJI_FONT: &str = "emoji.ttf";
+/// The login session with WhatsApp.
+const SESSION: &str = "session.db";
 /// Next to the history, which is emptied, and the media folder.
-const PERSONAL: [&str; 5] = [
-    "session.db",
+const PERSONAL: [&str; 8] = [
+    SESSION,
     "session.db-wal",
     "session.db-shm",
+    crate::accounts::NAME,
+    crate::accounts::PHONE,
+    crate::accounts::PHOTO,
     "ai.key",
     transfers::WALLPAPER,
 ];
@@ -186,6 +214,10 @@ async fn run(
         let _ = std::fs::remove_file(&marker);
     }
     files::delete_unfinished(&media_folder(folder));
+    for (other, number) in crate::accounts::without_photo() {
+        // The menu draws a person instead if this fails.
+        let _ = photo_of(&other, &number);
+    }
     let mut doubted = false;
     loop {
         let end = session(folder, &mut store, &mut commands, updates, doubted).await?;
@@ -210,6 +242,21 @@ async fn run(
             }
         }
     }
+}
+
+/// Takes the photo of another account out of its own history, so that it is shown without
+/// having to change to that account first.
+fn photo_of(folder: &Path, number: &str) -> Option<()> {
+    let _lock = lock(folder).ok()?;
+    crate::vault::unlock(folder).ok()?;
+    let store = Store::open(&folder.join("messages.db")).ok()?;
+    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+    let own = store.canonical(&format!("{digits}@s.whatsapp.net")).ok()?;
+    let jpeg = store.avatar(&own).ok()??.jpeg;
+    if !jpeg.is_empty() {
+        std::fs::write(folder.join(crate::accounts::PHOTO), jpeg).ok()?;
+    }
+    Some(())
 }
 
 #[derive(Debug, PartialEq)]
@@ -283,6 +330,10 @@ pub(crate) enum From {
     Voted(MessageKey, Vec<String>, i64),
     Account(account::Account),
     AccountChanged,
+    Profile {
+        about: Option<String>,
+        username: Option<String>,
+    },
     Named(String),
     PhotoSaved(Option<String>),
     /// A contact of ours that was sent: chat, id and words.
@@ -341,6 +392,8 @@ enum Then {
     Open,
     Play,
     Save(PathBuf),
+    /// A photo, to the clipboard.
+    Copy,
     /// Only have it here.
     Keep,
     /// Write down what is said.
@@ -410,7 +463,7 @@ async fn session(
     doubted: bool,
 ) -> Result<End, String> {
     updates(UiUpdate::Connection(Connection::Connecting));
-    let path = folder.join(PERSONAL[0]);
+    let path = folder.join(SESSION);
     let path = path
         .to_str()
         .ok_or(t("Nama folder data tidak didukung."))?
@@ -427,7 +480,7 @@ async fn session(
         // Appearing online all day would silence the phone's notifications.
         .with_presence_policy(whatsapp_rust::PresencePolicy::Manual)
         // The name in the list of linked devices on the phone.
-        .with_device_props(DevicePropsOverride::new().with_os("Windows"))
+        .with_device_props(DevicePropsOverride::new().with_os(DEVICE_NAME))
         .build()
         .await
         .map_err(|e| failed(e.to_string()))?;
@@ -544,6 +597,8 @@ struct Engine<'a> {
     watched: HashSet<String>,
     /// Where all data is.
     home: PathBuf,
+    /// Privacy settings were asked for before there was a connection.
+    wants_account: bool,
     ai_key: Option<crate::model::Secret>,
     /// Photos and documents.
     folder: PathBuf,
@@ -622,6 +677,7 @@ impl<'a> Engine<'a> {
             home: PathBuf::new(),
             ai_key: None,
             folder: PathBuf::new(),
+            wants_account: false,
             fetching: HashMap::new(),
             refused: false,
             pushed: None,
@@ -1062,6 +1118,9 @@ impl<'a> Engine<'a> {
             }
             From::Account(account) => self.show_account(account)?,
             From::AccountChanged => self.load_account(),
+            From::Profile { about, username } => {
+                (self.updates)(UiUpdate::Profile { about, username });
+            }
             From::Named(name) => self.named(&name)?,
             From::PhotoSaved(group) => self.photo_saved(group)?,
             From::Made(chat, id, body) => {
@@ -1142,7 +1201,15 @@ impl<'a> Engine<'a> {
             Event::LoggedOut(info) if !self.logging_out => self.sent_away(info.reason)?,
             Event::PairingQrCode(qr) => (self.updates)(UiUpdate::PairingQr(qr.code.clone())),
             Event::PairingQrCodesExhausted(_) => (self.updates)(UiUpdate::PairingExpired),
+            Event::PairingCode(pair) => {
+                (self.updates)(UiUpdate::PairingCode(pair.code.clone()));
+            }
+            Event::PairingCodeError(e) => {
+                (self.updates)(UiUpdate::PairingCode(String::new()));
+                self.error(&say!("Kode tidak bisa diminta: {e}", e = e.error));
+            }
             Event::PairSuccess(_) => {
+                (self.updates)(UiUpdate::Linked);
                 (self.updates)(UiUpdate::Connection(Connection::Connecting));
             }
             Event::PairError(_) => self.error("HP belum berhasil ditautkan. Scan kodenya lagi."),
@@ -1199,6 +1266,22 @@ impl<'a> Engine<'a> {
             Event::CallEndedElsewhere(call) => {
                 self.call_over(&call.call_id, false, call.timestamp.as_secs())?;
             }
+            // Changed on the phone or another device.
+            Event::SelfPushNameUpdated(e) => self.named(&e.new_name)?,
+            Event::UserAboutUpdate(e) => {
+                let address = ingest::id(&e.jid);
+                if self.is_me(&address)? {
+                    (self.updates)(UiUpdate::Profile {
+                        about: Some(e.status.clone()),
+                        username: None,
+                    });
+                } else {
+                    let person = self.store.canonical(&address)?;
+                    self.store.set_about(&person, &e.status)?;
+                    self.show_info(&person)?;
+                }
+            }
+            Event::OwnUsernameUpdate(_) => self.load_profile(),
             Event::ChatPresence(p) => {
                 let chat = self.store.canonical(&ingest::id(&p.source.chat))?;
                 let address = ingest::id(&p.source.sender);
@@ -1663,6 +1746,10 @@ impl<'a> Engine<'a> {
         self.show_me()?;
         self.store.upsert_chat(STATUS, "Status", true)?;
         self.changed.insert(STATUS.into());
+        self.load_profile();
+        if std::mem::take(&mut self.wants_account) {
+            self.load_account();
+        }
         (self.updates)(UiUpdate::Connection(Connection::Online));
         self.job(Job::Online(self.focused));
         self.watch_open();
@@ -1803,8 +1890,36 @@ impl<'a> Engine<'a> {
         if self.me.is_empty() {
             self.store.set_me(std::slice::from_ref(&id));
         }
-        let name = self.store.person_name(&id)?;
+        // Our own name, and not the one we are saved under in the address book, which would
+        // hide every change of it.
+        let own_name = self.network.as_ref().map(|n| n.client.push_name());
+        let name = match own_name.filter(|name| !name.is_empty()) {
+            Some(name) => name,
+            None => self.store.person_name(&id)?,
+        };
+        if !name.is_empty() {
+            // Only to tell the accounts apart; nothing depends on it.
+            let _ = std::fs::write(self.home.join(crate::accounts::NAME), &name);
+        }
+        let number = crate::view::number(&id);
+        let _ = std::fs::write(self.home.join(crate::accounts::PHONE), number);
         (self.updates)(UiUpdate::Me { id, name });
+        Ok(())
+    }
+
+    /// Beside the name of the account, for the menu of the accounts: it cannot look into the
+    /// history of one that is not in use.
+    fn keep_own_photo(&self, id: &str, jpeg: &[u8]) -> Result<()> {
+        let Some(own) = self.network.as_ref().and_then(|n| n.client.pn()) else {
+            return Ok(());
+        };
+        if self.store.canonical(&ingest::id(&own))? == id {
+            let file = self.home.join(crate::accounts::PHOTO);
+            let _ = match jpeg.is_empty() {
+                true => std::fs::remove_file(file),
+                false => std::fs::write(file, jpeg),
+            };
+        }
         Ok(())
     }
 
@@ -1821,8 +1936,14 @@ impl<'a> Engine<'a> {
             names.insert(asked.into());
         }
         let stored = self.store.avatar(&id)?;
-        let checked = stored.as_ref().map_or(0, |a| a.checked);
+        // Earlier versions never asked for the photo of a channel, and noted that it has none.
+        let unasked = |a: &Avatar| id.ends_with("@newsletter") && a.jpeg.is_empty();
+        let checked = stored
+            .as_ref()
+            .filter(|a| !unasked(a))
+            .map_or(0, |a| a.checked);
         if let Some(stored) = stored {
+            self.keep_own_photo(&id, &stored.jpeg)?;
             self.tell_avatar(&id, media::load_avatar(&stored.jpeg));
         }
         if (now() - checked).abs() >= AVATAR_FRESH {
@@ -1881,6 +2002,7 @@ impl<'a> Engine<'a> {
             checked: now(),
         };
         self.store.set_avatar(&id, &avatar)?;
+        self.keep_own_photo(&id, &avatar.jpeg)?;
         self.tell_avatar(&id, shown);
         Ok(())
     }
@@ -2078,6 +2200,7 @@ impl<'a> Engine<'a> {
                 });
             }
             Command::OpenFile { row } => self.with_file(row, Then::Open)?,
+            Command::CopyImage { row } => self.with_file(row, Then::Copy)?,
             Command::PlayFile { row } => self.with_file(row, Then::Play)?,
             Command::Chat { chat, action } => self.chat_action(&chat, action)?,
             Command::Star { target, on } => self.own_change(target, Some(on))?,
@@ -2176,7 +2299,8 @@ impl<'a> Engine<'a> {
             Command::Ask { row, wish } => self.ask_ai(row, wish)?,
             Command::Digest { chat, span } => self.digest(chat, span)?,
             Command::FetchFile { row } => self.with_file(row, Then::Keep)?,
-            Command::ForgetStatusFiles => self.forget_status_files()?,
+            // Asked too early it could only fail, so it waits for the connection.
+            Command::LoadPrivacy if !self.online => self.wants_account = true,
             Command::LoadPrivacy => self.load_account(),
             Command::SetPrivacy(item, who) => self.set_privacy(item, who),
             Command::LoadChannels => self.load_channels(),
@@ -2255,6 +2379,15 @@ impl<'a> Engine<'a> {
                 }
             }
             Command::NewQr => self.end = Some(End::Restart),
+            // The code and what may go wrong arrive as events.
+            Command::PairCode(phone_number) => self.ask(|client| async move {
+                let options = PairCodeOptions {
+                    phone_number,
+                    ..Default::default()
+                };
+                let _ = client.pair_with_code(options).await;
+                None
+            }),
             // Not after WhatsApp refused us, and not in a hurry: that would look like a
             // robot. The library keeps the pauses that WhatsApp asked for.
             Command::Reconnect if !self.online && !self.refused => {
@@ -2327,7 +2460,9 @@ impl<'a> Engine<'a> {
             self.error("File ini belum selesai dikirim. Teruskan setelah terkirim.");
             return Ok(false);
         }
-        let old = self.server_now() - m.cursor.timestamp > FILE_KEPT;
+        // A file of a channel has no key, so others cannot be pointed to it.
+        let old = self.server_now() - m.cursor.timestamp > FILE_KEPT
+            || source.chat.ends_with("@newsletter");
         // Names instead of mentions: forwarding must not notify anyone.
         for chat in chats {
             let chat = self.store.canonical(chat)?;
@@ -2580,16 +2715,21 @@ fn full_number(written: &str, own: &str) -> Option<String> {
 
 fn quoted_message(m: Message) -> Quoted {
     let from_me = m.key.from_me();
+    let seconds = m.media.as_ref().map_or(0, |f| f.seconds);
     Quoted {
         id: m.key.id,
         status: m.key.chat == STATUS,
         author: m.address.parse().ok().filter(|_| !from_me),
-        quote: crate::model::Quote {
+        quote: Box::new(crate::model::Quote {
             from_me,
             author: String::new(),
             kind: Some(m.kind),
             body: m.body,
-        },
+            status: m.key.chat == STATUS,
+            row: m.cursor.row,
+            timestamp: m.cursor.timestamp,
+            seconds,
+        }),
     }
 }
 

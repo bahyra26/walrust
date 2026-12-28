@@ -17,7 +17,8 @@ pub struct Quoted {
     pub status: bool,
     /// `None` when we wrote it.
     pub author: Option<Jid>,
-    pub quote: Quote,
+    /// Boxed, so that a message without one stays small.
+    pub quote: Box<Quote>,
 }
 
 pub enum Job {
@@ -323,7 +324,7 @@ fn context(
         context.stanza_id = Some(q.id);
         context.remote_jid = q.status.then(|| crate::model::STATUS.into());
         context.participant = q.author.or(own).map(|j| j.to_non_ad_string());
-        context.quoted_message = MessageField::some(quoted_content(q.quote));
+        context.quoted_message = MessageField::some(quoted_content(*q.quote));
     }
     Some(context)
 }
@@ -358,11 +359,11 @@ mod tests {
             id: "Q".into(),
             status: false,
             author,
-            quote: Quote {
+            quote: Box::new(Quote {
                 kind: Some(Kind::Text),
                 body: "asli".into(),
                 ..Quote::default()
-            },
+            }),
         };
         let mentions = vec!["7@lid".to_string()];
         let author: Jid = "9@lid".parse().unwrap();

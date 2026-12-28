@@ -319,9 +319,9 @@ impl Engine<'_> {
             return Ok(None);
         }
         let Some(line) = Line::open() else {
-            self.error(
-                "Mikrofon atau speaker tidak bisa dipakai. Cek izin mikrofon di pengaturan Windows.",
-            );
+            self.error(if cfg!(windows) {
+ crate::lang::t("Mikrofon atau speaker tidak bisa dipakai. Cek izin mikrofon di pengaturan Windows.") } else {
+ crate::lang::t("Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara sistem.") });
             return Ok(None);
         };
         self.talks += 1;
@@ -380,9 +380,15 @@ impl Engine<'_> {
             return Some((coded, screen));
         }
         let failed = move || {
-            let why = t(
-                "Kamera tidak bisa dipakai. Cek kabelnya, lalu izinkan aplikasi desktop di Pengaturan Windows, Privasi, Kamera.",
-            );
+            let why = t(if cfg!(windows) {
+                crate::lang::t(
+                    "Kamera tidak bisa dipakai. Cek kabelnya, lalu izinkan aplikasi desktop di Pengaturan Windows, Privasi, Kamera.",
+                )
+            } else {
+                crate::lang::t(
+                    "Kamera tidak bisa dipakai. Cek kabelnya, dan pastikan akunmu boleh memakai kamera.",
+                )
+            });
             let _ = inbox.send(From::CallBlind(number, why));
         };
         let (eye, coded) = Eye::open(sight.faces.mine.clone(), tell, failed);

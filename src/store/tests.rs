@@ -205,9 +205,22 @@ fn replies_carry_the_quoted_author_and_text() {
         author: "Bagas".into(),
         kind: Some(Kind::Text),
         body: "asli".into(),
+        row: m[0].cursor.row,
+        timestamp: m[0].cursor.timestamp,
+        ..Quote::default()
     };
     assert_eq!(m[1].quote, Some(expected));
     assert_eq!(m[2].quote, Some(Quote::default()));
+    // Told by the phone about a status that is not here.
+    s.mark_status_reply(&m[2].key).unwrap();
+    let m = s.messages("a", None, PAGE).unwrap();
+    assert!(m[2].quote.as_ref().is_some_and(|q| q.status && q.row == 0));
+    assert!(
+        s.chats()
+            .unwrap()
+            .iter()
+            .any(|c| c.id == "a" && c.last_to_status)
+    );
 }
 
 #[test]

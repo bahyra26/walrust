@@ -21,8 +21,9 @@ const KEPT: usize = 5 << 20;
 /// The same for the panel, where there are many.
 const SMALL: u32 = 160;
 const SMALL_KEPT: usize = 2 << 20;
-/// Decoding a hostile file must end some day.
-const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 30 } else { 5 });
+/// Decoding a hostile file must end some day. Longer in tests, which run unoptimized and all
+/// at once; there the time would cut off pictures of good files.
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 60 } else { 5 });
 
 /// SHA-256 in Base64, by which WhatsApp tells stickers apart.
 pub fn hash(file: &[u8]) -> String {
@@ -147,8 +148,10 @@ fn premultiply(image: &mut RgbaImage) {
 fn pictures<T: Still>(bytes: &[u8], side: u32, budget: usize, longest: u32) -> Option<Reel<T>> {
     let mut reel = Reel::new(side, budget);
     let frames = if bytes.starts_with(b"GIF8") {
-        let decoder = GifDecoder::new(Cursor::new(bytes)).ok()?;
+        let mut decoder = GifDecoder::new(Cursor::new(bytes)).ok()?;
         fits(decoder.dimensions())?;
+        // A frame may claim to be far larger than the picture it belongs to.
+        decoder.set_limits(crate::media::limits()).ok()?;
         Some(decoder.into_frames())
     } else if bytes.starts_with(b"RIFF") {
         let decoder = WebPDecoder::new(Cursor::new(bytes)).ok()?;
@@ -286,6 +289,30 @@ fn budget(side: u32) -> usize {
     if side <= SMALL { SMALL_KEPT } else { KEPT }
 }
 
+/// Whether following the compositions of a drawing comes to an end soon. The renderer
+/// does not look: one that contains itself would overflow the stack and end the program.
+fn bounded(animation: &rasterlottie::Animation) -> bool {
+    fn walk(
+        animation: &rasterlottie::Animation,
+        layers: &[rasterlottie::Layer],
+        deep: u32,
+        left: &mut u32,
+    ) -> bool {
+        layers.iter().all(|layer| {
+            let Some(less) = left.checked_sub(1) else {
+                return false;
+            };
+            *left = less;
+            let Some(id) = &layer.ref_id else {
+                return true;
+            };
+            let mut inner = animation.assets.iter().filter(|a| a.id == *id);
+            inner.all(|a| deep < 16 && walk(animation, &a.layers, deep + 1, left))
+        })
+    }
+    walk(animation, &animation.layers, 0, &mut 4000)
+}
+
 /// WhatsApp's own moving stickers are drawings (Lottie) in a zip archive.
 fn drawn(archive: &[u8], side: u32, first: bool) -> Option<Moving> {
     use rasterlottie::{Animation, RenderConfig, Renderer, Rgba8};
@@ -297,6 +324,9 @@ fn drawn(archive: &[u8], side: u32, first: bool) -> Option<Moving> {
     let largest = animation.width.max(animation.height) as f32;
     let seconds = animation.duration_seconds();
     if !(1. ..=4096.).contains(&largest) || !(0. ..=30.).contains(&seconds) {
+        return None;
+    }
+    if !bounded(&animation) {
         return None;
     }
     let ready = Renderer::default().prepare(&animation).ok()?;

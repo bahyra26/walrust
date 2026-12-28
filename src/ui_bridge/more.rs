@@ -102,7 +102,13 @@ impl State {
         self.player = None;
         self.recorder = Recorder::start();
         if self.recorder.is_none() {
-            self.error("Mikrofon tidak bisa dipakai. Cek izin mikrofon di Pengaturan Windows.");
+            self.error(if cfg!(windows) {
+                crate::lang::t(
+                    "Mikrofon tidak bisa dipakai. Cek izin mikrofon di Pengaturan Windows.",
+                )
+            } else {
+                crate::lang::t("Mikrofon tidak bisa dipakai. Cek pengaturan suara sistem.")
+            });
         }
         self.show_playing();
     }
@@ -521,6 +527,7 @@ impl State {
             });
         }
         match action {
+            "copy" => self.send(Command::CopyImage { row: m.cursor.row }),
             "star" => {
                 self.send(Command::Star {
                     target,

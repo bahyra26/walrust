@@ -570,6 +570,8 @@ fn only_our_own_sent_messages_can_be_changed() {
     });
 }
 
+// The app had that name on Windows only, and only there does an open file hold its folder.
+#[cfg(windows)]
 #[test]
 fn data_of_the_old_app_is_moved_once_it_is_closed() {
     let root = std::env::temp_dir().join(format!("walrust-adopt-{}", std::process::id()));
@@ -1553,7 +1555,7 @@ fn updates_leave_no_files_once_nobody_looks() {
             let row = e.all(chat)[0].cursor.row;
             assert!(e.store.set_file(row, file).unwrap());
         }
-        e.command(Command::ForgetStatusFiles).unwrap();
+        e.forget_status_files().unwrap();
         assert!(!folder.join("status.jpg").exists() && folder.join("chat.jpg").exists());
         // The update itself stays until its day is over, and can be fetched again.
         let row = e.all(STATUS)[0].cursor.row;

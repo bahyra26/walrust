@@ -6,7 +6,22 @@ use crate::say;
 use slint::{Timer, TimerMode};
 use std::time::Duration;
 
+/// Fonts that most Linux desktops have. One that is missing looks like the default.
+#[cfg(target_os = "linux")]
+pub(super) const FONTS: [&str; 9] = [
+    "Noto Sans",
+    "DejaVu Sans",
+    "Ubuntu",
+    "Cantarell",
+    "Liberation Sans",
+    "DejaVu Serif",
+    "Liberation Serif",
+    "Noto Sans Mono",
+    "DejaVu Sans Mono",
+];
+
 /// Fonts that come with Windows. The first is that of Windows itself.
+#[cfg(windows)]
 pub(super) const FONTS: [&str; 9] = [
     "Segoe UI",
     "Segoe UI Variable Text",
