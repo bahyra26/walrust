@@ -5,10 +5,15 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Codes of the languages, each with its file. The first is that of the source.
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 5] = [
     ("id", ""),
     ("en", include_str!("../lang/en/LC_MESSAGES/walrust.po")),
     ("es", include_str!("../lang/es/LC_MESSAGES/walrust.po")),
+    ("ms", include_str!("../lang/ms/LC_MESSAGES/walrust.po")),
+    (
+        "zh_TW",
+        include_str!("../lang/zh_TW/LC_MESSAGES/walrust.po"),
+    ),
 ];
 
 /// Of [`FILES`].
@@ -39,7 +44,9 @@ pub fn now() -> &'static str {
 fn of_windows() -> usize {
     let name = sys_locale::get_locale().unwrap_or_default();
     let spoken = name.split(['-', '_']).next().unwrap_or("");
-    FILES.iter().position(|f| f.0 == spoken).unwrap_or(1)
+    // By the language alone: the only Chinese there is stands for all of them.
+    let same = |f: &(&str, &str)| f.0.split('_').next() == Some(spoken);
+    FILES.iter().position(same).unwrap_or(1)
 }
 
 type Words = HashMap<String, String>;

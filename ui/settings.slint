@@ -962,7 +962,7 @@ export component SettingsPage inherits Rectangle {
                                 title: @tr("Bahasa");
                                 // Every language by its own name.
                                 Pick {
-                                    names: [@tr("Ikuti {}", Bridge.platform), "Bahasa Indonesia", "English", "Español"];
+                                    names: [@tr("Ikuti {}", Bridge.platform), "Bahasa Indonesia", "English", "Español", "Bahasa Melayu", "繁體中文"];
                                     at: root.now.shown-in;
                                     label: @tr("Bahasa aplikasi");
                                     picked(i) => { root.now.shown-in = i; root.change(root.now); }
