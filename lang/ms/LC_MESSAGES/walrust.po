@@ -2422,9 +2422,6 @@ msgstr "Tulis tarikh seperti 31/12/2026 dan masa seperti 19.30."
 msgid "Tutup"
 msgstr "Tutup"
 
-msgid "Tutup Walrust"
-msgstr "Keluar Walrust"
-
 msgid "Tutup chat"
 msgstr "Tutup sembang"
 
@@ -3351,3 +3348,9 @@ msgstr "Privasi data"
 
 msgid "Lisensi GPL-3.0"
 msgstr "Lesen GPL-3.0"
+
+msgid "Keluar Walrust"
+msgstr "Keluar Walrust"
+
+msgid "Buka {}"
+msgstr "Buka {}"

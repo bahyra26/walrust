@@ -2422,9 +2422,6 @@ msgstr "日期格式如 31/12/2026，時間格式如 19.30。"
 msgid "Tutup"
 msgstr "關閉"
 
-msgid "Tutup Walrust"
-msgstr "結束 Walrust"
-
 msgid "Tutup chat"
 msgstr "關閉聊天"
 
@@ -3351,3 +3348,9 @@ msgstr "資料隱私"
 
 msgid "Lisensi GPL-3.0"
 msgstr "GPL-3.0 授權"
+
+msgid "Keluar Walrust"
+msgstr "結束 Walrust"
+
+msgid "Buka {}"
+msgstr "開啟 {}"

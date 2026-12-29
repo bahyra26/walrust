@@ -27,7 +27,13 @@ import { AskPage, PlacePage, EventPage } from "places.slint";
 
 export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, Typist, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, CallerRow, SourceRow, DeviceRow, CallTime, MiniCall, Palette }
 
+// One account to open from the tray.
+export struct TrayAccount { id: int, label: string }
+
 export component Tray inherits SystemTrayIcon {
+    // Empty with only one account.
+    in property <[TrayAccount]> accounts;
+    callback open-account(id: int);
     in property <int> unread;
     in property <bool> shown: true;
     visible: root.shown;
@@ -37,8 +43,10 @@ export component Tray inherits SystemTrayIcon {
     tooltip: root.unread > 0 ? @tr("Walrust: ") + root.unread + @tr(" chat belum dibaca") : "Walrust";
     clicked => { root.open(); }
     Menu {
-        MenuItem { title: @tr("Buka Walrust"); activated => { root.open(); } }
-        MenuItem { title: @tr("Tutup Walrust"); activated => { root.quit(); } }
+        if root.accounts.length == 0: MenuItem { title: @tr("Buka Walrust"); activated => { root.open(); } }
+        for account in root.accounts: MenuItem { title: @tr("Buka {}", account.label); activated => { root.open-account(account.id); } }
+        if root.accounts.length > 0: MenuSeparator { }
+        MenuItem { title: @tr("Keluar Walrust"); activated => { root.quit(); } }
     }
 }
 

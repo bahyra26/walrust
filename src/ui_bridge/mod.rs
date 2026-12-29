@@ -428,6 +428,25 @@ impl State {
             "M 12 4.5 A 3.7 3.7 0 1 0 12 11.9 A 3.7 3.7 0 1 0 12 4.5 M 5 19.5 A 7 7 0 0 1 19 19.5";
         self.bridge(|b| {
             let (mut name, number) = (b.get_me_name(), b.get_me_number());
+            if let Some(tray) = self.tray.as_ref().and_then(|t| t.upgrade()) {
+                let rows = accounts.iter().map(|a| {
+                    let own = if a.current {
+                        number.as_str()
+                    } else {
+                        &a.number
+                    };
+                    let known = [own, &a.name].into_iter().find(|s| !s.is_empty());
+                    ui::TrayAccount {
+                        id: a.id as i32,
+                        label: known
+                            .unwrap_or_else(|| crate::lang::t("Belum ditautkan"))
+                            .into(),
+                    }
+                });
+                // With one account there is nothing to choose from.
+                let rows: Vec<_> = rows.filter(|_| accounts.len() > 1).collect();
+                tray.set_accounts(ModelRc::new(VecModel::from(rows)));
+            }
             if name.is_empty() {
                 name = crate::lang::t("Profil").into();
             }
@@ -714,6 +733,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     if let Some(tray) = &tray {
         let show = queue.clone();
         tray.on_open(move || show.send(UiUpdate::Show(None)));
+        let choosing = state.clone();
+        tray.on_open_account(move |id| choosing.borrow_mut().open_account(id));
         tray.on_quit(|| {
             let _ = slint::quit_event_loop();
         });

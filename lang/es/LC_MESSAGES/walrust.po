@@ -2422,9 +2422,6 @@ msgstr "Escribe las fechas como 31/12/2026 y las horas como 19.30."
 msgid "Tutup"
 msgstr "Cerrar"
 
-msgid "Tutup Walrust"
-msgstr "Salir de Walrust"
-
 msgid "Tutup chat"
 msgstr "Cerrar chat"
 
@@ -3351,3 +3348,9 @@ msgstr "Privacidad de los datos"
 
 msgid "Lisensi GPL-3.0"
 msgstr "Licencia GPL-3.0"
+
+msgid "Keluar Walrust"
+msgstr "Salir de Walrust"
+
+msgid "Buka {}"
+msgstr "Abrir {}"
