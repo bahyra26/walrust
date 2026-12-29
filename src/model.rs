@@ -717,6 +717,78 @@ pub struct Call {
     pub sees: bool,
     /// They turned their camera on and ask whether we want to see it.
     pub asks: bool,
+    /// With several people, so everybody is in `people`.
+    pub group: bool,
+    /// The others, in the order they are shown.
+    pub people: Vec<Caller>,
+    /// Our own hand is up.
+    pub hand: bool,
+    /// The emoji we show; empty for none.
+    pub reaction: String,
+    /// Our screen is shown instead of our camera.
+    pub shares: bool,
+    /// Volumes can be changed, and it is known who speaks.
+    pub apart: bool,
+    /// The link that others can join with; empty without one.
+    pub link: String,
+    /// We wait until somebody lets us in.
+    pub lobby: bool,
+    /// Those who wait until we let them in: id and name.
+    pub waiting: Vec<(String, String)>,
+    /// Whether people have to wait; `None` if that is not ours to say.
+    pub approval: Option<bool>,
+}
+
+/// Somebody else in a call with several people.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Caller {
+    /// As the call knows them.
+    pub id: String,
+    /// Whose name and photo it is.
+    pub person: String,
+    pub name: String,
+    pub presence: Presence,
+    pub muted: bool,
+    pub hand: bool,
+    /// Their camera is on, as far as they said.
+    pub sees: bool,
+    /// What we see is their screen.
+    pub shares: bool,
+    /// Empty for none.
+    pub reaction: String,
+    /// How loud we hear them, in percent.
+    pub volume: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Presence {
+    /// In the call.
+    Here = 0,
+    #[default]
+    Ringing = 1,
+    /// Did not answer, or left.
+    Away = 2,
+}
+
+/// The most people that WhatsApp puts into one call, us included.
+pub const MOST_CALLERS: usize = 32;
+
+/// Something of this PC that can be shown in a call, as the system knows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Target {
+    Screen(isize),
+    Window(isize),
+}
+
+/// What is known of a link before joining.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkedCall {
+    pub url: String,
+    pub video: bool,
+    /// Who made it.
+    pub name: String,
+    /// Somebody has to let us in.
+    pub waits: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1130,6 +1202,47 @@ pub enum Command {
         /// With our camera.
         video: bool,
     },
+    /// Calls several people at once.
+    StartGroupCall {
+        /// The group it belongs to; without one the people are called on their own.
+        chat: Option<String>,
+        people: Vec<String>,
+        video: bool,
+    },
+    /// Makes a link that others can join a call with.
+    MakeCallLink {
+        video: bool,
+    },
+    /// Looks up what a link leads to. Nobody notices.
+    LookAtCallLink(String),
+    JoinCallLink {
+        url: String,
+        /// With our camera, if it is a video call.
+        camera: bool,
+    },
+    /// Calls more people into the call that goes on.
+    CallMore(Vec<String>),
+    /// Rings again for somebody who did not answer.
+    RingAgain(String),
+    RaiseHand(bool),
+    /// An emoji for everybody in the call; empty takes it back.
+    ReactInCall(String),
+    /// How loud we hear somebody, in percent.
+    Volume {
+        who: String,
+        percent: u32,
+    },
+    /// Lets somebody in who waits, or not.
+    Admit {
+        who: String,
+        yes: bool,
+    },
+    /// Whether people have to wait until somebody lets them in.
+    Approval(bool),
+    /// Lists what of this PC could be shown.
+    LookForScreens,
+    /// Shows a screen or window instead of the camera, or stops that.
+    ShareScreen(Option<Target>),
     AnswerCall {
         call: String,
         /// With our camera, if they called with theirs.
@@ -1628,6 +1741,14 @@ pub enum UiUpdate {
     Faces(crate::faces::Faces),
     /// There is a new one.
     Seen,
+    /// Who speaks in the call now.
+    Speaking(Vec<String>),
+    /// A link was made for a call.
+    CallLink(String),
+    /// What the link leads to that somebody opened.
+    LinkedCall(LinkedCall),
+    /// What of this PC can be shown in the call.
+    Screens(Vec<crate::screen::Source>),
     /// Bring the window to the front, and open this chat if there is one.
     Show(Option<String>),
     /// Picked in a file dialog.

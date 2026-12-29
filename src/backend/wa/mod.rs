@@ -7,6 +7,7 @@ mod cards;
 mod communities;
 mod contacts;
 mod files;
+mod group_calls;
 pub(super) mod groups;
 mod helper;
 mod ingest;
@@ -408,7 +409,11 @@ pub(crate) enum From {
     Found(Jid, Option<Jid>),
     /// The phone took over a new name; empty if it was removed.
     ContactKept(String, String),
-    CallUp(u64, Option<Box<whatsapp_rust::voip::CallHandle>>),
+    /// Or why there is no call.
+    CallUp(
+        u64,
+        std::result::Result<Box<whatsapp_rust::voip::CallHandle>, &'static str>,
+    ),
     CallStage(u64, crate::model::Stage),
     CallDown(u64),
     /// The first picture of the other side is there.
@@ -418,6 +423,19 @@ pub(crate) enum From {
     CallLost(u64),
     /// Our camera is off again: it does not work, or nobody wanted to see it.
     CallBlind(u64, &'static str),
+    /// Our screen is not shown any more, though nobody asked for that here.
+    ShareOver(u64, &'static str),
+    /// The link of a call that was made, or `None` if that failed.
+    CallLinked(Option<String>),
+    /// What a link leads to, and who made it.
+    LinkSeen {
+        url: String,
+        video: bool,
+        creator: Jid,
+        link: group_calls::Link,
+    },
+    /// Who is in the call has to be looked up again.
+    CallPeople(u64),
     Meta(Jid),
     Linked(Jid, Jid),
     PollMade(polls::Made),
@@ -801,6 +819,8 @@ struct Engine<'a> {
     talk: Option<calls::Talk>,
     /// Tells late answers about a call before from those about this one.
     talks: u64,
+    /// Links of calls that we made or looked at.
+    links: HashMap<String, group_calls::Link>,
     /// Messages from while we were away, and when to tell about them.
     missed: Vec<MessageKey>,
     missed_at: Instant,
@@ -866,6 +886,7 @@ impl<'a> Engine<'a> {
             ringing: HashMap::new(),
             talk: None,
             talks: 0,
+            links: HashMap::new(),
             missed: vec![],
             missed_at: Instant::now(),
             end: None,
@@ -1301,13 +1322,22 @@ impl<'a> Engine<'a> {
                 };
                 self.show_info(&id)?;
             }
-            From::CallUp(talk, handle) => self.call_up(talk, handle.map(|h| *h)),
+            From::CallUp(talk, handle) => self.call_up(talk, handle.map(|h| *h))?,
             From::CallStage(talk, stage) => self.call_stage(talk, stage),
             From::CallDown(talk) => self.call_down(talk),
-            From::CallTold(talk, event) => self.call_told(talk, event),
+            From::CallTold(talk, event) => self.call_told(talk, event)?,
+            From::CallPeople(talk) => self.show_people(talk)?,
             From::CallSees(talk) => self.call_sees(talk),
             From::CallLost(talk) => self.call_lost(talk),
             From::CallBlind(talk, why) => self.call_blind(talk, why),
+            From::ShareOver(talk, why) => self.share_over(talk, why),
+            From::CallLinked(url) => self.call_linked(url),
+            From::LinkSeen {
+                url,
+                video,
+                creator,
+                link,
+            } => self.link_seen(url, video, &creator, link)?,
             From::ContactKept(id, name) => {
                 self.store.set_person(&id, &name)?;
                 self.changed.insert(id);
@@ -1510,10 +1540,12 @@ impl<'a> Engine<'a> {
                 self.past_call(None, c.call_creator_jid.as_ref(), mine, &c.record)?;
             }
             Event::MissedCall(call) => {
-                self.ringing.remove(&call.call_id);
-                (self.updates)(UiUpdate::RingingOver(call.call_id.clone()));
                 let time = call.timestamp.as_secs();
-                self.missed_call(&call.call_id, ingest::id(&call.from), None, time)?;
+                self.call_over(&call.call_id, true, time)?;
+                // This only names the caller, but one of a group belongs where it rang.
+                let chat = self.store.call_chat(&call.call_id)?;
+                let chat = chat.unwrap_or_else(|| ingest::id(&call.from));
+                self.missed_call(&call.call_id, chat, None, time)?;
             }
             Event::CallEndedElsewhere(call) => {
                 self.call_over(&call.call_id, false, call.timestamp.as_secs())?;
@@ -2431,6 +2463,23 @@ impl<'a> Engine<'a> {
             Command::ForgetContact(id) => self.forget_contact(&id)?,
             Command::StartMeta => self.start_meta(),
             Command::StartCall { chat, video } => self.start_call(&chat, video)?,
+            Command::StartGroupCall {
+                chat,
+                people,
+                video,
+            } => self.start_group_call(chat, people, video)?,
+            Command::MakeCallLink { video } => self.make_call_link(video),
+            Command::LookAtCallLink(url) => self.look_at_call_link(url),
+            Command::JoinCallLink { url, camera } => self.join_call_link(url, camera)?,
+            Command::CallMore(people) => self.call_more(people)?,
+            Command::RingAgain(who) => self.ring_again(&who)?,
+            Command::RaiseHand(up) => self.raise_hand(up),
+            Command::ReactInCall(emoji) => self.react_in_call(emoji),
+            Command::Volume { who, percent } => self.set_volume(&who, percent),
+            Command::Admit { who, yes } => self.admit(&who, yes),
+            Command::Approval(on) => self.set_approval(on),
+            Command::LookForScreens => self.look_for_screens(),
+            Command::ShareScreen(target) => self.share_screen(target),
             Command::AnswerCall { call, camera } => self.answer_call(&call, camera)?,
             Command::DeclineCall(call) => self.decline_call(&call)?,
             Command::HangUp => self.hang_up(),

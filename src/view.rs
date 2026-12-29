@@ -177,6 +177,27 @@ pub fn number_in_link(link: &str) -> Option<&str> {
     (number.len() >= 8).then_some(number)
 }
 
+/// The link of a call as WhatsApp writes it, and whether the call has video.
+pub fn call_link(link: &str) -> Option<(String, bool)> {
+    let link = link.trim();
+    let link = link.strip_prefix("https://").unwrap_or(link);
+    let link = link.strip_prefix("http://").unwrap_or(link);
+    let rest = link.strip_prefix("call.whatsapp.com/")?;
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    let (kind, code) = rest.trim_end_matches('/').split_once('/')?;
+    let video = match kind {
+        "video" => true,
+        "voice" | "audio" => false,
+        _ => return None,
+    };
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_".contains(c);
+    if code.is_empty() || code.len() > 64 || !code.chars().all(plain) {
+        return None;
+    }
+    let kind = if video { "video" } else { "voice" };
+    Some((format!("https://call.whatsapp.com/{kind}/{code}"), video))
+}
+
 /// Stable colour index for a person or chat.
 pub fn tint(id: &str) -> i32 {
     (id.bytes()
@@ -1783,6 +1804,30 @@ mod tests {
         );
         assert_eq!(presence_text(true, Some(1), &now), "online");
         assert_eq!(seen(None), "Chat pribadi");
+    }
+
+    #[test]
+    fn calls_are_read_from_links() {
+        let voice = Some(("https://call.whatsapp.com/voice/Ab-1_z".into(), false));
+        for link in [
+            "https://call.whatsapp.com/voice/Ab-1_z",
+            " call.whatsapp.com/audio/Ab-1_z/ ",
+            "http://call.whatsapp.com/voice/Ab-1_z?from=chat#top",
+        ] {
+            assert_eq!(call_link(link), voice, "{link}");
+        }
+        let video = Some(("https://call.whatsapp.com/video/x".into(), true));
+        assert_eq!(call_link("https://call.whatsapp.com/video/x"), video);
+        for other in [
+            "https://call.whatsapp.com/video/",
+            "https://call.whatsapp.com/video/a/b",
+            "https://call.whatsapp.com/other/abc",
+            "https://call.whatsapp.com.example.org/video/abc",
+            "https://example.org/call.whatsapp.com/video/abc",
+            "https://call.whatsapp.com/video/a%20b",
+        ] {
+            assert_eq!(call_link(other), None, "{other}");
+        }
     }
 
     #[test]

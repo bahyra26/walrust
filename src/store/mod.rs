@@ -1356,7 +1356,14 @@ impl Store {
         Ok(())
     }
 
-    /// The latest first.
+    /// Where a call was noted down.
+    pub fn call_chat(&self, id: &str) -> Result<Option<String>> {
+        self.db
+            .prepare_cached("SELECT chat FROM calls WHERE id = ?1")?
+            .query_row([id], |r| r.get(0))
+            .optional()
+    }
+
     /// How many calls were missed since [`Self::calls_seen`].
     pub fn missed_calls(&self) -> Result<u32> {
         self.db.query_row(
@@ -1399,6 +1406,7 @@ impl Store {
         Ok(found)
     }
 
+    /// The latest first.
     pub fn calls(&self) -> Result<Vec<PastCall>> {
         let mut calls = self
             .db
