@@ -1359,6 +1359,62 @@ pub struct HistoryPart {
     pub last: bool,
 }
 
+/// What was pressed on a notification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tap {
+    /// The notification itself.
+    Open,
+    Read,
+    Answer,
+    Decline,
+}
+
+impl Tap {
+    /// The name it has in the notification.
+    pub fn key(self) -> &'static str {
+        match self {
+            Tap::Open => "default",
+            Tap::Read => "read",
+            Tap::Answer => "answer",
+            Tap::Decline => "decline",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        [Tap::Read, Tap::Answer, Tap::Decline]
+            .into_iter()
+            .find(|tap| tap.key() == key)
+            .unwrap_or(Tap::Open)
+    }
+
+    pub fn label(self) -> &'static str {
+        use crate::lang::t;
+        match self {
+            Tap::Open => "Walrust",
+            Tap::Read => t("Tandai sudah dibaca"),
+            Tap::Answer => t("Angkat"),
+            Tap::Decline => t("Tolak"),
+        }
+    }
+}
+
+/// The photo of a person or group, as RGBA.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Face {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// What a notification says and offers.
+pub struct Note<'a> {
+    pub title: &'a str,
+    pub body: &'a str,
+    /// Without one the logo is shown.
+    pub face: Option<&'a Face>,
+    pub taps: &'a [Tap],
+}
+
 /// Backend to UI.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UiUpdate {
@@ -1630,6 +1686,12 @@ pub enum UiUpdate {
     Seen,
     /// Bring the window to the front, and open this chat if there is one.
     Show(Option<String>),
+    /// A button of a notification. `call` is empty for one about messages.
+    Tapped {
+        chat: String,
+        call: String,
+        tap: Tap,
+    },
     /// Picked in a file dialog.
     Picked {
         chat: String,

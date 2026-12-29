@@ -504,6 +504,7 @@ impl State {
                     self.choose_filter(6);
                 }
             }
+            UiUpdate::Tapped { chat, call, tap } => self.tapped(chat, call, tap),
             UiUpdate::Show(chat) => {
                 self.show_window();
                 let chat = chat.filter(|_| !self.guard.locked);

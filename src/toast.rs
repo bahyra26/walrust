@@ -1,12 +1,13 @@
 //! Windows notifications. The text stays on this PC, in Windows' notification centre,
 //! until the chat is read.
+use crate::model::{Face, Note, Tap};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{
-    NotificationSetting, ToastNotification, ToastNotificationManager,
+    NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
     ToastNotificationManagerForUser, ToastNotificationMode, ToastNotifier,
 };
-use windows::core::{HSTRING, Result};
+use windows::core::{HSTRING, Interface, Result};
 
 const APP: &str = "Walrust.Desktop";
 const GROUP: &str = "chat";
@@ -17,7 +18,7 @@ const MESSAGE: &str = "<toast><visual><binding template='ToastGeneric'><text/><t
 /// Stays on screen and rings until it is closed or taken back. Windows can let calls
 /// through while it keeps other notifications quiet.
 const CALL: &str = "<toast scenario='incomingCall'><visual><binding template='ToastGeneric'><text/><text/></binding></visual>\
-    <actions><action content='Tutup' arguments='dismiss' activationType='system'/></actions>\
+    <actions/>\
     <audio src='ms-winsoundevent:Notification.Looping.Call' loop='true'/></toast>";
 
 /// Why Windows does not show our notifications on screen.
@@ -58,57 +59,117 @@ impl Toasts {
     pub fn show(
         &self,
         chat: &str,
-        title: &str,
-        body: &str,
-        clicked: impl Fn() + Send + 'static,
+        note: Note<'_>,
+        clicked: impl Fn(Tap) + Send + 'static,
     ) -> Result<()> {
-        self.present(MESSAGE, chat, title, body, clicked)
+        self.present(MESSAGE, chat, note, clicked)
     }
 
     /// Rings until [`Self::remove`] is called with the same `call`.
     pub fn ring(
         &self,
         call: &str,
-        title: &str,
-        body: &str,
-        clicked: impl Fn() + Send + 'static,
+        note: Note<'_>,
+        clicked: impl Fn(Tap) + Send + 'static,
     ) -> Result<()> {
-        self.present(CALL, call, title, body, clicked)
+        self.present(CALL, call, note, clicked)
     }
 
     fn present(
         &self,
         layout: &str,
         chat: &str,
-        title: &str,
-        body: &str,
-        clicked: impl Fn() + Send + 'static,
+        note: Note<'_>,
+        clicked: impl Fn(Tap) + Send + 'static,
     ) -> Result<()> {
         let xml = XmlDocument::new()?;
         xml.LoadXml(&layout.into())?;
         // Set as text, never as XML: names and messages are untrusted.
         let lines = xml.GetElementsByTagName(&"text".into())?;
-        lines.Item(0)?.SetInnerText(&clean(title, 100))?;
-        lines.Item(1)?.SetInnerText(&clean(body, 300))?;
+        lines.Item(0)?.SetInnerText(&clean(note.title, 100))?;
+        lines.Item(1)?.SetInnerText(&clean(note.body, 300))?;
+        // The photo of the chat, or the logo.
+        if let Some(file) = picture_file(chat, note.face) {
+            let image = xml.CreateElement(&"image".into())?;
+            image.SetAttribute(&"placement".into(), &"appLogoOverride".into())?;
+            image.SetAttribute(&"hint-crop".into(), &"circle".into())?;
+            image.SetAttribute(&"src".into(), &file)?;
+            let binding = xml.GetElementsByTagName(&"binding".into())?.Item(0)?;
+            binding.AppendChild(&image)?;
+        }
+        let actions = xml.GetElementsByTagName(&"actions".into())?;
+        if actions.Length()? > 0 || !note.taps.is_empty() {
+            let actions = match actions.Length()? {
+                0 => {
+                    let added = xml.CreateElement(&"actions".into())?;
+                    xml.DocumentElement()?.AppendChild(&added)?;
+                    xml.GetElementsByTagName(&"actions".into())?.Item(0)?
+                }
+                _ => actions.Item(0)?,
+            };
+            let button = |content: &str, arguments: &str, how: &str| -> Result<()> {
+                let action = xml.CreateElement(&"action".into())?;
+                action.SetAttribute(&"content".into(), &content.into())?;
+                action.SetAttribute(&"arguments".into(), &arguments.into())?;
+                action.SetAttribute(&"activationType".into(), &how.into())?;
+                actions.AppendChild(&action)?;
+                Ok(())
+            };
+            for tap in note.taps {
+                button(tap.label(), tap.key(), "foreground")?;
+            }
+            // A call stays on screen only with a button.
+            if note.taps.is_empty() {
+                button("Tutup", "dismiss", "system")?;
+            }
+        }
         let toast = ToastNotification::CreateToastNotification(&xml)?;
         toast.SetTag(&tag(chat))?;
         toast.SetGroup(&GROUP.into())?;
-        toast.Activated(&TypedEventHandler::new(move |_, _| {
-            clicked();
+        toast.Activated(&TypedEventHandler::new(move |_, told| {
+            let told = told
+                .as_ref()
+                .and_then(|t| t.cast::<ToastActivatedEventArgs>().ok());
+            let key = told.and_then(|t| t.Arguments().ok()).unwrap_or_default();
+            clicked(Tap::from_key(&key.to_string_lossy()));
             Ok(())
         }))?;
         self.notifier.Show(&toast)
     }
 
     pub fn remove(&self, chat: &str) {
+        let _ = std::fs::remove_file(picture_path(chat));
         // Fails when there is none.
         let _ = history()
             .and_then(|h| h.RemoveGroupedTagWithId(&tag(chat), &GROUP.into(), &APP.into()));
     }
 
     pub fn clear(&self) {
+        let _ = std::fs::remove_dir_all(picture_folder());
         let _ = history().and_then(|h| h.ClearWithId(&APP.into()));
     }
+}
+
+/// Windows reads pictures from files only. They go when their notification does.
+fn picture_folder() -> std::path::PathBuf {
+    std::env::temp_dir().join("walrust-notifications")
+}
+
+fn picture_path(chat: &str) -> std::path::PathBuf {
+    picture_folder().join(format!("{}.png", tag(chat)))
+}
+
+fn picture_file(chat: &str, face: Option<&Face>) -> Option<HSTRING> {
+    std::fs::create_dir_all(picture_folder()).ok()?;
+    let file = picture_path(chat);
+    match face {
+        Some(face) => {
+            let kind = image::ExtendedColorType::Rgba8;
+            image::save_buffer(&file, &face.rgba, face.width, face.height, kind).ok()?;
+        }
+        None => std::fs::write(&file, include_bytes!("../assets/logo.png")).ok()?,
+    }
+    Some(file.to_str()?.into())
 }
 
 fn history() -> Result<windows::UI::Notifications::ToastNotificationHistory> {
@@ -146,16 +207,22 @@ mod tests {
         };
         let before = count();
         let title = "Tes <b>Walrust</b> & \u{1}";
+        let note = |body: &'static str| Note {
+            title,
+            body,
+            face: None,
+            taps: &[Tap::Read],
+        };
         toasts
-            .show("tes", title, "Ini cuma tes notifikasi", || {})
+            .show("tes", note("Ini cuma tes notifikasi"), |_| {})
             .unwrap();
         toasts
-            .show("tes", title, "Diganti, bukan ditambah", || {})
+            .show("tes", note("Diganti, bukan ditambah"), |_| {})
             .unwrap();
         std::thread::sleep(std::time::Duration::from_secs(2));
         assert_eq!(count(), before + 1);
         toasts.remove("tes");
-        toasts.ring("telepon", title, "Tes telepon", || {}).unwrap();
+        toasts.ring("telepon", note("Tes telepon"), |_| {}).unwrap();
         std::thread::sleep(std::time::Duration::from_secs(1));
         toasts.remove("telepon");
         std::thread::sleep(std::time::Duration::from_secs(1));

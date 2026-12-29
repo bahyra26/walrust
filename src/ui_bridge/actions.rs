@@ -1,4 +1,5 @@
 //! What the user does in the window.
+use super::more::Ask;
 use super::updates::replace;
 use super::*;
 use crate::lang::t;
@@ -526,7 +527,60 @@ impl State {
         } else if is_group {
             body = format!("{}: {body}", m.sender_name);
         }
-        self.notice(&m.key.chat, chat_name, &body);
+        // Several unread messages of one chat share a notification.
+        let chat = m.key.chat.clone();
+        if !self.notified.contains_key(&chat) {
+            self.lines.remove(&chat);
+        }
+        let (count, lines) = self.lines.entry(chat.clone()).or_default();
+        *count += 1;
+        lines.push(body.chars().take(70).collect());
+        if lines.len() > 4 {
+            lines.remove(0);
+        }
+        let (count, body) = (*count, lines.join("\n"));
+        let title = match count {
+            1 => chat_name.to_string(),
+            _ => say!("{name} ({count} pesan)", name = chat_name, count),
+        };
+        self.notice(&chat, &title, &body);
+    }
+
+    /// The photo of a chat, if it has been loaded; it is asked for otherwise.
+    fn face_of(&self, chat: &str) -> Option<model::Face> {
+        let image = self.avatars.borrow_mut().get(chat);
+        let pixels = image.to_rgba8()?;
+        Some(model::Face {
+            rgba: pixels.as_bytes().to_vec(),
+            width: pixels.width(),
+            height: pixels.height(),
+        })
+    }
+
+    pub(super) fn tapped(&mut self, chat: String, call: String, tap: model::Tap) {
+        if self.guard.locked {
+            return self.show_window();
+        }
+        match tap {
+            model::Tap::Open => self.show_window(),
+            model::Tap::Read => {
+                self.take_back(&chat);
+                self.send(Command::MarkRead { chat });
+            }
+            model::Tap::Answer => {
+                let ringing = self.rings.last().filter(|(id, _)| *id == call);
+                if let Some(video) = ringing.map(|(_, card)| card.video) {
+                    self.show_window();
+                    self.with_permission(Ask::Answer(call, video));
+                }
+            }
+            model::Tap::Decline => {
+                if self.rings.iter().any(|(id, _)| *id == call) {
+                    self.stop_ringing(&call);
+                    self.send(Command::DeclineCall(call));
+                }
+            }
+        }
     }
 
     /// Whether notifications may say what was written.
@@ -552,14 +606,32 @@ impl State {
         let Some(toasts) = &self.toasts else {
             return self.plain_notice(false);
         };
+        // Behind a password there is no photo and nothing to press.
+        let about_chat = !locked.0 && !locked.1 && self.chats.iter().any(|c| c.id == chat);
+        let face = about_chat.then(|| self.face_of(chat)).flatten();
+        let taps: &[model::Tap] = match about_chat && chat != model::STATUS {
+            true => &[model::Tap::Read],
+            false => &[],
+        };
         let (queue, target) = (self.queue.clone(), chat.to_string());
-        let clicked = move || {
-            queue.send(UiUpdate::Show(
-                Some(target.clone()).filter(|c| !c.is_empty()),
-            ));
+        let clicked = move |tap| {
+            queue.send(match tap {
+                model::Tap::Open => UiUpdate::Show(Some(target.clone()).filter(|c| !c.is_empty())),
+                _ => UiUpdate::Tapped {
+                    chat: target.clone(),
+                    call: String::new(),
+                    tap,
+                },
+            });
         };
         // Notifications can be turned off in Windows; the unread count still shows.
-        if toasts.show(chat, title, body, clicked).is_ok() {
+        let note = model::Note {
+            title,
+            body,
+            face: face.as_ref(),
+            taps,
+        };
+        if toasts.show(chat, note, clicked).is_ok() {
             self.notified.insert(chat.into(), false);
         }
     }
@@ -711,13 +783,37 @@ impl State {
             return self.plain_notice(true);
         };
         let queue = self.queue.clone();
-        let clicked = move || queue.send(UiUpdate::Show(Some(chat.clone())));
+        let locked = self.guard.locked || self.is_locked(&chat);
+        let face = (!locked).then(|| self.face_of(&chat)).flatten();
+        let taps: &[model::Tap] = match (self.guard.locked, can_answer) {
+            (false, true) => &[model::Tap::Answer, model::Tap::Decline],
+            _ => &[],
+        };
+        let id = call.clone();
+        let clicked = move |tap| {
+            queue.send(match tap {
+                model::Tap::Open => UiUpdate::Show(Some(chat.clone())),
+                _ => UiUpdate::Tapped {
+                    chat: chat.clone(),
+                    call: id.clone(),
+                    tap,
+                },
+            });
+        };
         let name = if self.guard.locked { "Walrust" } else { name };
+        // With buttons there is nothing more to explain.
         let body = match can_answer {
+            true if !taps.is_empty() => what.to_string(),
             true => say!("{what}\nBuka Walrust untuk mengangkat.", what),
             false => say!("{what}\nAngkat di HP kamu.", what),
         };
-        if toasts.ring(&call, name, &body, clicked).is_ok() {
+        let note = model::Note {
+            title: name,
+            body: &body,
+            face: face.as_ref(),
+            taps,
+        };
+        if toasts.ring(&call, note, clicked).is_ok() {
             self.ringing.insert(call);
         } else {
             // On Linux there may be a session bus and nothing that shows notifications.
@@ -755,7 +851,13 @@ impl State {
         }
         let shown = self.toasts.as_ref().map(|toasts| {
             let body = t("Kalau ini muncul di layar, notifikasi Walrust sudah jalan.");
-            toasts.show("tes", t("Tes notifikasi"), body, || {})
+            let note = model::Note {
+                title: t("Tes notifikasi"),
+                body,
+                face: None,
+                taps: &[],
+            };
+            toasts.show("tes", note, |_| {})
         });
         if !matches!(shown, Some(Ok(()))) {
             self.error(&crate::say!(

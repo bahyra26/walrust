@@ -118,6 +118,8 @@ struct State {
     /// Chats with a notification that may still be on screen.
     /// Chats with a notification, and whether their messages were seen as unread since.
     notified: HashMap<String, bool>,
+    /// How many messages the notification of each chat stands for, and the last of them.
+    lines: HashMap<String, (usize, Vec<String>)>,
     pictures: Rc<RefCell<Pictures>>,
     avatars: Rc<RefCell<Avatars>>,
     stickers: Rc<RefCell<Stickers>>,
@@ -495,6 +497,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         // Without them everything else still works.
         toasts: desktop.then(Toasts::new).and_then(Result::ok),
         notified: HashMap::new(),
+        lines: HashMap::new(),
         pictures: pictures.clone(),
         avatars: avatars.clone(),
         stickers: stickers.clone(),
