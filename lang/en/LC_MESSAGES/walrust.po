@@ -3099,3 +3099,9 @@ msgstr "{platform} gave no random numbers."
 
 msgid "Sedang mengetik…"
 msgstr "Typing…"
+
+msgid "Pilih chat untuk mengirim file."
+msgstr "Choose a chat to send the file."
+
+msgid "Lepas, lalu pilih chatnya"
+msgstr "Drop, then choose the chat"

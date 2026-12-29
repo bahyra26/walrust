@@ -1330,6 +1330,19 @@ impl State {
         }
     }
 
+    pub(super) fn dropped_file(&mut self, file: PathBuf) {
+        // A folder cannot be sent.
+        if !file.is_file() {
+            return;
+        }
+        if self.current.is_empty() {
+            self.dropped.push(file);
+            self.error("Pilih chat untuk mengirim file.");
+        } else {
+            self.picked(vec![file], true);
+        }
+    }
+
     pub(super) fn picked(&mut self, files: Vec<PathBuf>, shown: bool) {
         let room = ATTACH_LIMIT.saturating_sub(self.attachments.len());
         if files.len() > room {
@@ -1606,6 +1619,11 @@ impl State {
         }
         if let Some(w) = self.window.upgrade() {
             w.invoke_focus_composer();
+        }
+        // Those dropped while no chat was open.
+        if !self.dropped.is_empty() {
+            let files = std::mem::take(&mut self.dropped);
+            self.picked(files, true);
         }
         self.scroll_to_end = target.is_none();
         self.send(match target {

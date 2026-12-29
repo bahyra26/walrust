@@ -117,6 +117,8 @@ struct State {
     /// Chats with a notification that may still be on screen.
     /// Chats with a notification, and whether their messages were seen as unread since.
     notified: HashMap<String, bool>,
+    /// Files dropped while no chat was open, for the one opened next.
+    dropped: Vec<PathBuf>,
     /// How many messages the notification of each chat stands for, and the last of them.
     lines: HashMap<String, (usize, Vec<String>)>,
     pictures: Rc<RefCell<Pictures>>,
@@ -455,9 +457,32 @@ fn face(jpeg: &[u8]) -> Image {
     picture.map(|p| round_image(&p)).unwrap_or_default()
 }
 
+/// The window library takes dropped files only through X11, so under Wayland XWayland is
+/// used. `WALRUST_WAYLAND=1` keeps Wayland, without dragging files in.
+#[cfg(target_os = "linux")]
+fn through_x11() {
+    use slint::winit_030::winit::{event_loop::EventLoop, platform::x11::EventLoopBuilderExtX11};
+
+    let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    if !set("WAYLAND_DISPLAY") || !set("DISPLAY") || set("WALRUST_WAYLAND") {
+        return;
+    }
+    let mut events = EventLoop::<slint::winit_030::SlintEvent>::with_user_event();
+    events.with_x11();
+    // Failing leaves what Slint would choose by itself.
+    let _ = slint::BackendSelector::new()
+        .with_winit_event_loop_builder(events)
+        .select();
+}
+
 /// Creates the window and starts `backend` on its own thread, which ends after the
 /// window is dropped. `desktop` adds the tray icon and notifications.
 pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn std::error::Error>> {
+    // Before there is any window.
+    #[cfg(target_os = "linux")]
+    if desktop {
+        through_x11();
+    }
     let window = AppWindow::new()?;
     // Wayland and X11 find the icon and the name of the window by this.
     #[cfg(target_os = "linux")]
@@ -500,6 +525,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         toasts: desktop.then(Toasts::new).and_then(Result::ok),
         notified: HashMap::new(),
         lines: HashMap::new(),
+        dropped: vec![],
         pictures: pictures.clone(),
         avatars: avatars.clone(),
         stickers: stickers.clone(),
@@ -783,10 +809,10 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
             let (state, event) = (focus.clone(), event.clone());
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                 let mut state = state.borrow_mut();
-                let open = !state.current.is_empty() && !state.guard.locked;
+                let open = !state.guard.locked;
                 state.bridge(|b| b.set_dropping(hovering && open));
                 if let (WindowEvent::DroppedFile(file), true) = (event, open) {
-                    state.picked(vec![file], true);
+                    state.dropped_file(file);
                 }
             });
         }

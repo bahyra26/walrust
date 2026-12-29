@@ -360,7 +360,7 @@ export component AppWindow inherits Window {
         if Bridge.story-open: StatusViewer { }
         if Bridge.dropping: Rectangle {
             background: Theme.canvas.with-alpha(0.9);
-            Text { text: @tr("Lepas untuk dikirim ke ") + Bridge.current-name; color: Theme.ink; font-size: 18px; font-weight: 600; }
+            Text { text: Bridge.current-id == "" ? @tr("Lepas, lalu pilih chatnya") : @tr("Lepas untuk dikirim ke ") + Bridge.current-name; color: Theme.ink; font-size: 18px; font-weight: 600; }
         }
         if Bridge.digest-open: DigestPage { copy-text(t) => { root.copy(t); } }
         if Bridge.folder-asks: FolderAsks { }
