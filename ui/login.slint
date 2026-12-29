@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Icon, TextButton, Logo, Field, Spinner } from "theme.slint";
 import { Glyphs } from "menu.slint";
-import { Bridge } from "bridge.slint";
+import { Bridge, AccountRow } from "bridge.slint";
 
 component QrCard inherits Rectangle {
     width: 280px;
@@ -16,6 +16,13 @@ component QrCard inherits Rectangle {
         image-rendering: pixelated;
         accessible-role: image;
         accessible-label: @tr("Kode QR untuk menautkan perangkat");
+    }
+    if Bridge.has-qr && !Bridge.qr-expired: Rectangle {
+        width: 58px;
+        height: 58px;
+        border-radius: 14px;
+        background: white;
+        Logo { width: 48px; height: 48px; }
     }
     if Bridge.qr-expired: VerticalLayout {
         alignment: center;
@@ -93,68 +100,77 @@ component Step inherits HorizontalLayout {
     Text { horizontal-stretch: 1; min-height: 28px; text: root.words; color: Theme.ink; font-size: 15px; wrap: word-wrap; vertical-alignment: center; }
 }
 
-// The other accounts, under one button.
-component Accounts inherits Rectangle {
+// The picture of an account, or the outline of a person.
+component Face inherits Rectangle {
+    in property <image> photo;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    background: root.photo.width > 0 ? transparent : Theme.accent.with-alpha(0.2);
+    if root.photo.width > 0: Image { width: 100%; height: 100%; source: root.photo; accessible-role: none; }
+    if root.photo.width == 0: Icon { width: 20px; height: 20px; commands: Glyphs.person; stroke: Theme.ink; }
+}
+
+// The account used before, as a way back; it opens all the others.
+component Accounts inherits VerticalLayout {
+    property <AccountRow> last: Bridge.last-account;
     property <length> tall: (Bridge.accounts.length - 1) * 56px + 12px;
-    height: 44px;
-    border-radius: 22px;
-    background: touch.has-hover ? Theme.hover : Theme.field;
-    border-width: focus.has-focus ? 2px : 1px;
-    border-color: focus.has-focus ? Theme.accent : Theme.line;
-    accessible-role: combobox;
-    accessible-label: @tr("Kembali ke akun lain");
-    accessible-action-default => { list.show(); }
-    focus := FocusScope {
-        focus-on-click: false;
-        key-pressed(e) => {
-            if e.text == Key.Return || e.text == " " { list.show(); return accept; }
-            return reject;
-        }
-    }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { list.show(); } }
-    Text { x: 18px; width: parent.width - 52px; text: @tr("Kembali ke akun lain"); color: Theme.ink; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide; accessible-role: none; }
-    Icon { x: parent.width - 34px; width: 16px; height: 16px; commands: "M 5 9 L 12 16 L 19 9"; }
-    // Upwards: the button is near the bottom of the window.
-    list := PopupWindow {
-        y: -root.tall - 6px;
-        width: root.width;
-        height: root.tall;
-        close-policy: close-on-click-outside;
-        Rectangle {
-            border-radius: 16px;
-            border-width: 1px;
-            border-color: Theme.line;
-            background: Theme.panel;
-            drop-shadow-blur: 14px;
-            drop-shadow-color: #00000038;
-            FocusScope {
-                init => { self.focus(); }
-                key-pressed(e) => { Theme.heard += 1; if e.text == Key.Escape { list.close(); return accept; } return reject; }
+    spacing: 6px;
+    Text { text: @tr("Kembali ke akun lain"); color: Theme.muted; font-size: 12.5px; accessible-role: none; }
+    pill := Rectangle {
+        height: 52px;
+        border-radius: 26px;
+        background: touch.has-hover ? Theme.hover : Theme.field;
+        border-width: focus.has-focus ? 2px : 1px;
+        border-color: focus.has-focus ? Theme.accent : Theme.line;
+        accessible-role: combobox;
+        accessible-label: @tr("Kembali ke akun lain") + ", " + root.last.name;
+        accessible-action-default => { list.show(); }
+        focus := FocusScope {
+            focus-on-click: false;
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == " " { list.show(); return accept; }
+                return reject;
             }
-            VerticalLayout {
-                padding: 6px;
-                alignment: start;
-                for account in Bridge.accounts: Rectangle {
-                    height: account.current ? 0px : 56px;
-                    visible: !account.current;
-                    border-radius: 12px;
-                    background: row.has-hover ? Theme.hover : transparent;
-                    accessible-role: list-item;
-                    accessible-label: account.name + ", " + account.number;
-                    accessible-action-default => { row.clicked(); }
-                    Rectangle {
-                        x: 8px;
-                        y: 8px;
-                        width: 40px;
-                        height: 40px;
-                        border-radius: 20px;
-                        background: account.photo.width > 0 ? transparent : Theme.accent.with-alpha(0.2);
-                        if account.photo.width > 0: Image { width: 100%; height: 100%; source: account.photo; accessible-role: none; }
-                        if account.photo.width == 0: Icon { width: 22px; height: 22px; commands: Glyphs.person; stroke: Theme.ink; }
+        }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { list.show(); } }
+        Face { x: 8px; y: 8px; photo: root.last.photo; }
+        Text { x: 54px; y: root.last.number == "" ? 17px : 8px; width: parent.width - 92px; text: root.last.name; color: Theme.ink; font-size: 14px; font-weight: 600; overflow: elide; accessible-role: none; }
+        Text { x: 54px; y: 28px; width: parent.width - 92px; text: root.last.number; color: Theme.muted; font-size: 12.5px; overflow: elide; accessible-role: none; }
+        Icon { x: parent.width - 34px; width: 16px; height: 16px; commands: "M 5 9 L 12 16 L 19 9"; }
+        // Upwards: the button is near the bottom of the window.
+        list := PopupWindow {
+            y: -root.tall - 6px;
+            width: pill.width;
+            height: root.tall;
+            close-policy: close-on-click-outside;
+            Rectangle {
+                border-radius: 16px;
+                border-width: 1px;
+                border-color: Theme.line;
+                background: Theme.panel;
+                drop-shadow-blur: 14px;
+                drop-shadow-color: #00000038;
+                FocusScope {
+                    init => { self.focus(); }
+                    key-pressed(e) => { Theme.heard += 1; if e.text == Key.Escape { list.close(); return accept; } return reject; }
+                }
+                VerticalLayout {
+                    padding: 6px;
+                    alignment: start;
+                    for account in Bridge.accounts: Rectangle {
+                        height: account.current ? 0px : 56px;
+                        visible: !account.current;
+                        border-radius: 12px;
+                        background: row.has-hover || account.id == root.last.id ? Theme.hover : transparent;
+                        accessible-role: list-item;
+                        accessible-label: account.name + ", " + account.number;
+                        accessible-action-default => { row.clicked(); }
+                        Face { x: 8px; y: 10px; photo: account.photo; }
+                        Text { x: 54px; y: account.number == "" ? 19px : 9px; width: parent.width - 62px; text: account.name; color: Theme.ink; font-size: 14px; font-weight: 600; overflow: elide; accessible-role: none; }
+                        Text { x: 54px; y: 30px; width: parent.width - 62px; text: account.number; color: Theme.muted; font-size: 12.5px; overflow: elide; accessible-role: none; }
+                        row := TouchArea { mouse-cursor: pointer; clicked => { Bridge.switch-account(account.id); list.close(); } }
                     }
-                    Text { x: 60px; y: 9px; width: parent.width - 70px; text: account.name; color: Theme.ink; font-size: 14px; font-weight: 600; overflow: elide; accessible-role: none; }
-                    Text { x: 60px; y: 30px; width: parent.width - 70px; text: account.number; color: Theme.muted; font-size: 12.5px; overflow: elide; accessible-role: none; }
-                    row := TouchArea { mouse-cursor: pointer; clicked => { Bridge.switch-account(account.id); list.close(); } }
                 }
             }
         }
@@ -197,7 +213,7 @@ component Steps inherits VerticalLayout {
         font-size: 13px;
         wrap: word-wrap;
     }
-    if Bridge.accounts.length > 1: Accounts { }
+    if Bridge.accounts.length > 1 && Bridge.last-account.id >= 0: Accounts { }
 }
 
 export component Login inherits Rectangle {

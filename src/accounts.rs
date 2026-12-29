@@ -9,6 +9,8 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// Where the number of the account in use is written.
 const CHOSEN: &str = "account";
+/// Where the number of the account used before that is written.
+const BEFORE: &str = "account-before";
 /// The [`Card`] of an account. Gone when it is signed out.
 pub const CARD: &str = "account.card";
 const FOLDER: &str = "account-";
@@ -169,8 +171,26 @@ pub fn choose(id: u32) -> io::Result<()> {
     let Some(root) = ROOT.get() else {
         return Ok(());
     };
+    switch(root, id)
+}
+
+fn switch(root: &Path, id: u32) -> io::Result<()> {
     std::fs::create_dir_all(folder(root, id))?;
+    let left = current(root);
+    if left != id {
+        std::fs::write(root.join(BEFORE), left.to_string())?;
+    }
     std::fs::write(root.join(CHOSEN), id.to_string())
+}
+
+/// The account that was used before the one in use.
+pub fn before() -> Option<u32> {
+    ROOT.get().and_then(|root| used_before(root))
+}
+
+fn used_before(root: &Path) -> Option<u32> {
+    let written = std::fs::read_to_string(root.join(BEFORE)).ok()?;
+    written.trim().parse().ok()
 }
 
 /// Chooses a place without an account, to link one there.
@@ -194,6 +214,19 @@ mod tests {
         let root = std::env::temp_dir().join(format!("walrust-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn the_account_used_before_is_remembered() {
+        let root = root("before");
+        assert_eq!(used_before(&root), None);
+        switch(&root, 2).unwrap();
+        switch(&root, 2).unwrap();
+        assert_eq!((current(&root), used_before(&root)), (2, Some(0)));
+        switch(&root, 0).unwrap();
+        assert_eq!(used_before(&root), Some(2));
+        assert_eq!(places(&root), [0, 2]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

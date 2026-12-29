@@ -417,6 +417,15 @@ impl State {
             photo: face(&a.photo),
         });
         let rows: Vec<_> = rows.collect();
+        let others = || rows.iter().filter(|a| !a.current);
+        let before = crate::accounts::before().map(|id| id as i32);
+        let last = others().find(|a| Some(a.id) == before);
+        let last = last.or_else(|| others().next()).cloned();
+        let last = last.unwrap_or_else(|| ui::AccountRow {
+            id: -1,
+            ..Default::default()
+        });
+        self.bridge(|b| b.set_last_account(last));
         let row = |label: &str, detail: &str, action: String, icon: &str| ui::MenuRow {
             label: label.into(),
             detail: detail.into(),

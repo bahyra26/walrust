@@ -801,6 +801,8 @@ export global Bridge {
     in property <string> me-username;
     // Empty in the demo.
     in property <[AccountRow]> accounts;
+    // The one used before this one; its id is -1 without any other.
+    in property <AccountRow> last-account;
     callback switch-account(id: int);
     callback add-account();
     // Another account is being opened: its name, empty if it is new here, and its photo.

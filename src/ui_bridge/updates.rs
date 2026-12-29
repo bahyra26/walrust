@@ -916,7 +916,8 @@ pub(super) fn merge_newest(messages: &mut Vec<Message>, since: Option<Cursor>, p
 }
 
 pub(super) fn qr_image(code: &str) -> Result<Image, qrcode::types::QrError> {
-    let qr = qrcode::QrCode::new(code)?;
+    // A logo lies in the middle: this much correction reads it all the same.
+    let qr = qrcode::QrCode::with_error_correction_level(code, qrcode::EcLevel::H)?;
     let width = qr.width() as u32;
     let mut pixels = SharedPixelBuffer::<Rgb8Pixel>::new(width, width);
     for (pixel, color) in pixels.make_mut_slice().iter_mut().zip(qr.to_colors()) {
