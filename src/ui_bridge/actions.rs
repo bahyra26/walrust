@@ -480,6 +480,8 @@ impl State {
         let _ = self.commands.send(Command::Focus(focused));
         self.visits = self.visits.wrapping_add(1);
         if !focused {
+            // What comes while nobody looks gets a mark of its own.
+            self.marks.unread = None;
             self.leave_hovered();
             let (queue, visit) = (self.queue.clone(), self.visits);
             slint::Timer::single_shot(ALONE, move || queue.send(UiUpdate::Alone(visit)));

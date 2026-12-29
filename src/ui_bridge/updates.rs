@@ -649,6 +649,7 @@ impl State {
         };
         let end = self.scroll_to_end || window.get_at_bottom();
         let more = page.len() >= crate::store::PAGE as usize;
+        let mut unseen = false;
         if before.is_some() {
             self.older_blocked = !more;
             self.complete = !more;
@@ -664,6 +665,21 @@ impl State {
         } else {
             let last = self.messages.last().map(|m| m.cursor);
             merge_newest(&mut self.messages, since, page);
+            // Nobody looks: mark where what is new begins, and stay there.
+            if !self.focused {
+                let new = self.messages.iter();
+                let new = new.filter(|m| !m.key.from_me() && last.is_some_and(|l| m.cursor > l));
+                let new: Vec<_> = new.map(|m| m.cursor).collect();
+                if let Some(&first) = new.first() {
+                    match &mut self.marks.unread {
+                        Some((_, count)) => *count += new.len() as u32,
+                        None => {
+                            self.marks.unread = Some((first, new.len() as u32));
+                            unseen = end;
+                        }
+                    }
+                }
+            }
             if !end {
                 let new = self.messages.iter().rev();
                 let new = new.take_while(|m| last.is_some_and(|l| m.cursor > l));
@@ -680,14 +696,16 @@ impl State {
             self.marks.unread = first.map(|m| (m.cursor, fresh));
         }
         self.show_messages();
-        let mark = self.marks.unread.filter(|_| fresh > 0);
+        let mark = self.marks.unread.filter(|_| fresh > 0 || unseen);
+        let focus_is_match = focus.is_some();
         if let Some(focus) = focus.or(mark.map(|m| m.0)) {
             let shows =
                 |r: &Range<usize>| self.messages[r.clone()].iter().any(|m| m.cursor == focus);
             let is_target = |r: &Option<Range<usize>>| r.as_ref().is_some_and(shows);
             if let Some(row) = self.index.iter().position(is_target) {
-                // A few rows of context above the match.
-                window.invoke_scroll_to_top(row.saturating_sub(3) as i32);
+                // A few rows of context above a match; what is new starts with its mark.
+                let above = if focus_is_match { 3 } else { 1 };
+                window.invoke_scroll_to_top(row.saturating_sub(above) as i32);
                 self.scroll_to_end = false;
             }
         } else if before.is_none() && end {
