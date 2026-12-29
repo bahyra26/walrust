@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, TextButton, IconButton, Logo, Check, Icon } from "theme.slint";
 import { Glyphs } from "menu.slint";
-import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, AlbumTile, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, DeviceRow } from "bridge.slint";
+import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, AlbumTile, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, Typist, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, DeviceRow } from "bridge.slint";
 import { StatusList, StatusHome, StatusWriter, StatusFiles, StatusViewer } from "status.slint";
 import { CallCard, CallPage, CallList, CallTime } from "call.slint";
 import { DeviceSheet } from "devices.slint";
@@ -24,7 +24,7 @@ import { PaperPage } from "paper.slint";
 import { MakerPage, CameraPage, VotesPage, NewCommunityPage } from "extras.slint";
 import { AskPage, PlacePage, EventPage } from "places.slint";
 
-export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, DeviceRow, CallTime, MiniCall, Palette }
+export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, Typist, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, DeviceRow, CallTime, MiniCall, Palette }
 
 export component Tray inherits SystemTrayIcon {
     in property <int> unread;

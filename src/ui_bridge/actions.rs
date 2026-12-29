@@ -1476,10 +1476,46 @@ impl State {
                 view::presence_text(online, seen, &chrono::Local::now())
             }
         };
+        // Three say enough; the header counts them all.
+        let typists: Vec<ui::Typist> = typing
+            .into_iter()
+            .flatten()
+            .take(3)
+            .map(|name| {
+                // In a group their photo is found by who wrote under this name before.
+                let id = match chat.is_group {
+                    false => chat.id.clone(),
+                    true => self.address_of(name),
+                };
+                ui::Typist {
+                    initials: view::face(name).into(),
+                    tint: view::tint(&id),
+                    id: id.into(),
+                    name: match chat.is_group {
+                        true => name.as_str().into(),
+                        false => "".into(),
+                    },
+                }
+            })
+            .collect();
         self.bridge(|b| {
+            b.set_typists(ModelRc::new(VecModel::from(typists)));
             b.set_typing(typing.is_some());
             b.set_current_kind(text.into());
         });
+    }
+
+    /// The address of a member of the open group, or nothing: then initials are shown.
+    fn address_of(&self, name: &str) -> String {
+        let wrote = self.messages.iter().rev().find(|m| m.sender_name == name);
+        let listed = || {
+            let members = self.members.as_deref().unwrap_or_default();
+            members.iter().find(|m| m.name == name)
+        };
+        wrote
+            .map(|m| m.key.sender.clone())
+            .or_else(|| listed().map(|m| m.address.clone()))
+            .unwrap_or_default()
     }
 
     pub(super) fn at(&self, row: i32) -> Option<&Message> {

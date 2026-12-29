@@ -3096,3 +3096,6 @@ msgstr "No se pudo cambiar la configuración de {platform}: {e}"
 
 msgid "{platform} tidak memberi angka acak."
 msgstr "{platform} no dio números aleatorios."
+
+msgid "Sedang mengetik…"
+msgstr "Escribiendo…"

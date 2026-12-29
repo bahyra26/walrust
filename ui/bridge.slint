@@ -20,6 +20,14 @@ export struct MenuRow { label: string, action: string, icon: string, danger: boo
     // In place of the icon, when there is one.
     photo: image }
 // Someone with status updates. `ring-new` and `ring-old` draw the parts of the ring.
+// Somebody who is writing in the open chat; the name is empty outside groups.
+export struct Typist {
+    id: string,
+    name: string,
+    initials: string,
+    tint: int,
+}
+
 export struct StoryRow {
     id: string, name: string, initials: string, tint: int, time: string,
     ring-new: string, ring-old: string,
@@ -487,6 +495,7 @@ export global Bridge {
     in property <bool> story-open;
     in property <StoryView> story: { media-id: -1 };
     in property <[PersonRow]> story-views;
+    in property <[Typist]> typists;
     // Writing one, and what it can look like.
     in-out property <bool> story-writing;
     in property <[color]> story-colors;

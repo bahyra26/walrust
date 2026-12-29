@@ -3096,3 +3096,6 @@ msgstr "The {platform} setting could not be changed: {e}"
 
 msgid "{platform} tidak memberi angka acak."
 msgstr "{platform} gave no random numbers."
+
+msgid "Sedang mengetik…"
+msgstr "Typing…"

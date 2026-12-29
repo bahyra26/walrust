@@ -1151,6 +1151,44 @@ export component Conversation inherits Rectangle {
                 copy-text(t) => { root.copy-text(t); }
             }
         }
+        // A bubble for each who is writing, under the last message.
+        for who in Bridge.typists: HorizontalLayout {
+            padding-left: 16px;
+            padding-bottom: 6px;
+            spacing: 8px;
+            alignment: start;
+            accessible-role: text;
+            accessible-label: who.name + " " + words.text;
+            VerticalLayout { alignment: end; Avatar { width: 30px; height: 30px; chat: who.id; initials: who.initials; tint: who.tint; } }
+            Rectangle {
+                border-radius: 14px;
+                background: Theme.theirs;
+                width: inside.preferred-width;
+                height: inside.preferred-height;
+                inside := VerticalLayout {
+                    padding: 8px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 2px;
+                    if who.name != "": Text { text: who.name; color: Theme.name-color(who.tint); font-size: 12.5px; font-weight: 600; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        words := Text { text: @tr("Sedang mengetik…"); color: Theme.muted; font-size: 13.5px; font-italic: true; vertical-alignment: center; }
+                        // Three dots, one after another.
+                        for n in 3: VerticalLayout {
+                            alignment: center;
+                            width: 5px;
+                            Rectangle {
+                                height: 5px;
+                                border-radius: 2.5px;
+                                background: Theme.muted;
+                                opacity: 0.3 + 0.7 * abs(sin((animation-tick() / 1200ms - n * 0.16) * 360deg));
+                            }
+                        }
+                    }
+                }
+            }
+        }
         composer := Composer { visible: !root.closed; max-height: root.closed ? 0px : 1000px; }
         if Bridge.silent && !Bridge.read-only: Rectangle {
             height: 56px;
