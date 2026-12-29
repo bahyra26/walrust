@@ -4,6 +4,7 @@ use super::updates::replace;
 use super::*;
 use crate::lang::t;
 use crate::say;
+use image::{RgbaImage, imageops};
 
 /// So long after the window was left.
 const ALONE: std::time::Duration = std::time::Duration::from_secs(60);
@@ -641,14 +642,18 @@ impl State {
         self.notice(&chat, &title, &body);
     }
 
-    /// The photo of a chat, if it has been loaded; it is asked for otherwise.
+    /// The photo of a chat with our logo in its corner. One that has no photo, or whose
+    /// photo is still on its way (it is asked for), gets the outline of a person.
     fn face_of(&self, chat: &str) -> Option<model::Face> {
         let image = self.avatars.borrow_mut().get(chat);
-        let pixels = image.to_rgba8()?;
+        let photo = image
+            .to_rgba8()
+            .and_then(|p| RgbaImage::from_raw(p.width(), p.height(), p.as_bytes().to_vec()));
+        let picture = badged(photo)?;
         Some(model::Face {
-            rgba: pixels.as_bytes().to_vec(),
-            width: pixels.width(),
-            height: pixels.height(),
+            width: picture.width(),
+            height: picture.height(),
+            rgba: picture.into_raw(),
         })
     }
 
@@ -1942,4 +1947,38 @@ pub(super) fn read_since(notified: &mut HashMap<String, bool>, chats: &[Chat]) -
         true
     });
     read
+}
+
+/// Side of the picture of a notification, and of the logo in its corner.
+const FACE: u32 = 96;
+const BADGE: u32 = 38;
+
+fn badged(photo: Option<RgbaImage>) -> Option<RgbaImage> {
+    let mut picture = match photo {
+        Some(photo) => imageops::resize(&photo, FACE, FACE, imageops::FilterType::Triangle),
+        None => nobody(),
+    };
+    let logo = image::load_from_memory(include_bytes!("../../assets/logo.png")).ok()?;
+    let logo = imageops::resize(&logo, BADGE, BADGE, imageops::FilterType::Triangle);
+    // Not quite in the corner: Windows cuts the picture round.
+    let at = i64::from(FACE * 72 / 100 - BADGE / 2);
+    imageops::overlay(&mut picture, &logo, at, at);
+    Some(picture)
+}
+
+/// Head and shoulders, light on grey.
+fn nobody() -> RgbaImage {
+    let within = |x: u32, y: u32, cx: i64, cy: i64, r: i64| {
+        (i64::from(x) - cx).pow(2) + (i64::from(y) - cy).pow(2) <= r * r
+    };
+    let middle = i64::from(FACE / 2);
+    RgbaImage::from_fn(FACE, FACE, |x, y| {
+        if !within(x, y, middle, middle, middle) {
+            image::Rgba([0, 0, 0, 0])
+        } else if within(x, y, middle, 36, 17) || within(x, y, middle, 92, 34) {
+            image::Rgba([235, 238, 240, 255])
+        } else {
+            image::Rgba([135, 148, 156, 255])
+        }
+    })
 }
