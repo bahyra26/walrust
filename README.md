@@ -18,7 +18,7 @@ WhatsApp Desktop runs the WhatsApp website inside a browser engine. Walrust draw
 
 Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, counting every child process. The account has about 100,000 messages, and Walrust had been opened 11 minutes before, used, and then left alone for a few minutes. Your numbers will differ.
 
-With the sample chats of `--demo`, 0.8.0 uses 12.1 MB, about the same as 0.7.2 with 12.2 MB (private memory, median of 3 starts side by side, 29 December 2026).
+With the sample chats of `--demo`, 0.8.0 uses 12.2 MB, about the same as 0.7.2 with 12.1 MB (private memory, median of 3 starts side by side, 29 December 2026).
 
 **In a group video call** only the people you see are drawn. With 31 people sending and nine of them on the page, Walrust took about 60 MB and 5% of the processor (the same PC, `--demo`, made-up pictures of 640 × 480, 15 a second). A few seconds after hanging up it was back at 15 MB. Measure it with `cargo run --release --example crowd -- 9 20 window`.
 
@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 |---|---|---|
 | Idle RAM | 38.0 MB on Windows 11 (private memory) | about 200 MB on Linux (PSS) |
 | Runs on | Windows, Linux (new, to build yourself) | Windows, macOS, Linux |
-| Windows download (zip) | 22.0 MB | 34.8 MB |
+| Windows download (zip) | 22.6 MB | 34.8 MB |
 | Graphics card | not needed | OpenGL 2.1 |
 | Post status, create communities | yes, communities are experimental | not yet |
 | Voice and video calls | yes, experimental | yes, groups are experimental |
