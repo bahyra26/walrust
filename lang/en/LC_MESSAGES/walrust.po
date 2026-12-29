@@ -2698,9 +2698,6 @@ msgstr "The video could not be opened. Try again."
 msgid "Video tidak diterima. Panggilannya tetap jalan."
 msgstr "Video was not accepted. The call goes on."
 
-msgid "Versi Linux diperbarui dengan memasang paket .deb atau AppImage yang baru."
-msgstr "To update on Linux, install the new .deb package or AppImage."
-
 msgid "Kamera tidak bisa dipakai. Cek kabelnya, dan pastikan akunmu boleh memakai kamera."
 msgstr "The camera cannot be used. Check its cable, and make sure your account may use it."
 

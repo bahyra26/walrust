@@ -979,7 +979,7 @@ export component SettingsPage inherits Rectangle {
                                     alignment: start;
                                     spacing: 8px;
                                     if Bridge.update-state == 0 || Bridge.update-state == 2 || Bridge.update-state == 6: TextButton { label: @tr("Cek pembaruan"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.look-for-update(); } }
-                                    if Bridge.update-state == 3: TextButton { label: @tr("Perbarui sekarang"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.install-update(); } }
+                                    if Bridge.update-state == 3 && !Bridge.linux: TextButton { label: @tr("Perbarui sekarang"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.install-update(); } }
                                     if Bridge.update-state == 5: TextButton { label: @tr("Mulai ulang"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.restart(); } }
                                     if Bridge.update-state == 3 || Bridge.update-state == 6: TextButton { label: @tr("Buka halaman unduhan"); clicked => { Bridge.open-link("https://github.com/bahyra26/walrust/releases/latest"); } }
                                 }

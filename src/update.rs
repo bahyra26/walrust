@@ -52,14 +52,6 @@ fn is_newer(found: &str, than: &str) -> bool {
 
 /// The newest version, or `None` if this is it. Waits for the answer.
 pub fn look() -> Result<Option<Release>, String> {
-    // The releases hold the program for Windows only, and a package is the business of
-    // apt. Nothing is asked.
-    if cfg!(target_os = "linux") {
-        return Err(t(
-            "Versi Linux diperbarui dengan memasang paket .deb atau AppImage yang baru.",
-        )
-        .into());
-    }
     let offline = || t("GitHub tidak bisa dihubungi. Cek internetmu, lalu coba lagi.").to_string();
     let mut answer = agent(0, Duration::from_secs(20))
         .get(LATEST)
@@ -75,7 +67,27 @@ pub fn look() -> Result<Option<Release>, String> {
     }
     let body = answer.body_mut().with_config().limit(1 << 20);
     let body = body.read_to_string().map_err(|_| offline())?;
-    Ok(read(&body, env!("CARGO_PKG_VERSION")))
+    // Under Linux a package is the business of apt: a newer version is only told of.
+    Ok(match cfg!(target_os = "linux") {
+        true => told(&body, env!("CARGO_PKG_VERSION")),
+        false => read(&body, env!("CARGO_PKG_VERSION")),
+    })
+}
+
+/// A newer version, with nothing to download.
+fn told(body: &str, current: &str) -> Option<Release> {
+    let body: Value = serde_json::from_str(body).ok()?;
+    let version = body["tag_name"].as_str()?;
+    if !is_newer(version, current) {
+        return None;
+    }
+    let notes = body["body"].as_str().unwrap_or_default();
+    Some(Release {
+        version: bare(version).into(),
+        notes: notes.chars().take(4000).collect::<String>().trim().into(),
+        url: String::new(),
+        sha256: String::new(),
+    })
 }
 
 fn read(body: &str, current: &str) -> Option<Release> {
@@ -204,6 +216,14 @@ mod tests {
             { "name": PACKAGE, "browser_download_url": url, "digest": digest },
         ]})
         .to_string()
+    }
+
+    #[test]
+    fn a_newer_version_is_told_of_without_anything_to_download() {
+        let body = r#"{ "tag_name": "v9.0.0", "body": " Baru ", "assets": [] }"#;
+        let found = told(body, "0.8.0").unwrap();
+        assert_eq!((found.version.as_str(), found.url.as_str()), ("9.0.0", ""));
+        assert!(told(body, "9.0.0").is_none());
     }
 
     #[test]
