@@ -10,7 +10,9 @@ use openh264::formats::{YUVBuffer, YUVSource};
 /// Pictures per second, as the phones send them.
 pub const PACE: u32 = 15;
 /// Bits per second. Enough for a face at 640 by 480, and little enough for mobile data.
-const RATE: u32 = 800_000;
+pub const RATE: u32 = 800_000;
+/// The same for a screen, which is larger and has to stay readable.
+pub const SCREEN_RATE: u32 = 1_500_000;
 /// Pictures until a whole one is sent without being asked for: ten seconds.
 const WHOLE: u32 = PACE * 10;
 /// No picture of a call is larger, coded or not.
@@ -31,10 +33,10 @@ pub struct Encoder {
 }
 
 impl Encoder {
-    /// For pictures of this size; both sides must be even.
-    pub fn new(size: (u32, u32)) -> Result<Self> {
+    /// For pictures of this size, both sides even, with so many bits per second.
+    pub fn new(size: (u32, u32), rate: u32) -> Result<Self> {
         let config = EncoderConfig::new()
-            .bitrate(BitRate::from_bps(RATE))
+            .bitrate(BitRate::from_bps(rate))
             .max_frame_rate(FrameRate::from_hz(PACE as f32))
             .rate_control_mode(RateControlMode::Bitrate)
             .usage_type(UsageType::CameraVideoRealTime)
@@ -123,7 +125,7 @@ mod tests {
     fn a_video_survives_the_way_there_and_back() {
         let size = (640, 360);
         let rgb: Vec<u8> = [200, 40, 60].repeat((size.0 * size.1) as usize);
-        let mut encoder = Encoder::new(size).unwrap();
+        let mut encoder = Encoder::new(size, RATE).unwrap();
         let mut decoder = Decoder::new().unwrap();
         for i in 0..5 {
             let units = encoder

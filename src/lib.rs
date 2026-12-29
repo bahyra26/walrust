@@ -8,6 +8,7 @@ pub mod backend;
 #[cfg_attr(target_os = "linux", path = "linux/camera.rs")]
 pub mod camera;
 mod chime;
+pub mod chorus;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
 pub mod devices;
 pub mod emoji;
@@ -32,6 +33,8 @@ pub mod pdf;
 pub mod place;
 #[cfg(windows)]
 pub mod plain;
+#[cfg_attr(target_os = "linux", path = "linux/screen.rs")]
+pub mod screen;
 #[cfg_attr(target_os = "linux", path = "linux/single.rs")]
 pub mod single;
 pub mod sticker;

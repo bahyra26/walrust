@@ -3,8 +3,8 @@ use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::sync::OnceLock;
 use windows::Win32::Media::MediaFoundation::{
-    CLSID_MSH264DecoderMFT, CLSID_MSH264EncoderMFT, CODECAPI_AVEncCommonMeanBitRate,
-    CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVGOPSize,
+    CLSID_MSH264DecoderMFT, CLSID_MSH264EncoderMFT, CODECAPI_AVDecNumWorkerThreads,
+    CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVGOPSize,
     CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode, ICodecAPI, IMFMediaBuffer,
     IMFMediaType, IMFSample, IMFTransform, MF_E_TRANSFORM_NEED_MORE_INPUT,
     MF_E_TRANSFORM_STREAM_CHANGE, MF_LOW_LATENCY, MF_MT_AVG_BITRATE, MF_MT_DEFAULT_STRIDE,
@@ -29,7 +29,9 @@ use windows::core::{Error, GUID, HRESULT, Interface, PCSTR, s, w};
 /// Pictures per second, as the phones send them.
 pub const PACE: u32 = 15;
 /// Bits per second. Enough for a face at 640 by 480, and little enough for mobile data.
-const RATE: u32 = 800_000;
+pub const RATE: u32 = 800_000;
+/// The same for a screen: fine letters in a larger picture, which seldom moves.
+pub const SCREEN_RATE: u32 = 1_500_000;
 /// Pictures until a whole one is sent without being asked for: ten seconds.
 const WHOLE: u32 = PACE * 10;
 /// No picture of a call is larger, coded or not.
@@ -224,8 +226,8 @@ pub struct Encoder {
 }
 
 impl Encoder {
-    /// For pictures of this size; both sides must be even.
-    pub fn new(size: (u32, u32)) -> Result<Self> {
+    /// For pictures of this size, both sides even, with so many bits per second.
+    pub fn new(size: (u32, u32), rate: u32) -> Result<Self> {
         let machine = Machine::new(&CLSID_MSH264EncoderMFT)?;
         let settings: ICodecAPI = machine.transform.cast()?;
         let describe = |format: &GUID| -> Result<IMFMediaType> {
@@ -242,12 +244,12 @@ impl Encoder {
         let coded = describe(&MFVideoFormat_H264)?;
         // SAFETY: plain calls, in the order that Windows asks for.
         let header = unsafe {
-            coded.SetUINT32(&MF_MT_AVG_BITRATE, RATE)?;
+            coded.SetUINT32(&MF_MT_AVG_BITRATE, rate)?;
             let profile = eAVEncH264VProfile_ConstrainedBase.0 as u32;
             coded.SetUINT32(&MF_MT_MPEG2_PROFILE, profile)?;
             let mode = eAVEncCommonRateControlMode_CBR.0 as u32;
             settings.SetValue(&CODECAPI_AVEncCommonRateControlMode, &VARIANT::from(mode))?;
-            settings.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(RATE))?;
+            settings.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(rate))?;
             settings.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(WHOLE))?;
             // Otherwise it holds pictures back to look ahead.
             settings.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true))?;
@@ -336,6 +338,9 @@ impl Decoder {
             // Otherwise it waits for some pictures before it shows the first one.
             let attributes = machine.transform.GetAttributes()?;
             let _ = attributes.SetUINT32(&MF_LOW_LATENCY, 1);
+            // Usually it takes a thread for each core, and memory for each of them. These
+            // pictures are small, and in a call with several people there are many decoders.
+            let _ = attributes.SetUINT32(&CODECAPI_AVDecNumWorkerThreads, 1);
             machine.transform.SetInputType(0, &coded, 0)?;
         }
         let mut decoder = Self {
@@ -428,7 +433,7 @@ mod tests {
         // 360 is no multiple of 16, so the decoder has lines that must not be seen.
         let size = (640, 360);
         // Editions of Windows without media cannot do it.
-        let (Ok(mut encoder), Ok(mut decoder)) = (Encoder::new(size), Decoder::new()) else {
+        let (Ok(mut encoder), Ok(mut decoder)) = (Encoder::new(size, RATE), Decoder::new()) else {
             return eprintln!("no H.264 here");
         };
         let mut shown = 0;

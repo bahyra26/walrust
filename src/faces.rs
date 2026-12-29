@@ -1,17 +1,19 @@
-//! The two pictures of a video call: our camera on its way out, and the other side on its way
-//! to the screen. Neither is ever written to a file.
+//! The pictures of a video call: our camera or screen on its way out, and the others on their
+//! way to the window. None is ever written to a file.
 use crate::camera::Camera;
 use crate::film::Latest;
-use crate::h264::{Decoder, Encoder, PACE};
-use crate::model::Picture;
+use crate::h264::{Decoder, Encoder, PACE, RATE, SCREEN_RATE};
+use crate::model::{Picture, Target};
+use crate::screen::{self, Capture};
 use image::RgbImage;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use whatsapp_rust::async_channel::{Receiver, Sender, TrySendError, bounded};
 use whatsapp_rust::voip::VideoFrame;
 
-/// Longest side of what is sent.
+/// Longest side of what the camera sends.
 const SIDE: u32 = 640;
 /// Coded pictures that wait to be sent; more would only make them late.
 const WAITING: usize = 4;
@@ -22,7 +24,60 @@ const ARRIVING: usize = 60;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Faces {
     pub mine: Latest,
+    /// The other side, if there is only one.
     pub theirs: Latest,
+    pub crowd: Crowd,
+}
+
+/// The pictures of a call with several people. Only those that somebody looks at are made:
+/// the others would take as much work and memory for nothing.
+#[derive(Clone, Default)]
+pub struct Crowd(Arc<Mutex<HashMap<String, Latest>>>);
+
+/// Two are equal if they are the same place.
+impl PartialEq for Crowd {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Crowd {}
+
+impl std::fmt::Debug for Crowd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Crowd")
+    }
+}
+
+impl Crowd {
+    fn places(&self) -> MutexGuard<'_, HashMap<String, Latest>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// These people are on the screen from now on, and nobody else.
+    pub fn look_at(&self, who: &[String]) {
+        let mut places = self.places();
+        places.retain(|id, _| who.contains(id));
+        for id in who {
+            if !places.contains_key(id) {
+                places.insert(id.clone(), Latest::default());
+            }
+        }
+    }
+
+    /// Where the pictures of somebody go, if they are looked at.
+    pub fn place(&self, who: &str) -> Option<Latest> {
+        self.places().get(who).cloned()
+    }
+
+    /// Everything new.
+    pub fn take(&self) -> Vec<(String, Picture)> {
+        let places = self.places();
+        let new = places
+            .iter()
+            .map(|(id, latest)| Some((id.clone(), latest.take()?)));
+        new.flatten().collect()
+    }
 }
 
 #[derive(Default)]
@@ -30,74 +85,117 @@ struct Shared {
     stop: AtomicBool,
     /// The other side needs a whole picture to go on.
     whole: AtomicBool,
+    /// Something else is shown now: nothing of what was before is sent again.
+    changed: AtomicBool,
 }
 
-type Slot = Arc<Mutex<Option<Camera>>>;
+/// What our side shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    /// The one chosen in the settings.
+    Webcam(i32),
+    Screen(Target),
+}
 
-fn held(slot: &Slot) -> MutexGuard<'_, Option<Camera>> {
+enum Source {
+    Camera(Camera),
+    Screen(Capture),
+}
+
+/// A picture to send.
+struct Seen {
+    picture: RgbImage,
+    screen: bool,
+}
+
+impl Source {
+    fn take(&self) -> Option<Seen> {
+        let (picture, screen) = match self {
+            Self::Camera(camera) => (camera.take(), false),
+            Self::Screen(capture) => (capture.take(), true),
+        };
+        picture.map(|picture| Seen { picture, screen })
+    }
+}
+
+type Slot = Arc<Mutex<Option<Source>>>;
+
+fn held(slot: &Slot) -> MutexGuard<'_, Option<Source>> {
     slot.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Our camera, coded for the call. It turns off once this is dropped.
+/// Our camera or screen, coded for the call. It turns off once this is dropped.
 pub struct Eye {
     shared: Arc<Shared>,
-    /// Changes when another one is chosen, while what is sent goes on.
-    camera: Slot,
-    turn_on: Box<dyn Fn(i32) -> Camera + Send + Sync>,
+    /// Changes when something else is chosen, while what is sent goes on.
+    source: Slot,
+    turn_on: Box<dyn Fn(View) -> Source + Send + Sync>,
 }
 
 impl Drop for Eye {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
-        *held(&self.camera) = None;
+        *held(&self.source) = None;
     }
 }
 
 impl Eye {
-    /// `tell` is called when `mine` has a new picture, and `failed` if there is no camera or
-    /// Windows cannot code its pictures.
+    /// `tell` is called when `mine` has a new picture, and `failed` if there is nothing to show
+    /// any more or Windows cannot code it; it gets whether that was our screen.
     pub fn open(
-        webcam: i32,
+        view: View,
         mine: Latest,
         tell: impl Fn() + Send + Sync + Clone + 'static,
-        failed: impl Fn() + Send + Sync + Clone + 'static,
+        failed: impl Fn(bool) + Send + Sync + Clone + 'static,
     ) -> (Self, Receiver<Vec<u8>>) {
         let without = failed.clone();
-        let turn_on = move |webcam| {
+        let shares = Arc::new(AtomicBool::default());
+        let own = shares.clone();
+        let turn_on = move |view| {
+            let screen = matches!(view, View::Screen(_));
+            own.store(screen, Ordering::Relaxed);
             let (mine, tell, without) = (mine.clone(), tell.clone(), without.clone());
-            Camera::for_call(webcam, move |seen| match seen {
+            let show = move |seen| match seen {
                 Some(mut picture) => {
-                    mirror(&mut picture);
+                    if !screen {
+                        mirror(&mut picture);
+                    }
                     if mine.put(picture) {
                         tell();
                     }
                 }
-                None => without(),
-            })
+                None => without(screen),
+            };
+            match view {
+                View::Webcam(webcam) => Source::Camera(Camera::for_call(webcam, show)),
+                View::Screen(target) => Source::Screen(Capture::start(target, show)),
+            }
         };
-        let camera: Slot = Arc::new(Mutex::new(Some(turn_on(webcam))));
-        let own = camera.clone();
-        let see = move || held(&own).as_ref().and_then(Camera::take);
+        let source: Slot = Arc::new(Mutex::new(Some(turn_on(view))));
+        let own = source.clone();
+        let see = move || held(&own).as_ref().and_then(Source::take);
+        let failed = move || failed(shares.load(Ordering::Relaxed));
         let (shared, coded) = Self::watch(see, failed);
         let eye = Self {
             shared,
-            camera,
+            source,
             turn_on: Box::new(turn_on),
         };
         (eye, coded)
     }
 
-    /// Another camera from now on.
-    pub fn see_with(&self, webcam: i32) {
-        let mut camera = held(&self.camera);
+    /// Something else from now on.
+    pub fn see_with(&self, view: View) {
+        let mut source = held(&self.source);
         // Off first: it could be the same one.
-        *camera = None;
-        *camera = Some((self.turn_on)(webcam));
+        *source = None;
+        self.shared.changed.store(true, Ordering::Relaxed);
+        *source = Some((self.turn_on)(view));
     }
 
     /// Separate from the camera, so that it can be tested without one.
     fn watch(
-        see: impl Fn() -> Option<RgbImage> + Send + 'static,
+        see: impl Fn() -> Option<Seen> + Send + 'static,
         failed: impl Fn() + Send + 'static,
     ) -> (Arc<Shared>, Receiver<Vec<u8>>) {
         let shared = Arc::new(Shared::default());
@@ -120,33 +218,49 @@ impl Eye {
     }
 }
 
+struct Coder {
+    screen: bool,
+    size: (u32, u32),
+    encoder: Encoder,
+}
+
 fn send(
     shared: &Shared,
-    see: &impl Fn() -> Option<RgbImage>,
+    see: &impl Fn() -> Option<Seen>,
     out: &Sender<Vec<u8>>,
 ) -> crate::h264::Result<()> {
     let each = Duration::from_secs(1) / PACE;
     let mut next = Instant::now();
-    let mut coder: Option<((u32, u32), Encoder)> = None;
+    let mut coder: Option<Coder> = None;
     let mut latest = vec![];
     while !shared.stop.load(Ordering::Relaxed) {
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
         // The call counts pictures as time, so one that is late is not made up for.
         next = (next + each).max(Instant::now());
-        if let Some(image) = see() {
-            // The size stays what it was: a camera does not change it.
+        if shared.changed.swap(false, Ordering::Relaxed) {
+            coder = None;
+        }
+        if let Some(Seen { picture, screen }) = see() {
+            let side = if screen { screen::SIDE } else { SIDE };
             let size = match &coder {
-                Some((size, _)) => *size,
-                None => {
-                    let size = coded_size(image.dimensions());
-                    coder = Some((size, Encoder::new(size)?));
-                    size
-                }
+                // A camera keeps its size, but a window that is shown can change it.
+                Some(known) if !known.screen && !screen => known.size,
+                _ => coded_size(picture.dimensions(), side),
             };
-            latest = pixels::nv12_of_rgb(&smaller(&image, size), size);
+            if !matches!(&coder, Some(known) if (known.screen, known.size) == (screen, size)) {
+                // The old one goes first, so that there are never two.
+                drop(coder.take());
+                let rate = if screen { SCREEN_RATE } else { RATE };
+                coder = Some(Coder {
+                    screen,
+                    size,
+                    encoder: Encoder::new(size, rate)?,
+                });
+            }
+            latest = pixels::nv12_of_rgb(&smaller(&picture, size), size);
         }
         // A camera that is slower than the call shows its last picture again.
-        let Some((_, encoder)) = &mut coder else {
+        let Some(Coder { encoder, .. }) = &mut coder else {
             continue;
         };
         let whole = shared.whole.swap(false, Ordering::Relaxed);
@@ -162,11 +276,11 @@ fn send(
     Ok(())
 }
 
-/// The same shape with both sides even.
-fn coded_size(camera: (u32, u32)) -> (u32, u32) {
-    let (width, height) = match camera.0.max(camera.1) > SIDE {
-        true => pixels::fitting(camera, (SIDE, SIDE)),
-        false => camera,
+/// The same shape with both sides even, and none longer than `most`.
+fn coded_size(from: (u32, u32), most: u32) -> (u32, u32) {
+    let (width, height) = match from.0.max(from.1) > most {
+        true => pixels::fitting(from, (most, most)),
+        false => from,
     };
     ((width & !1).max(2), (height & !1).max(2))
 }
@@ -187,39 +301,104 @@ fn mirror(picture: &mut Picture) {
     }
 }
 
-/// Where the call puts what it gets from the other side. `tell` is called when `theirs` has a
-/// new picture, and `lost` when one is needed that does not build on others.
+/// Says something to whoever opened a [`screen`].
+type Word = Arc<dyn Fn() + Send + Sync>;
+
+/// Where the call puts what it gets from the others. `tell` is called when `faces` has a new
+/// picture, and `lost` when one is needed that does not build on others.
 pub fn screen(
-    theirs: Latest,
-    tell: impl Fn() + Send + 'static,
-    lost: impl Fn() + Send + 'static,
+    faces: &Faces,
+    tell: impl Fn() + Send + Sync + 'static,
+    lost: impl Fn() + Send + Sync + 'static,
 ) -> Sender<VideoFrame> {
     let (coded, arriving) = bounded(ARRIVING);
+    let (theirs, crowd) = (faces.theirs.clone(), faces.crowd.clone());
+    let (tell, lost): (Word, Word) = (Arc::new(tell), Arc::new(lost));
     let started = std::thread::Builder::new()
         .name("face".into())
-        .spawn(move || show(&arriving, &theirs, &tell, &lost));
+        .spawn(move || show_all(&arriving, theirs, &crowd, &tell, &lost));
     // Without a thread there is no picture, but still the sound.
     drop(started);
     coded
 }
 
-fn show(arriving: &Receiver<VideoFrame>, theirs: &Latest, tell: &impl Fn(), lost: &impl Fn()) {
-    let mut decoder = None;
+fn show_all(
+    arriving: &Receiver<VideoFrame>,
+    theirs: Latest,
+    crowd: &Crowd,
+    tell: &Word,
+    lost: &Word,
+) {
+    let mut other = Screen::new(theirs, tell.clone(), lost.clone());
+    // Each has a thread of its own, or a full call would be too much for one.
+    let mut screens: HashMap<String, (Latest, Sender<VideoFrame>)> = HashMap::new();
     while let Ok(frame) = arriving.recv_blocking() {
-        if decoder.is_none() {
-            if !frame.keyframe {
-                lost();
-                continue;
+        let Some(who) = frame.sender.as_ref().map(|who| who.to_non_ad_string()) else {
+            // Late ones are only needed for those after them.
+            if other.show(&frame, arriving.is_empty()).is_none() {
+                return;
             }
-            decoder = Decoder::new().ok();
+            continue;
+        };
+        // Whoever is not looked at any more gives everything back.
+        screens.retain(|who, (latest, _)| crowd.place(who).as_ref() == Some(latest));
+        let Some(place) = crowd.place(&who) else {
+            continue;
+        };
+        let (_, screen) = screens.entry(who.clone()).or_insert_with(|| {
+            let (coded, arriving) = bounded::<VideoFrame>(ARRIVING);
+            let (latest, tell, lost) = (place.clone(), tell.clone(), lost.clone());
+            let thread = std::thread::Builder::new().name("face".into());
+            drop(thread.spawn(move || {
+                let mut screen = Screen::new(latest, tell, lost);
+                while let Ok(frame) = arriving.recv_blocking() {
+                    if screen.show(&frame, arriving.is_empty()).is_none() {
+                        break;
+                    }
+                }
+            }));
+            (place, coded)
+        });
+        // This PC is too slow for them. The next ones build on what is missing now, so it
+        // begins anew.
+        if screen.try_send(frame).is_err() {
+            screens.remove(&who);
         }
-        let Some(known) = &mut decoder else { return };
+    }
+}
+
+/// Decodes the video of one person. It belongs to the thread that made its first picture.
+struct Screen {
+    latest: Latest,
+    tell: Word,
+    lost: Word,
+    decoder: Option<Decoder>,
+}
+
+impl Screen {
+    fn new(latest: Latest, tell: Word, lost: Word) -> Self {
+        Self {
+            latest,
+            tell,
+            lost,
+            decoder: None,
+        }
+    }
+
+    /// `None` if this PC cannot show videos. Without `seen` it is only remembered.
+    fn show(&mut self, frame: &VideoFrame, seen: bool) -> Option<()> {
+        if self.decoder.is_none() {
+            if !frame.keyframe {
+                (self.lost)();
+                return Some(());
+            }
+            self.decoder = Decoder::new().ok();
+        }
         // Clockwise; the call counts the other way.
         let turns = (4 - frame.orientation % 4) % 4;
-        // Late ones are only needed for those after them.
-        match known.decode(&frame.data, turns, arriving.is_empty()) {
+        match self.decoder.as_mut()?.decode(&frame.data, turns, seen) {
             Ok(Some(((width, height), rgb))) => {
-                let new = theirs.put(Picture {
+                let new = self.latest.put(Picture {
                     row: 0,
                     width,
                     height,
@@ -228,15 +407,16 @@ fn show(arriving: &Receiver<VideoFrame>, theirs: &Latest, tell: &impl Fn(), lost
                     full: true,
                 });
                 if new {
-                    tell();
+                    (self.tell)();
                 }
             }
             Ok(None) => {}
             Err(_) => {
-                decoder = None;
-                lost();
+                self.decoder = None;
+                (self.lost)();
             }
         }
+        Some(())
     }
 }
 
@@ -244,23 +424,123 @@ fn show(arriving: &Receiver<VideoFrame>, theirs: &Latest, tell: &impl Fn(), lost
 mod tests {
     use super::*;
 
+    fn plain(size: (u32, u32), colour: [u8; 3], screen: bool) -> Seen {
+        let picture = RgbImage::from_pixel(size.0, size.1, image::Rgb(colour));
+        Seen { picture, screen }
+    }
+
+    /// One coded picture of this colour, from somebody in a group.
+    fn coded(who: &str, colour: [u8; 3]) -> VideoFrame {
+        let size = (320, 240);
+        let picture = plain(size, colour, false).picture;
+        let nv12 = pixels::nv12_of_rgb(&picture, size);
+        let mut encoder = Encoder::new(size, RATE).unwrap();
+        let unit = std::iter::repeat_with(|| encoder.encode(&nv12, true).unwrap());
+        let unit = unit.take(5).flatten().next().unwrap();
+        let frame = VideoFrame::builder().data(unit).orientation(0);
+        let frame = frame.keyframe(true).timestamp(0).generation(0);
+        frame.sender(who.parse().unwrap()).build()
+    }
+
+    fn close(a: u8, b: u8) -> bool {
+        a.abs_diff(b) < 12
+    }
+
+    #[test]
+    fn everybody_has_a_picture_of_their_own_and_only_while_looked_at() {
+        if Encoder::new((64, 64), RATE).is_err() {
+            return eprintln!("no H.264 here");
+        }
+        let faces = Faces::default();
+        let (told, tells) = std::sync::mpsc::channel();
+        let sink = screen(&faces, move || told.send(()).unwrap_or_default(), || {});
+        let wait = || tells.recv_timeout(Duration::from_secs(5));
+        let (rani, budi) = ("111@lid", "222@lid");
+        let (red, blue) = (coded(rani, [200, 40, 60]), coded(budi, [40, 60, 200]));
+        faces.crowd.look_at(&[rani.into(), budi.into()]);
+        sink.send_blocking(red.clone()).unwrap();
+        sink.send_blocking(blue.clone()).unwrap();
+        wait().unwrap();
+        wait().unwrap();
+        let mut seen = faces.crowd.take();
+        seen.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!((seen[0].0.as_str(), seen[1].0.as_str()), (rani, budi));
+        assert!(close(seen[0].1.rgb[0], 200) && close(seen[0].1.rgb[2], 60));
+        assert!(close(seen[1].1.rgb[0], 40) && close(seen[1].1.rgb[2], 200));
+        // On another page now: nothing is made for the first one.
+        faces.crowd.look_at(&[budi.into()]);
+        sink.send_blocking(red).unwrap();
+        sink.send_blocking(blue).unwrap();
+        wait().unwrap();
+        let seen = faces.crowd.take();
+        assert_eq!((seen.len(), seen[0].0.as_str()), (1, budi));
+        assert!(faces.theirs.take().is_none());
+        // The threads end with the call.
+        drop(sink);
+        let end = tells.recv_timeout(Duration::from_secs(5));
+        assert_eq!(end, Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
+    }
+
+    #[test]
+    fn nothing_of_the_screen_is_sent_once_the_camera_is_back() {
+        if Encoder::new((64, 64), RATE).is_err() {
+            return eprintln!("no H.264 here");
+        }
+        // What is shown, and whether there is a picture of it.
+        let shown = Arc::new(Mutex::new(Some(true)));
+        let own = shared_view(&shown);
+        let (eye, coded) = Eye::watch(own, || panic!("it works"));
+        let wide = |unit: Vec<u8>| {
+            let mut decoder = Decoder::new().unwrap();
+            let mut seen = decoder.decode(&unit, 0, true).unwrap();
+            // Some give the first picture only after the second.
+            if seen.is_none() {
+                seen = decoder.decode(&unit, 0, true).unwrap();
+            }
+            seen.map(|((width, _), _)| width)
+        };
+        assert_eq!(wide(coded.recv_blocking().unwrap()), Some(1280));
+        *shown.lock().unwrap() = None;
+        eye.changed.store(true, Ordering::Relaxed);
+        // One that was on its way may still come, then nothing.
+        std::thread::sleep(Duration::from_millis(300));
+        while coded.try_recv().is_ok() {}
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(coded.try_recv().is_err());
+        *shown.lock().unwrap() = Some(false);
+        assert_eq!(wide(coded.recv_blocking().unwrap()), Some(320));
+        eye.stop.store(true, Ordering::Relaxed);
+    }
+
+    fn shared_view(
+        shown: &Arc<Mutex<Option<bool>>>,
+    ) -> impl Fn() -> Option<Seen> + Send + 'static + use<> {
+        let shown = shown.clone();
+        move || {
+            shown.lock().unwrap().map(|screen| {
+                let size = if screen { (2560, 1440) } else { (320, 240) };
+                plain(size, [90, 90, 90], screen)
+            })
+        }
+    }
+
     #[test]
     fn what_the_camera_sees_arrives_on_the_other_side() {
-        assert_eq!(coded_size((1280, 720)), (640, 360));
-        assert_eq!(coded_size((321, 241)), (320, 240));
-        assert_eq!(coded_size((1, 9000)), (2, 640));
-        if Encoder::new((64, 64)).is_err() {
+        assert_eq!(coded_size((1280, 720), SIDE), (640, 360));
+        assert_eq!(coded_size((321, 241), SIDE), (320, 240));
+        assert_eq!(coded_size((1, 9000), SIDE), (2, 640));
+        if Encoder::new((64, 64), RATE).is_err() {
             return eprintln!("no H.264 here");
         }
         let (eye, coded) = Eye::watch(
-            || Some(RgbImage::from_pixel(320, 240, image::Rgb([200, 40, 60]))),
+            || Some(plain((320, 240), [200, 40, 60], false)),
             || panic!("it works"),
         );
-        let theirs = Latest::default();
+        let faces = Faces::default();
         let (told, tells) = std::sync::mpsc::channel();
         let (asked, asks) = std::sync::mpsc::channel();
         let sink = screen(
-            theirs.clone(),
+            &faces,
             move || told.send(()).unwrap_or_default(),
             move || asked.send(()).unwrap_or_default(),
         );
@@ -274,7 +554,7 @@ mod tests {
         asks.recv_timeout(Duration::from_secs(5)).unwrap();
         sink.send_blocking(frame(first, true)).unwrap();
         tells.recv_timeout(Duration::from_secs(5)).unwrap();
-        let seen = theirs.take().unwrap();
+        let seen = faces.theirs.take().unwrap();
         assert_eq!((seen.width, seen.height), (240, 320));
         assert!(seen.rgb[0].abs_diff(200) < 8 && seen.rgb[1].abs_diff(40) < 8);
         // One is asked for in the middle, and comes.

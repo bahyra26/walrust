@@ -316,18 +316,23 @@ pub struct Line {
 impl Line {
     /// `None` without a microphone or a speaker. Those chosen are given as in the settings.
     pub fn open(mic: i32, speaker: i32) -> Option<Self> {
+        let mut line = Self::unplugged();
+        (line.hear_with(mic) && line.speak_with(speaker)).then_some(line)
+    }
+
+    /// Hears and says nothing yet.
+    pub(crate) fn unplugged() -> Self {
         // Late sound is worth nothing, so little is kept.
         let (ear, heard) = async_channel::bounded(4);
         let (said, mouth) = async_channel::bounded(8);
-        let mut line = Self {
+        Self {
             heard,
             said,
             ear,
             mouth,
             deaf: Default::default(),
             mute: Default::default(),
-        };
-        (line.hear_with(mic) && line.speak_with(speaker)).then_some(line)
+        }
     }
 
     /// This microphone from now on; false if there is none at all.
@@ -890,16 +895,7 @@ mod tests {
     #[test]
     #[ignore = "needs a speaker"]
     fn the_speaker_can_be_changed_while_somebody_speaks() {
-        let (ear, heard) = async_channel::bounded(4);
-        let (said, mouth) = async_channel::bounded(8);
-        let mut line = Line {
-            heard,
-            said,
-            ear,
-            mouth,
-            deaf: Default::default(),
-            mute: Default::default(),
-        };
+        let mut line = Line::unplugged();
         let speakers = crate::devices::all().speakers;
         let first = speakers.first().expect("a speaker").id;
         // The usual one, one of the list, and one that is not plugged in.
