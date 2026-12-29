@@ -30,28 +30,21 @@ export component Round inherits Rectangle {
     Icon { width: 20px; height: 20px; commands: root.icon; stroke: root.ink; }
 }
 
-component Mute inherits Round {
+export component Mute inherits Round {
     property <bool> muted: Bridge.call.muted;
     label: root.muted ? @tr("Nyalakan mikrofon") : @tr("Matikan mikrofon");
     icon: root.muted ? Glyphs.mic-off : Glyphs.mic;
     clicked => { Bridge.mute-call(!root.muted); }
 }
 
-component Film inherits Round {
+export component Film inherits Round {
     property <bool> on: Bridge.call.camera;
     label: root.on ? @tr("Matikan kamera") : @tr("Nyalakan kamera");
     icon: root.on ? Glyphs.film : Glyphs.film + " M 2.5 3.5 L 21 20.5";
     clicked => { Bridge.film(!root.on); }
 }
 
-component Share inherits Round {
-    property <bool> on: Bridge.call.sharing;
-    label: root.on ? @tr("Berhenti membagikan layar") : @tr("Bagikan layar");
-    icon: "M 3 5 H 21 V 17 H 3 Z M 8 21 H 16 M 12 14 V 8 M 9 11 L 12 8 L 15 11";
-    clicked => { Bridge.share(!root.on); }
-}
-
-component HangUp inherits Round {
+export component HangUp inherits Round {
     label: Bridge.call.stage == 0 ? @tr("Tolak") : @tr("Akhiri panggilan");
     fill: #c4314b;
     icon: Glyphs.hang-up;
@@ -75,14 +68,16 @@ export global CallTime {
     out property <string> state: Bridge.call.stage == 0 ? Bridge.call.what
         : Bridge.call.stage == 1 ? @tr("Menelepon…")
         : Bridge.call.stage == 2 ? @tr("Berdering…")
-        : Bridge.call.stage == 3 ? @tr("Menyambungkan…")
+        : Bridge.call.stage == 3 ? (Bridge.call.lobby ? @tr("Menunggu diizinkan masuk…") : Bridge.call.link != "" ? @tr("Menunggu orang lain bergabung…") : @tr("Menyambungkan…"))
         : floor(root.seconds / 60) + "." + (mod(root.seconds, 60) < 10 ? "0" : "") + mod(root.seconds, 60);
 }
 
 // A call that rings or goes on. Chatting is still possible below it.
 export component CallCard inherits Rectangle {
     property <CallView> call: Bridge.call;
-    height: root.call.asks ? 116px : 72px;
+    // Something is to be decided, or not to be forgotten.
+    property <bool> second: root.call.asks || root.call.shares || Bridge.call-waiting.length > 0;
+    height: root.second ? 116px : 72px;
     border-radius: 18px;
     background: Theme.panel;
     border-width: 1px;
@@ -92,7 +87,7 @@ export component CallCard inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: root.call.name + ", " + CallTime.state;
     TouchArea {
-        enabled: root.call.video && root.call.stage > 0;
+        enabled: (root.call.video || root.call.group) && root.call.stage > 0;
         mouse-cursor: self.enabled ? pointer : default;
         clicked => { Bridge.call-small = false; }
     }
@@ -115,15 +110,17 @@ export component CallCard inherits Rectangle {
                 alignment: center;
                 spacing: 2px;
                 Text { text: root.call.name; color: Theme.ink; font-size: 15px; font-weight: 600; overflow: elide; }
-                Text { text: root.call.stage == 0 && !root.call.can-answer ? CallTime.state + @tr(". Angkat di HP.") : root.call.stage == 4 ? CallTime.state + @tr(" · Terenkripsi end-to-end") : CallTime.state; color: Theme.muted; font-size: 13px; overflow: elide; }
+                Text { text: root.call.stage == 0 && !root.call.can-answer ? CallTime.state + @tr(". Angkat di HP.") : root.call.stage == 4 && root.call.group ? @tr("{0} · {1} orang", CallTime.state, root.call.there + 1) : root.call.stage == 4 ? CallTime.state + @tr(" · Terenkripsi end-to-end") : CallTime.state; color: Theme.muted; font-size: 13px; overflow: elide; }
             }
             VerticalLayout {
                 alignment: center;
                 HorizontalLayout {
                     spacing: 8px;
+                    if root.call.stage == 4 && !root.call.group && root.width >= 420px: VerticalLayout { alignment: center; IconButton { label: @tr("Tambah orang"); icon: Glyphs.add-person; clicked => { Bridge.call-more(); } } }
                     if root.call.stage == 4: VerticalLayout { alignment: center; IconButton { label: @tr("Mikrofon, speaker, dan kamera"); icon: Glyphs.gear; clicked => { Bridge.devices-open = true; } } }
                     if root.call.stage == 4: Mute { fill: root.call.muted ? Theme.ink : Theme.field; ink: root.call.muted ? Theme.panel : Theme.ink; }
-                    if root.call.stage == 4 || root.call.camera: Film { fill: Theme.field; ink: Theme.ink; }
+                    // One without video cannot get any once there are several people.
+                    if (root.call.stage == 4 || root.call.camera) && !root.call.shares && (root.call.video || !root.call.group): Film { fill: Theme.field; ink: Theme.ink; }
                     if root.call.stage == 0 && root.call.can-answer: Round { label: root.call.video ? @tr("Angkat tanpa kamera") : @tr("Angkat"); fill: #14804a; icon: Glyphs.phone; clicked => { Bridge.answer-call(false); } }
                     if root.call.stage == 0 && root.call.can-answer && root.call.video: Round { label: @tr("Angkat dengan kamera"); fill: #14804a; icon: Glyphs.film; clicked => { Bridge.answer-call(true); } }
                     HangUp { }
@@ -131,6 +128,18 @@ export component CallCard inherits Rectangle {
             }
         }
         if root.call.asks: Question { height: 36px; }
+        if !root.call.asks && root.call.shares: HorizontalLayout {
+            height: 36px;
+            spacing: 8px;
+            Text { horizontal-stretch: 1; min-width: 60px; text: @tr("Layarmu sedang dibagikan"); color: Theme.danger; font-size: 13.5px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            TextButton { label: @tr("Berhenti"); fill: Theme.danger; ink: Theme.dark ? #2b0804 : white; clicked => { Bridge.share-screen(-1); } }
+        }
+        if !root.call.asks && !root.call.shares && Bridge.call-waiting.length > 0: HorizontalLayout {
+            height: 36px;
+            spacing: 8px;
+            Text { horizontal-stretch: 1; min-width: 60px; text: @tr("{} orang menunggu izin masuk", Bridge.call-waiting.length); color: Theme.ink; font-size: 13.5px; vertical-alignment: center; overflow: elide; }
+            TextButton { label: @tr("Lihat"); clicked => { Bridge.callers-open = true; Bridge.call-small = false; } }
+        }
     }
 }
 
@@ -142,8 +151,9 @@ export component CallPage inherits Rectangle {
     accessible-label: @tr("Panggilan video") + ", " + root.call.name;
     init => { keys.focus(); }
     // Once a question above it is answered, keys must not go to the chat behind it.
-    property <int> refocus: Theme.refocus * 2 + (Bridge.asking == 0 && !Bridge.devices-open ? 0 : 1);
-    changed refocus => { if Bridge.asking == 0 && !Bridge.devices-open { keys.focus(); } }
+    property <bool> covered: Bridge.asking > 0 || Bridge.devices-open || Bridge.pick-open;
+    property <int> refocus: Theme.refocus * 2 + (root.covered ? 1 : 0);
+    changed refocus => { if !root.covered { keys.focus(); } }
     TouchArea { }
     keys := FocusScope {
         key-pressed(e) => {
@@ -176,6 +186,7 @@ export component CallPage inherits Rectangle {
                 Text { text: root.call.stage == 4 ? CallTime.state + @tr(" · Terenkripsi end-to-end") : CallTime.state; color: #ffffffb0; font-size: 12.5px; overflow: elide; }
             }
             IconButton { label: @tr("Mikrofon, speaker, dan kamera"); tint: white; icon: Glyphs.gear; clicked => { Bridge.devices-open = true; } }
+            if root.call.stage == 4: IconButton { label: @tr("Tambah orang"); tint: white; icon: Glyphs.add-person; clicked => { Bridge.call-more(); } }
             if root.call.stage == 4: IconButton { label: @tr("Jendela kecil di atas aplikasi lain"); tint: white; icon: Glyphs.small; clicked => { Bridge.open-mini(); } }
             IconButton { label: @tr("Perkecil, sambil chat"); tint: white; icon: "M 10 4 V 10 H 4 M 14 20 V 14 H 20 M 10 10 L 4 4 M 14 14 L 20 20"; clicked => { Bridge.call-small = true; } }
         }
@@ -210,7 +221,7 @@ export component CallPage inherits Rectangle {
         spacing: 14px;
         Mute { width: 50px; height: 50px; border-radius: 25px; fill: root.call.muted ? white : #3a4046; ink: root.call.muted ? #101214 : white; }
         Film { width: 50px; height: 50px; border-radius: 25px; fill: root.call.camera ? #3a4046 : white; ink: root.call.camera ? white : #101214; }
-        if root.call.stage == 4: Share { width: 50px; height: 50px; border-radius: 25px; fill: root.call.sharing ? white : #3a4046; ink: root.call.sharing ? #101214 : white; }
+        if root.call.can-share && root.call.stage == 4: Round { width: 50px; height: 50px; border-radius: 25px; fill: root.call.shares ? white : #3a4046; ink: root.call.shares ? #101214 : white; icon: Glyphs.screen; label: root.call.shares ? @tr("Berhenti membagikan layar") : @tr("Bagikan layar"); clicked => { if root.call.shares { Bridge.share-screen(-1); } else { Bridge.screens-open = true; } } }
         HangUp { width: 50px; height: 50px; border-radius: 25px; }
     }
 }
@@ -271,7 +282,7 @@ export component CallList inherits Rectangle {
                     if c.kind == 0: Icon { x: 88px; y: 35px; width: 11px; height: 11px; stroke: c.missed ? Theme.danger : Theme.muted; stroke-width: 1.4px; commands: c.mine ? "M 6 18 L 18 6 M 9 6 H 18 V 15" : "M 18 6 L 6 18 M 15 18 H 6 V 9"; }
                     if c.kind == 0: Text { x: 105px; y: 36px; width: parent.width - self.x - 60px; text: c.what; color: c.missed ? Theme.danger : Theme.muted; font-size: 13.5px; overflow: elide; accessible-role: none; }
                     if c.kind == 0: Text { x: parent.width - 94px; y: 14px; width: 80px; text: c.time; color: Theme.muted; font-size: 12.5px; horizontal-alignment: right; overflow: elide; accessible-role: none; }
-                    if (c.kind == 0 && !c.group) || c.kind == 3: IconButton { x: parent.width - 48px; y: c.kind == 0 ? 30px : (parent.height - self.height) / 2; opacity: hit.has-hover || self.over || c.kind == 3 ? 1 : 0; label: @tr("Telepon ") + c.name; tint: Theme.ink; icon: Glyphs.phone; clicked => { Bridge.start-call(c.chat, false); } }
+                    if c.kind == 0 || c.kind == 3: IconButton { x: parent.width - 48px; y: c.kind == 0 ? 30px : (parent.height - self.height) / 2; opacity: hit.has-hover || self.over || c.kind == 3 ? 1 : 0; label: @tr("Telepon ") + c.name; tint: Theme.ink; icon: Glyphs.phone; clicked => { Bridge.start-call(c.chat, false); } }
                     if c.kind == 3: IconButton { x: parent.width - 86px; label: @tr("Hapus dari favorit: ") + c.name; icon: Glyphs.close; clicked => { Bridge.forget-favorite(c.chat); } }
                 }
             }

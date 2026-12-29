@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Walrust untuk Windows</title>
+<title>Walrust untuk Windows dan Linux</title>
 <meta name="description" content="Client WhatsApp tidak resmi untuk Windows yang ringan, ditulis dengan Rust. Kode terbuka, tanpa server, temanya bisa diatur.">
 <meta property="og:title" content="Walrust">
 <meta property="og:description" content="Client WhatsApp tidak resmi untuk Windows yang ringan, ditulis dengan Rust.">
@@ -43,6 +43,11 @@ nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline}
 .hero div{padding-bottom:clamp(90px,11vw,170px);position:relative;z-index:1}
 .hero p{font-size:19px;margin:20px 0 28px;color:#e3f5ec;max-width:46ch}.hero .small{font-size:15px;margin:16px 0 0}.hero .small a{color:#fff}
 .go{display:flex;flex-wrap:wrap;gap:12px}
+header:has(details[open]){overflow:visible;z-index:6}.hero .go{padding-bottom:0}.hero div:has(details[open]){z-index:4}
+.go{position:relative}.more summary{list-style:none;cursor:pointer;gap:8px}.more summary::-webkit-details-marker{display:none}
+.more summary::after{content:"";border:5px solid transparent;border-top-color:currentColor;margin-top:5px}
+.more ul{position:absolute;z-index:5;top:calc(100% + 8px);left:0;width:max-content;max-width:min(340px,88vw);margin:0;padding:6px;list-style:none;border-radius:14px;background:var(--bg);color:var(--ink);box-shadow:0 18px 44px #04261a66}
+.more li a{display:block;padding:11px 14px;border-radius:9px;font-size:15px;text-decoration:none}.more li a:hover{background:var(--ice)}
 .walrus{width:min(100%,600px);aspect-ratio:1.18;justify-self:end;position:relative;z-index:1;margin-bottom:clamp(48px,7.2vw,102px)}
 .walrus svg,.walrus canvas{position:absolute;inset:0;width:100%;height:100%}.walrus canvas{opacity:0;cursor:pointer}.walrus.alive canvas{opacity:1;transition:opacity .4s}.walrus.alive svg{visibility:hidden}
 .sea path{stroke:#fff;stroke-opacity:.16;stroke-width:3;vector-effect:non-scaling-stroke}
@@ -180,8 +185,8 @@ header.still *{animation-play-state:paused}
     <div>
       <h1 data-t="h1">Chat jalan terus, laptop tetap enteng</h1>
       <p data-t="sub">Walrust adalah aplikasi WhatsApp tidak resmi untuk Windows dan Linux. Ukurannya kecil, hemat memori, gratis, dan kodenya terbuka.</p>
-      <span class="go"><a class="btn" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a><a class="btn ghost" href="#linux" data-t="getl">Untuk Linux</a><a class="btn ghost" href="https://github.com/bahyra26/walrust" data-t="code">Lihat kodenya</a></span>
-      <p class="small" data-t="req">Satu installer untuk Windows 10 dan 11, juga percobaan untuk Windows 7 dan 8. 29,7 MB, tidak butuh admin. Lebih suka tanpa dipasang? Ambil zip untuk <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 dan 11</a> atau <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, dan 32-bit</a>.</p>
+      <div class="go"><a class="btn dl" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a><details class="more"><summary class="btn ghost" data-t="other">Pilihan lain</summary><ul><li><a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="m1">Windows 10 dan 11, installer .exe</a></li><li><a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip" data-t="m2">Windows 10 dan 11, zip tanpa dipasang</a></li><li><a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip" data-t="m3">Windows 7, 8, dan 32-bit, zip</a></li><li><a href="#linux" data-t="m4">Debian, Ubuntu, dan turunannya, .deb</a></li><li><a href="#linux" data-t="m5">Linux lainnya, AppImage</a></li></ul></details><a class="btn ghost" href="https://github.com/bahyra26/walrust" data-t="code">Lihat kodenya</a></div>
+      <p class="small req" data-t="req">Satu installer untuk Windows 10 dan 11, juga percobaan untuk Windows 7 dan 8. 30,4 MB, tidak butuh admin. Lebih suka tanpa dipasang? Ambil zip untuk <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 dan 11</a> atau <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, dan 32-bit</a>.</p>
     </div>
     <div class="walrus" id="walrus"><canvas aria-hidden="true"></canvas>
     <svg viewBox="0 0 520 430" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Kartun walrus berbaring di atas bongkahan es sambil mengirim chat">
@@ -223,15 +228,15 @@ header.still *{animation-play-state:paused}
   <p class="note" data-p="-52" data-t="how">Memori saat dibiarkan terbuka, di PC yang sama dan dengan akun yang sama, berisi sekitar 100 ribu pesan. Diukur 27 Desember 2026. <a href="https://github.com/bahyra26/walrust#memory">Cara mengukurnya</a>.</p>
   <p class="real" data-t="real"><span><b>Diam:</b> 38 MB</span><span><b>Sedang dipakai:</b> 108 sampai 138 MB</span><span>Semenit setelah jendelanya kamu tinggal, sebagian besar dikembalikan ke Windows.</span></p>
   <h3 class="versus" data-t="vs">Dibanding ZapFast</h3>
-  <p class="lead" data-t="vsp"><a href="https://github.com/crmne/zapfast">ZapFast</a> juga ditulis dengan Rust dan memakai pustaka WhatsApp yang sama. Dia lebih matang dan jalan di lebih banyak sistem. Pilih ZapFast kalau kamu butuh panggilan grup atau beberapa nomor. Pilih Walrust kalau kamu di Windows dan mau yang seringan mungkin.</p>
+  <p class="lead" data-t="vsp"><a href="https://github.com/crmne/zapfast">ZapFast</a> juga ditulis dengan Rust dan memakai pustaka WhatsApp yang sama. Dia lebih matang dan jalan di lebih banyak sistem. Pilih ZapFast kalau kamu butuh beberapa nomor sekaligus. Pilih Walrust kalau kamu di Windows dan mau yang seringan mungkin.</p>
   <div class="vsbox"><table class="vs"><thead><tr><td></td><th scope="col">Walrust</th><th scope="col">ZapFast 0.22.2</th></tr></thead><tbody>
     <tr><th scope="row" data-t="v1">Sistem</th><td data-t="v1a">Windows 10 dan 11, percobaan di 7 dan 8</td><td data-t="v1b">Windows, macOS, Linux</td></tr>
     <tr><th scope="row" data-t="v2">RAM saat diam</th><td data-t="v2a">38 MB di Windows</td><td data-t="v2b">sekitar 200 MB di Linux</td></tr>
-    <tr><th scope="row" data-t="v3">Unduhan Windows (zip)</th><td data-t="v3a"><!--zip-->22,0 MB</td><td data-t="v3b">34,8 MB</td></tr>
+    <tr><th scope="row" data-t="v3">Unduhan Windows (zip)</th><td data-t="v3a"><!--zip-->22,6 MB</td><td data-t="v3b">34,8 MB</td></tr>
     <tr><th scope="row" data-t="v4">Kartu grafis</th><td data-t="v4a">tidak perlu</td><td data-t="v4b">OpenGL 2.1</td></tr>
     <tr><th scope="row" data-t="v5">Buat status dan komunitas</th><td data-t="v5a">bisa, komunitas masih percobaan</td><td data-t="v5b">belum</td></tr>
-    <tr><th scope="row" data-t="v6">Telepon dan video call</th><td data-t="v6a">dengan satu orang, masih percobaan</td><td data-t="v6b">bisa, grup masih percobaan</td></tr>
-    <tr><th scope="row" data-t="v7">Beberapa nomor sekaligus</th><td data-t="v7a">belum</td><td data-t="v7b">bisa</td></tr>
+    <tr><th scope="row" data-t="v6">Telepon dan video call</th><td data-t="v6a">bisa, masih percobaan</td><td data-t="v6b">bisa, grup masih percobaan</td></tr>
+    <tr><th scope="row" data-t="v7">Beberapa nomor sekaligus</th><td data-t="v7a">satu per satu</td><td data-t="v7b">bisa</td></tr>
     <tr><th scope="row" data-t="v8">Bahasa tampilan</th><td data-t="v8a">3</td><td data-t="v8b">18</td></tr>
       <tr><th scope="row" data-t="v9">Balas pesan bertombol dari bisnis</th><td data-t="v9a">belum</td><td data-t="v9b">bisa</td></tr>
     <tr><th scope="row" data-t="v10">Database chat</th><td data-t="v10a">terenkripsi, kunci dijaga Windows</td><td data-t="v10b">terenkripsi, kunci dijaga sistem</td></tr>
@@ -249,22 +254,22 @@ header.still *{animation-play-state:paused}
     <div data-p="-100"><h3 data-t="f6">Kontak dan bahasa</h3><p data-t="f6p">Simpan nomor baru dan muncul juga di HP. Tampilannya bisa Indonesia, Inggris, atau Spanyol.</p></div>
     <div data-p="-20"><h3 data-t="f7">Hemat kuota atau HD</h3><p data-t="f7p">Pilih kualitas foto yang dikirim, dan tentukan sendiri apa yang boleh diunduh otomatis.</p></div>
     <div data-p="-60"><h3 data-t="f8">Sebesar yang nyaman</h3><p data-t="f8p">Atur ukuran tampilan dari 80% sampai 150%, atau tekan Ctrl dan + kapan saja.</p></div>
-    <div data-p="-100"><h3 data-t="f9">Telepon dan favorit</h3><p data-t="f9p">Telepon atau video call dengan satu orang, terenkripsi end-to-end. Riwayat panggilan ikut masuk, yang tak terjawab diberi tanda, dan orang terdekat ada di paling atas.</p></div>
+    <div data-p="-100"><h3 data-t="f9">Telepon dan favorit</h3><p data-t="f9p">Telepon atau video call dengan satu orang atau satu grup, terenkripsi end-to-end. Riwayat panggilan ikut masuk, yang tak terjawab diberi tanda, dan orang terdekat ada di paling atas.</p></div>
   </div>
-  <h3 class="versus" data-t="s">Baru di versi 0.7.2</h3>
-  <p class="lead" data-t="sp">Pindah akun sudah dicoba dengan akun sungguhan. Yang lain baru diuji dengan chat contoh. Ada yang aneh? <a href="https://github.com/bahyra26/walrust/issues/new/choose">Kabari kami</a>.</p>
+  <h3 class="versus" data-t="s">Baru di versi 0.8.0</h3>
+  <p class="lead" data-t="sp">Telepon grup masih percobaan: baru diuji dengan panggilan tiruan, belum dengan orang sungguhan. Ada yang aneh? <a href="https://github.com/bahyra26/walrust/issues/new/choose">Kabari kami</a>.</p>
   <div class="list soon">
-    <div><h3 data-t="s1">Masuk dengan nomor HP</h3><p data-t="s1p">QR tidak mau? Tautkan HP dengan mengetik kode pendek.</p></div>
-    <div><h3 data-t="s2">Tag semua orang</h3><p data-t="s2p">Panggil seluruh grup dengan <code>@semua</code>, dan lompat ke pesan yang menyebut namamu.</p></div>
-    <div><h3 data-t="s3">Kunci per chat</h3><p data-t="s3p">Chat tertentu masuk folder Chat terkunci, di balik kata sandimu.</p></div>
-    <div><h3 data-t="s4">Izin grup untuk admin</h3><p data-t="s4p">Atur siapa yang boleh menulis dan mengubah info, dan siapa yang boleh masuk.</p></div>
-    <div><h3 data-t="s5">Pilih mikrofon dan kamera</h3><p data-t="s5p">Ganti di tengah telepon. Video call tetap terlihat di jendela kecil.</p></div>
-    <div><h3 data-t="s6">Rekaman yang kelihatan</h3><p data-t="s6p">Ada gelombang suara saat kamu merekam, dan foto bisa digeser seperti di HP.</p></div>
-    <div><h3 data-t="s7">Beberapa akun</h3><p data-t="s7p">Pindah akun dari foto profilmu, dan jendelanya tetap di tempat. Satu akun aktif setiap kali.</p></div>
-    <div><h3 data-t="s8">Versi Linux pertama</h3><p data-t="s8p">Untuk Debian, Ubuntu, dan sejenisnya. Lihat <a href="#linux">cara mengunduh dan memasangnya</a>.</p></div>
-    <div><h3 data-t="s9">Menautkan HP lebih jelas</h3><p data-t="s9p">Kamu bisa lihat berapa chat yang sudah masuk sebelum semuanya terbuka.</p></div>
+    <div><h3 data-t="s1">Telepon grup</h3><p data-t="s1p">Suara atau video, sampai 32 orang. Kamu pilih dulu siapa saja yang ditelepon.</p></div>
+    <div><h3 data-t="s2">Angkat dari PC</h3><p data-t="s2p">Panggilan grup yang masuk bisa diangkat atau ditolak langsung di Walrust.</p></div>
+    <div><h3 data-t="s3">Lihat siapa yang bicara</h3><p data-t="s3p">Sampai sembilan orang per halaman. Klik satu orang untuk membesarkannya.</p></div>
+    <div><h3 data-t="s4">Volume tiap orang</h3><p data-t="s4p">Kecilkan yang terlalu keras, atau keraskan yang pelan. Hanya di PC kamu.</p></div>
+    <div><h3 data-t="s5">Tambah orang</h3><p data-t="s5p">Ajak orang lain di tengah telepon, atau telepon lagi yang belum mengangkat.</p></div>
+    <div><h3 data-t="s6">Link panggilan</h3><p data-t="s6p">Buat link, kirim ke chat, dan izinkan siapa yang boleh masuk.</p></div>
+    <div><h3 data-t="s7">Bagikan layar</h3><p data-t="s7p">Tunjukkan satu layar atau satu jendela di video call grup. Jendela Walrust tidak ikut terlihat.</p></div>
+    <div><h3 data-t="s8">Angkat tangan dan reaksi</h3><p data-t="s8p">Minta giliran bicara, atau kirim emoji tanpa memotong pembicaraan.</p></div>
+    <div><h3 data-t="s9">Juga untuk Linux</h3><p data-t="s9p">Untuk Debian, Ubuntu, dan sejenisnya. Lihat <a href="#linux">cara mengunduh dan memasangnya</a>.</p></div>
   </div>
-  <p class="no" data-p="-70" data-t="no"><b>Masih percobaan:</b> stiker bersuara, buat komunitas dan acara, kamera, kirim lokasi, preview di link yang kamu kirim, telepon dan video call, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> panggilan grup.</p>
+  <p class="no" data-p="-70" data-t="no"><b>Masih percobaan:</b> stiker bersuara, buat komunitas dan acara, kamera, kirim lokasi, preview di link yang kamu kirim, telepon dan video call, panggilan grup, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> beberapa akun yang tersambung bersamaan.</p>
 </div></section>
 <section class="band" id="intip"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-200" style="--x:3%;--y:12%;--s:54px;--w:54px"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-240" style="--x:40%;--y:84%;--s:100px;--w:100px;--o:0.16"><g class="swim"><use href="#f"/></g></svg><svg viewBox="0 0 40 40" data-p="-120" style="--x:95%;--y:70%;--s:30px;--w:30px"><g><use href="#b"/></g></svg></div><div class="in peekbox">
   <div>
@@ -309,7 +314,7 @@ header.still *{animation-play-state:paused}
   <div><h2 data-t="g">Pasang dalam semenit</h2>
     <p class="lead" data-t="gp">Unduh installernya, buka, lalu scan kode QR dengan HP. Installer memilih sendiri versi yang cocok dengan Windows kamu.</p>
     <p class="lead" data-t="gb">Ditahan browser atau diblokir Windows? <a href="#blokir">Ini cara aman mengatasinya</a>.</p>
-    <p class="go" style="margin-top:26px"><a class="btn solid" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a></p></div>
+    <p class="go" style="margin-top:26px"><a class="btn solid dl" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a></p></div>
   <div data-p="-90"><p class="lead" style="margin:0 0 16px" data-t="dev">Suka ngoprek? Bangun sendiri dengan <a href="https://rustup.rs">Rust</a>, lalu <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md">bantu bikin lebih bagus</a>.</p>
   <pre><code>git clone https://github.com/bahyra26/walrust
 cd walrust
@@ -367,16 +372,18 @@ const light=c=>{const [r,g,b]=c.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
 const contrast=(a,b)=>{const x=light(a),y=light(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
 const until=(c,to,from,n)=>{for(let i=0;i<=20;i++){const m=mix(to,c,i/20);if(contrast(m,from)>=n)return m}return to};
 // Indonesian is written in the page itself.
-const id={light:'Terang',dark:'Gelap',copied:'Tersalin',press:'Tekan Ctrl+C',day:'Mode terang'};
+const id={getlin:'Unduh untuk Linux',reqlin:'Paket .deb untuk Debian 13, Ubuntu, dan turunannya, di PC 64-bit Intel atau AMD. Memakai sistem lain? Buka Pilihan lain.',light:'Terang',dark:'Gelap',copied:'Tersalin',press:'Tekan Ctrl+C',day:'Mode terang'};
 const en={
+getlin:'Download for Linux',reqlin:'A .deb package for Debian 13, Ubuntu and their derivatives, on 64-bit Intel or AMD PCs. On something else? Open Other options.',
+other:'Other options',m1:'Windows 10 and 11, .exe installer',m2:'Windows 10 and 11, zip without installing',m3:'Windows 7, 8, and 32-bit, zip',m4:'Debian, Ubuntu and derivatives, .deb',m5:'Other Linux, AppImage',
 nav1:'Features',nav4:'Peek',nav2:'Themes',nav3:'Privacy',night:'Dark mode',day:'Light mode',light:'Light',dark:'Dark',copy:'Copy code',copied:'Copied',press:'Press Ctrl+C',
 h1:'Keep chatting, keep your laptop light',sub:'Walrust is an unofficial WhatsApp app for Windows and Linux. It is small, easy on memory, free, and open source.',
-get:'Download for Windows',getl:'For Linux',
+get:'Download for Windows',code:'See the code',req:'One installer for Windows 10 and 11, and as a trial for Windows 7 and 8. 30.4 MB, no administrator needed. Rather not install it? Take the zip for <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 and 11</a> or <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, and 32-bit</a>.',
 l:'Download for Linux',lp:'For Debian 13 and its derivatives, and Ubuntu 26.10, on 64-bit Intel or AMD PCs. The Linux version is new, so it is less tried than the Windows one.',ld:'Also its derivatives, such as LMDE 7 and MX Linux 25. Installing on Debian 13 is checked automatically; the derivatives are not tried.',lu:'The Linux version was made and tried on it.',lo:'Other releases',lop:'Debian 12 and Ubuntu 22.04, 24.04, and 26.04 are checked automatically too.',lg:'The releases do not carry Linux files yet. Open the <a href="https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain">latest build</a>, sign in to GitHub, take <b>walrust-linux-x86_64</b> under Artifacts, then unzip it and install:',lb:'Get the .deb package',code:'See the code',req:'One installer for Windows 10 and 11, and as a trial for Windows 7 and 8. 29.7 MB, no administrator needed. Rather not install it? Take the zip for <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 and 11</a> or <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, and 32-bit</a>.',
 shot:'The chats in this picture are made up. Want to look around without an account? Run <code>walrust.exe --demo</code>.',
 mem:'Leave the RAM for everything else',times:'About 13 times lighter. Keep the rest for your tabs, games, or work.',how:'Memory while open and idle, on the same PC and with the same account of about 100,000 messages. Measured on December 27, 2026. <a href="https://github.com/bahyra26/walrust#memory">How it was measured</a>.',
-vs:'Compared with ZapFast',vsp:'<a href="https://github.com/crmne/zapfast">ZapFast</a> is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose ZapFast if you need group calls or several numbers. Choose Walrust if you use Windows and want it as light as possible.',vsn:'The two RAM figures come from different PCs, systems and methods, so this is not a direct contest. What is said about ZapFast comes from its own <a href="https://zapfast.rocks/benchmarks/">measurements</a> and <a href="https://zapfast.rocks/what-is-zapfast/">list of features</a>, read on December 27, 2026.',
-v1:'Runs on',v1a:'Windows 10 and 11, as a trial 7 and 8',v1b:'Windows, macOS, Linux',v2:'Idle RAM',v2a:'38 MB on Windows',v2b:'about 200 MB on Linux',v3:'Windows download (zip)',v3a:'22.0 MB',v3b:'34.8 MB',v4:'Graphics card',v4a:'not needed',v4b:'OpenGL 2.1',v5:'Post status, create communities',v5a:'yes, communities are experimental',v5b:'not yet',v6:'Voice and video calls',v6a:'with one person, experimental',v6b:'yes, groups are experimental',v7:'Several numbers at once',v7a:'not yet',v7b:'yes',v8:'Interface languages',v8a:'3',v8b:'18',v9:'Answer messages with buttons from businesses',v9a:'not yet',v9b:'yes',v10:'Chat database',v10a:'encrypted, key kept by Windows',v10b:'encrypted, key kept by the system',
+vs:'Compared with ZapFast',vsp:'<a href="https://github.com/crmne/zapfast">ZapFast</a> is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose ZapFast if you need several numbers at once. Choose Walrust if you use Windows and want it as light as possible.',vsn:'The two RAM figures come from different PCs, systems and methods, so this is not a direct contest. What is said about ZapFast comes from its own <a href="https://zapfast.rocks/benchmarks/">measurements</a> and <a href="https://zapfast.rocks/what-is-zapfast/">list of features</a>, read on December 27, 2026.',
+v1:'Runs on',v1a:'Windows 10 and 11, as a trial 7 and 8',v1b:'Windows, macOS, Linux',v2:'Idle RAM',v2a:'38 MB on Windows',v2b:'about 200 MB on Linux',v3:'Windows download (zip)',v3a:'22.6 MB',v3b:'34.8 MB',v4:'Graphics card',v4a:'not needed',v4b:'OpenGL 2.1',v5:'Post status, create communities',v5a:'yes, communities are experimental',v5b:'not yet',v6:'Voice and video calls',v6a:'yes, experimental',v6b:'yes, groups are experimental',v7:'Several numbers at once',v7a:'one at a time',v7b:'yes',v8:'Interface languages',v8a:'3',v8b:'18',v9:'Answer messages with buttons from businesses',v9a:'not yet',v9b:'yes',v10:'Chat database',v10a:'encrypted, key kept by Windows',v10b:'encrypted, key kept by the system',
 real:'<span><b>Idle:</b> 38 MB</span><span><b>In use:</b> 108 to 138 MB</span><span>One minute after you leave the window, most of it goes back to Windows.</span>',
 k:'Peek at a chat, unnoticed',kp:'Hold Alt and click a chat. It opens in a small window that scrolls back to old messages. The sender gets no blue ticks.',k0:'Try clicking one of the chats',ka:'Where are you?',kb:'I forgot my charger',kg:'Event Team',kc:'Rani: Food is sorted',kr:'The chat you have open stays where it is',ks:'The sender is not told you saw this',km:'Mark as read',
 f:'The things you use every day are here',
@@ -387,9 +394,9 @@ f4:'Locked with a password',f4p:'Stepping away? Press Ctrl+L. Notifications stop
 f5:'Translate, summarize, transcribe',f5p:'Sum up a chat between the dates and times you choose, or turn a voice message into text. Uses your own Google Gemini API key.',
 f7:'Data saver or HD',f7p:'Choose the quality of photos you send, and decide what may be downloaded automatically.',
 f8:'As large as you like',f8p:'Set the size of everything from 80% to 150%, or press Ctrl and + at any time.',
-f9:'Calls and favorites',f9p:'Voice and video calls with one person, encrypted end to end. Your call history comes along, missed calls are marked, and your closest people are at the top.',
+f9:'Calls and favorites',f9p:'Voice and video calls with one person or a group, encrypted end to end. Your call history comes along, missed calls are marked, and your closest people are at the top.',
 f6:'Contacts and languages',f6p:'Save a new number and it shows up on your phone. The app speaks Indonesian, English, and Spanish.',
-no:'<b>Experimental:</b> stickers with sound, creating communities and events, the camera, sending places, previews on links you send, voice and video calls, Meta AI, and saving contacts have not been tested with a real account. <b>Not there yet:</b> group calls.',
+no:'<b>Experimental:</b> stickers with sound, creating communities and events, the camera, sending places, previews on links you send, voice and video calls, group calls, Meta AI, and saving contacts have not been tested with a real account. <b>Not there yet:</b> several accounts connected at once.',
 th:'Make it yours',thp:'Pick a color and see what happens. Like it? Copy the code and paste it in Settings, under Appearance, or send it to a friend.',
 c1:'Still on for 7 tomorrow?',c2:'Yes, I will bring cables and markers',c3:'Sampai ketemu di balai warga!<small>See you at the community hall!</small>',c4:'Type a message',
 p:'Your chats are none of our business',
@@ -404,16 +411,16 @@ b1:'Keep the download',b1p:'In the list of downloads in Edge, click the three do
 b2:'Check that it is genuine',b2p:'In PowerShell, from your downloads folder, run <code>Get-FileHash walrust-setup.exe</code> (or the name of the zip). Compare it with the code on the <a href="https://github.com/bahyra26/walrust/releases/latest">release page</a>. If it differs, delete the file.',
 b3:'Open it from the blue screen',b3p:'Open the installer, or unzip the zip and open <code>walrust.exe</code>. Click More info, then Run anyway.',
 bw:'<b>Do not turn off your antivirus.</b> If it names a specific virus, do not open the file, and <a href="https://github.com/bahyra26/walrust/security">tell us</a>. If Smart App Control is what blocks it, that cannot make an exception for one app: use another PC, or build it from the source.',
-s:'New in version 0.7.2',sp:'Changing accounts has been tried with real ones. The rest was tested with made-up chats so far. Something odd? <a href="https://github.com/bahyra26/walrust/issues/new/choose">Tell us</a>.',
-s1:'Sign in with your number',s1p:'QR code not working? Link your phone by typing a short code.',
-s2:'Mention everyone',s2p:'Call the whole group with <code>@all</code>, and jump to the messages that mention you.',
-s3:'Lock single chats',s3p:'Chosen chats move to the Locked chats folder, behind your password.',
-s4:'Group permissions for admins',s4p:'Decide who may write and change the info, and who gets in.',
-s5:'Choose microphone and camera',s5p:'Switch in the middle of a call. Video calls stay in sight in a small window.',
-s6:'Recordings you can see',s6p:'Sound waves while you record, and photos that slide like on your phone.',
-s7:'Several accounts',s7p:'Change accounts from your picture, and the window stays where it is. One account is active at a time.',
-s8:'A first Linux version',s8p:'For Debian, Ubuntu and the like. See <a href="#linux">how to download and install it</a>.',
-s9:'See your phone being linked',s9p:'You can see how many chats have arrived before everything opens.',
+s:'New in version 0.8.0',sp:'Group calls are experimental: they were tested with made-up calls, not yet with real people. Something odd? <a href="https://github.com/bahyra26/walrust/issues/new/choose">Tell us</a>.',
+s1:'Group calls',s1p:'Voice or video, with up to 32 people. You choose first whom to call.',
+s2:'Answer on your PC',s2p:'Take or decline a group call right in Walrust.',
+s3:'See who speaks',s3p:'Up to nine people on a page. Click somebody to make them large.',
+s4:'A volume for each person',s4p:'Turn down whoever is too loud, or up whoever is quiet. Only on your PC.',
+s5:'Add people',s5p:'Bring somebody in during a call, or ring again for those who did not answer.',
+s6:'Call links',s6p:'Make a link, send it to a chat, and decide who gets in.',
+s7:'Share your screen',s7p:'Show a screen or a window in a group video call. The windows of Walrust stay hidden.',
+s8:'Raise your hand, react',s8p:'Ask for a turn, or send an emoji without interrupting.',
+s9:'For Linux too',s9p:'For Debian, Ubuntu and the like. See <a href="#linux">how to download and install it</a>.',
 j1:'Fork it on GitHub',j1p:'Copy the code to your account, then to your PC.',
 j2:'Change the code',j2p:'Try it with made-up chats, without a WhatsApp account.',
 j3:'Send a pull request',j3p:'Say what changes.',
@@ -422,6 +429,16 @@ nav5:'Join in',i:'Build Walrust with us',ip:'The code is open, and anybody can j
 dev:'Like to tinker? Build it yourself with <a href="https://rustup.rs">Rust</a>, then <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md">help make it better</a>.',
 foot:'Walrust is licensed under GPL-3.0. It is not made by or affiliated with WhatsApp or Meta. WhatsApp is a trademark of its owner.'};
 for(const e of document.querySelectorAll('[data-t]'))id[e.dataset.t]??=e.innerHTML;
+// Offer what fits this PC. A browser does not tell which Linux it is, so all of them get the .deb.
+const system=navigator.userAgentData?.platform||navigator.userAgent;
+if(/Linux|X11/.test(system)&&!/Android|CrOS/.test(navigator.userAgent)){
+  for(const a of document.querySelectorAll('a.dl')){a.href='#linux';a.dataset.t='getlin';a.textContent=id.getlin}
+  for(const e of document.querySelectorAll('.req')){e.dataset.t='reqlin';e.textContent=id.reqlin}
+}
+const more=document.querySelector('.more');
+more.addEventListener('click',e=>{if(e.target.closest('li a'))more.open=false});
+addEventListener('click',e=>{if(!more.contains(e.target))more.open=false});
+addEventListener('keydown',e=>{if(e.key=='Escape'&&more.open){more.open=false;more.querySelector('summary').focus()}});
 const kept=k=>{try{return localStorage.getItem(k)}catch{}},keep=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
 let words=id;
 const word=k=>words[k];

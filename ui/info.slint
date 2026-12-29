@@ -228,6 +228,8 @@ export component InfoPage inherits Rectangle {
                         if root.person && !root.own: Way { label: "Chat"; icon: Glyphs.chat; clicked => { Bridge.member-action(Bridge.info-id, "chat"); } }
                         if root.person && Bridge.info-number != "" && Bridge.settings.voice-calls: Way { label: @tr("Telepon"); icon: Glyphs.phone; clicked => { Bridge.start-call(Bridge.info-id, false); } }
                         if root.person && Bridge.info-number != "" && Bridge.settings.video-calls: Way { label: @tr("Video"); icon: Glyphs.film; clicked => { Bridge.start-call(Bridge.info-id, true); } }
+                        if root.group && Bridge.can-call && Bridge.settings.voice-calls: Way { label: @tr("Telepon"); icon: Glyphs.phone; clicked => { Bridge.start-call(Bridge.info-id, false); } }
+                        if root.group && Bridge.can-call && Bridge.settings.video-calls: Way { label: @tr("Video"); icon: Glyphs.film; clicked => { Bridge.start-call(Bridge.info-id, true); } }
                         if root.group && Bridge.info-can-add: Way { label: @tr("Tambah"); icon: Glyphs.group; clicked => { Bridge.open-pick(false); } }
                         if root.group && Bridge.info-admin: Way { label: @tr("Salin link"); icon: Glyphs.link; clicked => { Bridge.copy-invite(); } }
                         if root.own: Way { label: @tr("Cari"); icon: Glyphs.search; clicked => { Bridge.close-info(); Bridge.open-find(); } }

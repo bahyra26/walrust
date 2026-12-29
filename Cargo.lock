@@ -6734,7 +6734,7 @@ dependencies = [
 
 [[package]]
 name = "walrust"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "aes",
  "arboard",
@@ -7225,6 +7225,7 @@ dependencies = [
  "tokio",
  "wacore",
  "wacore-binary",
+ "wacore-noise",
  "waproto",
  "whatsapp-rust-sqlite-storage",
  "whatsapp-rust-tokio-transport",

@@ -1,6 +1,6 @@
 [package]
 name = "walrust"
-version = "0.7.2"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-only"
@@ -77,11 +77,13 @@ rfd = { version = "0.18", default-features = false }
 windows = { version = "0.62", features = [
     "Data_Pdf", "Data_Xml_Dom", "Devices_Enumeration", "Devices_Geolocation", "Foundation", "Graphics_DirectX_Direct3D11", "Graphics_Imaging", "UI_Notifications",
     "Media_Capture", "Media_Capture_Frames", "Media_Core", "Media_Editing", "Media_MediaProperties", "Media_Playback", "Media_Transcoding", "Storage", "Storage_FileProperties", "Storage_Streams",
-    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_Media_Audio", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Threading",
+    "Win32_Foundation", "Win32_Media_Audio", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Threading",
     # The format of video calls.
     "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Power", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
     # Videos shown in the window.
     "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT_Direct3D11",
+    # The own screen in a call.
+    "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps",
 ] }
 windows-collections = "0.3"
 windows-registry = "0.6"
@@ -99,6 +101,10 @@ zbus = "5"
 secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
 # The video format of calls. It compiles Cisco's codec, which needs a C++ compiler.
 openh264 = "0.9"
+
+[dev-dependencies]
+# Pretends to be WhatsApp in the tests of calls. Not part of what is released.
+whatsapp-rust = { version = "=0.9.0", features = ["test-support"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

@@ -8,6 +8,7 @@ export component Composer inherits Rectangle {
     background: Theme.panel;
     height: layout.preferred-height;
 
+    out property <string> draft: input.text;
     public function set-text(text: string, cursor: int) {
         input.text = text;
         input.set-selection-offsets(cursor, cursor);

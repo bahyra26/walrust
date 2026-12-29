@@ -8,6 +8,9 @@ export component MiniCall inherits Window {
     in property <image> theirs;
     in property <bool> sees;
     in property <bool> muted;
+    // Our own screen is seen by the others.
+    in property <bool> shares;
+    callback stop-sharing();
     in-out property <int> seconds;
     callback mute(on: bool);
     callback hang-up();
@@ -53,12 +56,14 @@ export component MiniCall inherits Window {
             overflow: elide;
         }
     }
+    if root.shares: Rectangle { y: 30px; height: 22px; background: #8a5a00; Text { width: parent.width - 16px; text: @tr("Layarmu sedang dibagikan"); color: white; font-size: 12px; font-weight: 600; horizontal-alignment: center; overflow: elide; } }
     HorizontalLayout {
         y: parent.height - 48px;
         height: 40px;
         alignment: center;
         spacing: 12px;
         Round { width: 40px; height: 40px; label: root.muted ? @tr("Nyalakan mikrofon") : @tr("Matikan mikrofon"); icon: root.muted ? Glyphs.mic-off : Glyphs.mic; fill: root.muted ? white : #3a4046; ink: root.muted ? #101214 : white; clicked => { root.mute(!root.muted); } }
+        if root.shares: Round { width: 40px; height: 40px; label: @tr("Berhenti membagikan layar"); icon: Glyphs.screen; fill: white; ink: #101214; clicked => { root.stop-sharing(); } }
         Round { width: 40px; height: 40px; label: @tr("Akhiri panggilan"); icon: Glyphs.hang-up; fill: #c4314b; clicked => { root.hang-up(); } }
         Round { width: 40px; height: 40px; label: @tr("Kembali ke Walrust"); icon: Glyphs.open; fill: #3a4046; clicked => { root.back(); } }
     }

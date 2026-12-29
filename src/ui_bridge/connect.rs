@@ -12,6 +12,22 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             bridge.$register(move |$($arg),*| { let $s = &mut *state.borrow_mut(); $body });
         }};
     }
+    // For what the window tells by itself when a property changes. That can happen in the
+    // middle of anything, such as while the small window is made, and then has to wait.
+    macro_rules! on_change {
+        ($register:ident, |$s:ident $(, $arg:ident)*| $body:expr) => {{
+            let state = state.clone();
+            bridge.$register(move |$($arg),*| {
+                let work = move |$s: &mut State| $body;
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    return work(&mut state);
+                }
+                let state = state.clone();
+                let later = move || work(&mut state.borrow_mut());
+                slint::Timer::single_shot(std::time::Duration::ZERO, later);
+            });
+        }};
+    }
     on!(on_wake, |s| s.drain());
     on!(on_open_chat, |s, id| s.open(id.as_str(), None));
     on!(on_open_result, |s, i| {
@@ -324,7 +340,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_story_retry, |s| s.retry_story());
     on!(on_story_outside, |s| s.play_story());
     on!(on_story_start, |s| s.load_film());
-    on!(on_story_hold, |s, held| s.hold_film(held));
+    on_change!(on_story_hold, |s, held| s.hold_film(held));
     on!(on_story_mute, |s, muted| s.mute_film(muted));
     on!(on_story_save, |s| s.save_story());
     on!(on_story_tick, |s| s.watch_film());
@@ -544,10 +560,43 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         .send(Command::ForgetContact(id.into())));
     on!(on_open_meta, |s| s.send(Command::StartMeta));
     on!(on_start_call, |s, id, video| {
-        if s.may_call(video) {
+        if !s.may_call(video) {
+            return;
+        }
+        if s.is_group_chat(&id) {
+            s.start_group_call(&id, video);
+        } else {
             s.with_permission(Ask::Call(id.into(), video));
         }
     });
+    on!(on_call_many, |s, video| {
+        if s.may_call(video) {
+            s.start_picking(Purpose::CallMany(video));
+        }
+    });
+    on!(on_call_more, |s| s.call_more());
+    on_change!(on_call_watched, |s, on| s.call_watched(on));
+    on_change!(on_fit_tiles, |s, count| s.fit_tiles(count));
+    on!(on_turn_tiles, |s, by| s.turn_tiles(by));
+    on!(on_enlarge, |s, id| s.enlarge(&id));
+    on!(on_let_in, |s, id, yes| s.send(Command::Admit {
+        who: id.into(),
+        yes
+    }));
+    on!(on_set_approval, |s, on| s.send(Command::Approval(on)));
+    on!(on_ring_again, |s, id| s.send(Command::RingAgain(id.into())));
+    on!(on_set_volume, |s, id, percent| s.send(Command::Volume {
+        who: id.into(),
+        percent: u32::try_from(percent).unwrap_or(0),
+    }));
+    on!(on_raise_hand, |s, on| s.send(Command::RaiseHand(on)));
+    on!(on_react_in_call, |s, emoji| s
+        .send(Command::ReactInCall(emoji.into())));
+    on!(on_look_for_screens, |s| s.send(Command::LookForScreens));
+    on!(on_share_screen, |s, index| s.share_screen(index));
+    on!(on_make_call_link, |s, video| s.make_call_link(video));
+    on!(on_link_into_chat, |s, link| s.link_into_chat(&link));
+    on!(on_join_link, |s, link, camera| s.join_link(&link, camera));
     on!(on_look_for_devices, |s| s.look_for_devices());
     on!(on_choose_device, |s, kind, id| s.choose_device(kind, id));
     on!(on_open_mini, |s| s.ask_for_mini());
@@ -556,7 +605,6 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             s.with_permission(Ask::Answer(call, camera));
         }
     });
-    on!(on_share, |s, on| s.send(Command::Share(on)));
     on!(on_film, |s, on| match on {
         true => s.with_permission(Ask::Film(false)),
         false => s.send(Command::Film(false)),
@@ -584,50 +632,46 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_open_contacts, |s| s
         .start_picking(Purpose::Contacts(s.current.clone())));
     on!(on_pick_query, |s, query| {
-        if s.picking.is_some() {
-            s.find_people(&query);
+        match &s.picking {
+            Some(p) if p.purpose.group().is_some() => s.find_member(Some(&query)),
+            Some(_) => s.find_people(&query),
+            None => {}
         }
     });
-    on!(on_pick_toggle, |s, id| {
-        if let Some(p) = &mut s.picking {
-            match p.picked.iter().position(|c| c.address == id.as_str()) {
-                Some(i) => {
-                    p.picked.remove(i);
-                }
-                None => {
-                    let person = p.found.iter().find(|m| m.address == id.as_str());
-                    p.picked.extend(person.cloned());
-                }
-            }
-        }
-        s.show_picking();
-    });
+    on!(on_pick_toggle, |s, id| s.pick_toggle(&id));
+    on!(on_pick_everybody, |s| s.pick_everybody());
     on!(on_pick_done, |s, name| {
-        if let Some(p) = s.picking.take() {
-            let ids = || p.picked.iter().map(|m| m.address.clone()).collect();
-            s.send(match p.purpose {
-                Purpose::NewGroup => Command::CreateGroup {
-                    name: name.trim().into(),
-                    people: ids(),
-                },
-                Purpose::Branch(community) => Command::AddBranch {
-                    community,
-                    name: name.trim().into(),
-                    people: ids(),
-                },
-                Purpose::AddTo(chat) => Command::Chat {
-                    chat,
-                    action: model::ChatAction::Add(ids()),
-                },
-                Purpose::Contacts(chat) => Command::SendContacts {
-                    chat,
-                    people: p.picked,
-                },
-            });
-        }
-        s.scroll_to_end = true;
+        let Some(p) = s.picking.take() else { return };
         s.show_picking();
         s.focus_back();
+        let ids = || p.picked.iter().map(|m| m.address.clone()).collect();
+        s.send(match p.purpose {
+            Purpose::NewGroup => Command::CreateGroup {
+                name: name.trim().into(),
+                people: ids(),
+            },
+            Purpose::Branch(community) => Command::AddBranch {
+                community,
+                name: name.trim().into(),
+                people: ids(),
+            },
+            Purpose::AddTo(chat) => Command::Chat {
+                chat,
+                action: model::ChatAction::Add(ids()),
+            },
+            Purpose::Contacts(chat) => Command::SendContacts {
+                chat,
+                people: p.picked,
+            },
+            Purpose::CallGroup(chat, video) => {
+                return s.with_permission(Ask::CallGroup(Some(chat), ids(), video));
+            }
+            Purpose::CallMany(video) => {
+                return s.with_permission(Ask::CallGroup(None, ids(), video));
+            }
+            Purpose::CallMore(_) => return s.send(Command::CallMore(ids())),
+        });
+        s.scroll_to_end = true;
     });
     on!(on_close_pick, |s| {
         s.picking = None;
@@ -764,8 +808,11 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.start_first = Some(text.trim().into());
         s.start_if_found();
     });
-    on!(on_start_chat, |s, who| s
-        .send(Command::StartChat { who: who.into() }));
+    on!(on_start_chat, |s, who| {
+        if !s.opened_call_link(&who) {
+            s.send(Command::StartChat { who: who.into() });
+        }
+    });
     on!(on_play, |s, row| s.play(row));
     on!(on_seek, |s, part| {
         if let Some((_, player)) = &s.player {
@@ -825,7 +872,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_close_mentions, |s| s.offer(vec![]));
     on!(on_next_tag, |s| s.next_tag());
-    on!(on_tags_seen, |s| {
+    on_change!(on_tags_seen, |s| {
         s.tags.clear();
         s.show_tags();
     });
@@ -934,7 +981,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_change_film_volume, |s, volume| s.set_film_volume(volume));
     on!(on_show_film_full, |s, full| s.film_full(full));
     on!(on_film_tick, |s| s.tick_film());
-    on!(on_film_fits, |s| s.fit_film());
+    on_change!(on_film_fits, |s| s.fit_film());
     on!(on_save_film, |s| s.save_film());
     on!(on_film_outside, |s| s.film_outside());
     on!(on_unfold, |s, row| s.unfold(row));
@@ -946,9 +993,9 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_keep_media, |s, row| s.keep_files(s.all_at(row)));
     on!(on_draw_place, |s, id| s
         .send(Command::DrawPlace { row: id.into() }));
-    on!(on_hover_chat, |s, id, on, y| s.hover_chat(&id, on, y));
+    on_change!(on_hover_chat, |s, id, on, y| s.hover_chat(&id, on, y));
     on!(on_peek, |s, id| s.open_peek(&id, true));
-    on!(on_peek_near_top, |s| s.older_peeked());
+    on_change!(on_peek_near_top, |s| s.older_peeked());
     on!(on_peek_mark, |s| s.mark_peeked());
     on!(on_open_peeked, |s| s.open_peeked());
     on!(on_close_peek, |s| s.close_peek());
@@ -959,7 +1006,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_close_viewer, |s| s.close_viewer());
     on!(on_viewer_sharpen, |s| s.sharpen_viewer());
-    on!(on_near_top, |s| {
+    on_change!(on_near_top, |s| {
         if !s.older_blocked
             && let Some(first) = s.messages.first()
         {
@@ -982,7 +1029,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_copy_item, |s, id| s
         .send(Command::CopyImage { row: i64::from(id) }));
-    on!(on_reply, |s, row| {
+    on_change!(on_reply, |s, row| {
         if let Some(m) = s.at(row).cloned() {
             s.reply_to(&m);
         }
@@ -1029,6 +1076,9 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             let name = mentions.clone().find(|m| m.address == id);
             let name = name.map_or(String::new(), |m| m.name.clone());
             return s.open_person(id, &name);
+        }
+        if s.opened_call_link(&url) {
+            return;
         }
         // Message text is untrusted: never hand Windows anything but a web address.
         let web = url.starts_with("https://") || url.starts_with("http://");

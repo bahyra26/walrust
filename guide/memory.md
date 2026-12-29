@@ -1,0 +1,42 @@
+# Memory
+
+[Back to the README](../README.md)
+
+| Windows 11, the same real account signed in to both, idle | Processes | Private memory | Committed memory | CPU (one core) |
+|---|---:|---:|---:|---:|
+| Walrust, a test build of 0.6 | 1 | 38.0 MB | 41.5 MB | 0.0% |
+| WhatsApp Desktop 2.2649.103.0 | 9 | 500.5 MB | 1,255.9 MB | 0.3% |
+
+Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, counting every child process. The account has about 100,000 messages, and Walrust had been opened 11 minutes before, used, and then left alone for a few minutes. Your numbers will differ.
+
+With the sample chats of `--demo`, 0.8.0 uses 12.2 MB, about the same as 0.7.2 with 12.1 MB (private memory, median of 3 starts side by side, 29 December 2026).
+
+**In a group video call** only the people you see are drawn. With 31 people sending and nine of them on the page, Walrust took about 60 MB and 5% of the processor (the same PC, `--demo`, made-up pictures of 640 × 480, 15 a second). A few seconds after hanging up it was back at 15 MB. Measure it with `cargo run --release --example crowd -- 9 20 window`.
+
+**In use it takes more:** 108 to 138 MB (committed) with the same account while chats, photos and stickers were being opened. Pictures are kept for a while so that scrolling stays smooth. One minute after you leave the window most of that goes back to Windows: in this test it fell from 122 to 39 MB.
+
+Measure them with both apps open:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File bench\compare.ps1
+```
+
+## Compared with ZapFast
+
+[ZapFast](https://github.com/crmne/zapfast) is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose it if you need several numbers at once. Walrust aims to be as light as possible on Windows, with the layout of WhatsApp.
+
+| | Walrust | ZapFast 0.22.2 |
+|---|---|---|
+| Idle RAM | 38.0 MB on Windows 11 (private memory) | about 200 MB on Linux (PSS) |
+| Runs on | Windows, Linux (new, to build yourself) | Windows, macOS, Linux |
+| Windows download (zip) | 22.6 MB | 34.8 MB |
+| Graphics card | not needed | OpenGL 2.1 |
+| Post status, create communities | yes, communities are experimental | not yet |
+| Voice and video calls | yes, experimental | yes, groups are experimental |
+| Answer messages with buttons from businesses | not yet | yes |
+| Chat database | encrypted, key kept by Windows | encrypted, key kept by the system |
+| Several numbers at once | one at a time | yes |
+| Interface languages | 3 | 18 |
+| Licence | GPL-3.0 | MIT |
+
+The two RAM figures come from different PCs, systems and ways of counting, so they are not a direct contest. What is said about ZapFast comes from its own [measurements](https://zapfast.rocks/benchmarks/) and [documentation](https://zapfast.rocks/what-is-zapfast/), read on 27 December 2026.

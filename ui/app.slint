@@ -1,10 +1,11 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, TextButton, IconButton, Logo, Check, Icon } from "theme.slint";
 import { Glyphs } from "menu.slint";
-import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, AlbumTile, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, Typist, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, DeviceRow } from "bridge.slint";
+import { Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, AlbumTile, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, Typist, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, CallerRow, SourceRow, DeviceRow } from "bridge.slint";
 import { StatusList, StatusHome, StatusWriter, StatusFiles, StatusViewer } from "status.slint";
 import { CallCard, CallPage, CallList, CallTime } from "call.slint";
 import { DeviceSheet } from "devices.slint";
+import { GroupPage, ScreenSheet, LinkSheet } from "group_call.slint";
 import { MiniCall } from "mini.slint";
 import { LockScreen, FolderAsks, LockForm } from "lock.slint";
 import { ChatList, CommunityPanel, CommunitySheet } from "chat_list.slint";
@@ -24,7 +25,7 @@ import { PaperPage } from "paper.slint";
 import { MakerPage, CameraPage, VotesPage, NewCommunityPage } from "extras.slint";
 import { AskPage, PlacePage, EventPage } from "places.slint";
 
-export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, Typist, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, DeviceRow, CallTime, MiniCall, Palette }
+export { Theme, Bridge, Connection, Voter, PollRow, StickerRow, StickerLine, BranchRow, ChatRow, ResultRow, MessageRow, ForwardRow, ComposerMode, PictureView, Settings, AccountRow, PersonRow, MemberRow, PrivacyRow, VoteRow, Look, Preset, EmojiRow, StoryRow, StoryView, Typist, MenuRow, ShelfRow, ShelfItem, SharedItem, CallView, CallerRow, SourceRow, DeviceRow, CallTime, MiniCall, Palette }
 
 export component Tray inherits SystemTrayIcon {
     in property <int> unread;
@@ -69,6 +70,10 @@ component Confirm inherits Rectangle {
     in property <string> action;
     // A second, wider choice; not shown when empty.
     in property <string> more;
+    // Nothing is lost by it, so it needs no warning colour.
+    in property <bool> calm;
+    property <color> fill: root.calm ? Theme.accent : Theme.danger;
+    property <color> ink: root.calm ? Theme.on-accent : Theme.dark ? #2b0804 : white;
     // Must be ticked first; not shown when empty.
     in property <string> promise;
     property <bool> promised;
@@ -116,8 +121,8 @@ component Confirm inherits Rectangle {
                     spacing: 8px;
                     padding-top: 10px;
                     cancel := TextButton { label: @tr("Batal"); clicked => { root.cancelled(); } }
-                    if root.more != "": TextButton { label: root.more; fill: Theme.danger; ink: Theme.dark ? #2b0804 : white; clicked => { root.chose-more(); } }
-                    if root.action != "" && (root.promise == "" || root.promised): TextButton { label: root.action; fill: Theme.danger; ink: Theme.dark ? #2b0804 : white; clicked => { root.confirmed(); } }
+                    if root.more != "": TextButton { label: root.more; fill: root.fill; ink: root.ink; clicked => { root.chose-more(); } }
+                    if root.action != "" && (root.promise == "" || root.promised): TextButton { label: root.action; fill: root.fill; ink: root.ink; clicked => { root.confirmed(); } }
                 }
             }
         }
@@ -160,14 +165,16 @@ export component AppWindow inherits Window {
 
     public function scroll-to-end() { conversation.scroll-to-end(); }
     public function scroll-to-top(row: int) { conversation.scroll-to-top(row); }
+    out property <string> draft: conversation.draft;
     public function set-composer(text: string) { conversation.set-composer(text); }
     public function set-composer-at(text: string, cursor: int) { conversation.set-composer-at(text, cursor); }
     // Keys must not go to the writing field of a chat that is closed.
     public function focus-window() { if !Bridge.locked && Bridge.lock-known { keys.focus(); } }
     public function focus-composer() { if !Bridge.locked && Bridge.lock-known { conversation.focus-composer(); } }
 
-    // A call with video is on screen.
-    property <bool> filmed: Bridge.calling && Bridge.call.video && Bridge.call.stage > 0 && !Bridge.call-small;
+    // A call with video or several people is on screen.
+    property <bool> filmed: Bridge.calling && (Bridge.call.video || Bridge.call.group) && Bridge.call.stage > 0 && !Bridge.call-small;
+    changed filmed => { Bridge.call-watched(root.filmed); }
     property <bool> talking: Bridge.calling && Bridge.call.stage == 4;
     changed talking => { CallTime.seconds = 0; }
     Timer { interval: 1s; running: root.talking; triggered => { CallTime.seconds += 1; } }
@@ -248,7 +255,7 @@ export component AppWindow inherits Window {
             x: root.narrow ? 0px : chats.x + chats.width + 1px;
             width: root.width - self.x - (Bridge.info-open && root.beside ? root.side-width : 0px);
             show-back: root.narrow;
-            covered: Bridge.locked || !Bridge.lock-known || root.filmed || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.rules-open || Bridge.making-event || Bridge.asking > 0 || Bridge.folder-asks || Bridge.devices-open || Bridge.lock-form > 0 || Bridge.attachments.length > 0 || Bridge.sticker-open;
+            covered: Bridge.locked || !Bridge.lock-known || root.filmed || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.rules-open || Bridge.making-event || Bridge.asking > 0 || Bridge.folder-asks || Bridge.devices-open || Bridge.screens-open || Bridge.link-sheet > 0 || Bridge.linked-url != "" || Bridge.lock-form > 0 || Bridge.attachments.length > 0 || Bridge.sticker-open;
             ask-revoke(r) => { root.revoke-all = Bridge.rows[r].mine; Bridge.ask-revoke(r); root.confirm-revoke = true; }
             copy-text(t) => { root.copy(t); }
             ask-delete-selected => { root.confirm-selected = true; }
@@ -327,7 +334,7 @@ export component AppWindow inherits Window {
         if Bridge.members-open: MembersPage { }
         if Bridge.rules-open: RulesPage { }
         if Bridge.shared-open: SharedPage { }
-        if Bridge.pick-open: PickPage { }
+        if Bridge.pick-open && !root.filmed: PickPage { }
         if Bridge.contact-open: ContactPage { }
         if Bridge.making-poll: PollPage { }
         if Bridge.votes-open: VotesPage { }
@@ -365,9 +372,14 @@ export component AppWindow inherits Window {
         if Bridge.digest-open: DigestPage { copy-text(t) => { root.copy(t); } }
         if Bridge.folder-asks: FolderAsks { }
         if Bridge.lock-form > 0: LockForm { }
-        if root.filmed: CallPage { }
+        if Bridge.link-sheet > 0: LinkSheet { copy-text(t) => { root.copy(t); } }
+        if root.filmed && !Bridge.call.group: CallPage { }
+        if root.filmed && Bridge.call.group: GroupPage { copy-text(t) => { root.copy(t); } }
         if Bridge.calling && !root.filmed: CallCard { y: 12px; width: min(460px, root.width - 32px); }
+        // Others are added to the call from its page.
+        if Bridge.pick-open && root.filmed: PickPage { }
         if Bridge.devices-open && Bridge.calling: DeviceSheet { }
+        if Bridge.screens-open && Bridge.calling: ScreenSheet { }
         // Above a call: it can ask for the camera.
         if Bridge.asking > 0: AskPage { }
         if Bridge.error != "": Rectangle {
@@ -380,6 +392,16 @@ export component AppWindow inherits Window {
             accessible-label: Bridge.error;
             message := Text { x: 16px; width: parent.width - 64px; text: Bridge.error; color: Theme.panel; wrap: word-wrap; }
             IconButton { x: parent.width - 42px; label: @tr("Tutup"); tint: Theme.panel; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.dismiss-error(); } }
+        }
+        if Bridge.linked-url != "": Confirm {
+            title: Bridge.linked-video ? @tr("Gabung ke panggilan video ini?") : @tr("Gabung ke panggilan suara ini?");
+            body: Bridge.linked-words;
+            calm: true;
+            more: Bridge.linked-video ? @tr("Tanpa kamera") : "";
+            action: Bridge.linked-video ? @tr("Dengan kamera") : @tr("Gabung");
+            chose-more => { Bridge.join-link(Bridge.linked-url, false); }
+            cancelled => { Bridge.linked-url = ""; }
+            confirmed => { Bridge.join-link(Bridge.linked-url, Bridge.linked-video); }
         }
         if root.confirm-revoke: Confirm {
             title: @tr("Hapus pesan ini?");

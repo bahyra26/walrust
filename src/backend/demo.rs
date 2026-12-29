@@ -1,9 +1,10 @@
 //! Fake data, no network: for UI work, tests, benchmarks and screenshots.
 use super::{Backend, Updates, handle_local};
 use crate::model::{
-    Audience, Branch, Call, ChatAction, Command, Community, Connection, Frame, Info, Kind, Media,
-    Member, Mention, MessageKey, Moving, NewMessage, Outcome, Paper, PastCall, Picture, Place,
-    PrivacyItem, Release, Rules, STATUS, Spot, Stage, Status, Sticker, UiUpdate, Update, Wish,
+    Audience, Branch, Call, Caller, ChatAction, Command, Community, Connection, Frame, Info, Kind,
+    LinkedCall, Media, Member, Mention, MessageKey, Moving, NewMessage, Outcome, Paper, PastCall,
+    Picture, Place, Presence, PrivacyItem, Release, Rules, STATUS, Spot, Stage, Status, Sticker,
+    Target, UiUpdate, Update, Wish,
 };
 use crate::say;
 use crate::store::Store;
@@ -11,6 +12,8 @@ use crate::story::PAPERS;
 use crate::view;
 use rusqlite::Result;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const CHATS: [(&str, bool); 8] = [
@@ -156,7 +159,7 @@ fn person(chat: usize, is_group: bool, i: i64) -> String {
 }
 
 /// Somebody in front of a wall, as a camera would see them.
-fn portrait((width, height): (u32, u32), wall: [u8; 3]) -> Picture {
+pub fn portrait((width, height): (u32, u32), wall: [u8; 3]) -> Picture {
     let (w, h) = (width as f32, height as f32);
     let round = |x: f32, y: f32, at: (f32, f32), size: (f32, f32)| {
         ((x - at.0) / size.0).powi(2) + ((y - at.1) / size.1).powi(2) < 1.
@@ -181,10 +184,54 @@ fn portrait((width, height): (u32, u32), wall: [u8; 3]) -> Picture {
     }
 }
 
+/// Walls behind those who are in a call.
+const WALLS: [[u8; 3]; 6] = [
+    [196, 160, 120],
+    [120, 168, 150],
+    [150, 140, 190],
+    [196, 130, 130],
+    [130, 160, 196],
+    [180, 176, 120],
+];
+
+/// Shows everybody in a call for as long as it is kept.
+struct Filmed(Arc<AtomicBool>);
+
+impl Drop for Filmed {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Filmed {
+    fn start(faces: crate::faces::Faces, people: Vec<String>, updates: Updates) -> Self {
+        let over = Arc::new(AtomicBool::default());
+        let stop = over.clone();
+        std::thread::spawn(move || {
+            let mut shown: Vec<(String, crate::film::Latest)> = vec![];
+            while !stop.load(Ordering::Relaxed) {
+                shown.retain(|(who, place)| faces.crowd.place(who).as_ref() == Some(place));
+                for (i, who) in people.iter().enumerate() {
+                    let known = shown.iter().any(|(id, _)| id == who);
+                    if let (false, Some(place)) = (known, faces.crowd.place(who)) {
+                        place.put(portrait((640, 480), WALLS[i % WALLS.len()]));
+                        shown.push((who.clone(), place));
+                        updates(UiUpdate::Seen);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        });
+        Self(over)
+    }
+}
+
 pub struct DemoBackend {
     store: Store,
     clock: i64,
     call: Option<Call>,
+    /// Ends the pictures of the others in a call.
+    filmed: Option<Filmed>,
     /// The link whose card is shown while writing.
     looked: String,
 }
@@ -475,8 +522,59 @@ impl DemoBackend {
             store,
             clock: EPOCH,
             call: None,
+            filmed: None,
             looked: String::new(),
         })
+    }
+
+    /// Puts people into the call. All but the last have answered.
+    fn gather(&mut self, people: Vec<String>, updates: &Updates) -> Result<()> {
+        let mut names = vec![];
+        for id in &people {
+            names.push(self.store.person_name(id)?);
+        }
+        let Some(call) = &mut self.call else {
+            return Ok(());
+        };
+        let (last, before) = (people.len().max(2) - 1, call.people.len());
+        for (i, (id, name)) in people.into_iter().zip(names).enumerate() {
+            call.people.retain(|p| p.id != id);
+            call.people.push(Caller {
+                person: id.clone(),
+                id,
+                name,
+                presence: match i == last || before > 0 {
+                    true => Presence::Ringing,
+                    false => Presence::Here,
+                },
+                muted: i == 1,
+                sees: call.video,
+                volume: 100,
+                ..Caller::default()
+            });
+        }
+        updates(UiUpdate::Call(self.call.clone()));
+        let call = self.call.iter().filter(|c| c.video);
+        let there = call.flat_map(|c| &c.people);
+        let there = there.filter(|p| p.presence == Presence::Here);
+        let there: Vec<_> = there.map(|p| p.id.clone()).collect();
+        if !there.is_empty() {
+            let faces = crate::faces::Faces::default();
+            faces.mine.put(portrait((480, 360), [110, 150, 190]));
+            updates(UiUpdate::Faces(faces.clone()));
+            updates(UiUpdate::Seen);
+            // Told again: the pictures are of this call from now on.
+            updates(UiUpdate::Call(self.call.clone()));
+            self.filmed = Some(Filmed::start(faces, there, updates.clone()));
+        }
+        Ok(())
+    }
+
+    fn person(&mut self, who: &str, change: impl FnOnce(&mut Caller)) {
+        let mut people = self.call.iter_mut().flat_map(|c| &mut c.people);
+        if let Some(p) = people.find(|p| p.id == who) {
+            change(p);
+        }
     }
 
     fn send(
@@ -860,6 +958,99 @@ impl DemoBackend {
                 }
                 return Ok(());
             }
+            Command::StartGroupCall {
+                chat,
+                people,
+                video,
+            } => {
+                let mut call = Call {
+                    group: true,
+                    apart: true,
+                    stage: Stage::Active,
+                    video,
+                    camera: video,
+                    ..Call::default()
+                };
+                let known = self.store.chats()?;
+                let group = known.into_iter().find(|c| Some(&c.id) == chat.as_ref());
+                call.name = group.map_or_else(|| "Panggilan grup".into(), |c| c.name);
+                call.chat = chat.unwrap_or_default();
+                self.call = Some(call);
+                return self.gather(people, updates);
+            }
+            Command::CallMore(people) => return self.gather(people, updates),
+            Command::MakeCallLink { video } => {
+                let kind = if video { "video" } else { "voice" };
+                let link = format!("https://call.whatsapp.com/{kind}/contoh");
+                updates(UiUpdate::CallLink(link));
+                return Ok(());
+            }
+            Command::LookAtCallLink(url) => {
+                updates(UiUpdate::LinkedCall(LinkedCall {
+                    video: url.contains("/video/"),
+                    url,
+                    name: PEOPLE[0].into(),
+                    waits: false,
+                }));
+                return Ok(());
+            }
+            Command::JoinCallLink { url, camera } => {
+                self.call = Some(Call {
+                    group: true,
+                    apart: true,
+                    stage: Stage::Connecting,
+                    name: "Panggilan lewat link".into(),
+                    video: url.contains("/video/"),
+                    camera,
+                    link: url,
+                    approval: Some(false),
+                    ..Call::default()
+                });
+                return self.gather(vec![], updates);
+            }
+            Command::RingAgain(who) => {
+                self.person(&who, |p| p.presence = Presence::Ringing);
+                updates(UiUpdate::Call(self.call.clone()));
+                return Ok(());
+            }
+            Command::Volume { who, percent } => {
+                self.person(&who, |p| p.volume = percent);
+                updates(UiUpdate::Call(self.call.clone()));
+                return Ok(());
+            }
+            // Made up: what is open on this PC is nobody's business in a demo.
+            Command::LookForScreens => {
+                let source = |target, name: &str, tint| crate::screen::Source {
+                    target,
+                    name: name.into(),
+                    picture: Some(landscape(tint, 320, 180)),
+                };
+                updates(UiUpdate::Screens(vec![
+                    source(Target::Screen(1), "1", 3),
+                    source(Target::Screen(2), "2", 4),
+                    source(Target::Window(3), "Jadwal kegiatan.xlsx", 5),
+                    source(Target::Window(4), "Presentasi", 6),
+                ]));
+                return Ok(());
+            }
+            Command::RaiseHand(_)
+            | Command::ReactInCall(_)
+            | Command::Admit { .. }
+            | Command::Approval(_)
+            | Command::ShareScreen(_) => {
+                if let Some(call) = &mut self.call {
+                    match command {
+                        Command::RaiseHand(up) => call.hand = up,
+                        Command::ReactInCall(emoji) => call.reaction = emoji,
+                        Command::Admit { who, .. } => call.waiting.retain(|(id, _)| *id != who),
+                        Command::Approval(on) => call.approval = Some(on),
+                        Command::ShareScreen(target) => call.shares = target.is_some(),
+                        _ => {}
+                    }
+                }
+                updates(UiUpdate::Call(self.call.clone()));
+                return Ok(());
+            }
             Command::MuteCall(on) => {
                 if let Some(call) = &mut self.call {
                     call.muted = on;
@@ -871,22 +1062,12 @@ impl DemoBackend {
                 if let Some(call) = &mut self.call {
                     call.camera = on;
                     call.video |= on;
-                    call.sharing &= on;
-                }
-                updates(UiUpdate::Call(self.call.clone()));
-                return Ok(());
-            }
-            Command::Share(on) => {
-                if let Some(call) = &mut self.call {
-                    call.sharing = on;
-                    call.camera = on;
-                    call.video |= on;
                 }
                 updates(UiUpdate::Call(self.call.clone()));
                 return Ok(());
             }
             Command::HangUp => {
-                self.call = None;
+                (self.call, self.filmed) = (None, None);
                 updates(UiUpdate::Call(None));
                 return Ok(());
             }

@@ -62,8 +62,17 @@ impl State {
     pub(super) fn show_picking(&self) {
         self.bridge(|b| {
             let Some(p) = &self.picking else {
+                b.set_pick_people(ModelRc::default());
                 return b.set_pick_open(false);
             };
+            let group = p.purpose.group().is_some();
+            b.set_pick_waits(group && p.members.is_none());
+            // More than fit into a call are chosen one by one.
+            let all = |m: &Vec<Mention>| (1..=self.most_to_pick()).contains(&m.len());
+            b.set_pick_all(match &p.members {
+                Some(m) if all(m) => 1 + i32::from(p.picked.len() == m.len()),
+                _ => 0,
+            });
             let rows = p.found.iter().map(|m| ui::ForwardRow {
                 id: m.address.as_str().into(),
                 number: Some(view::number(&m.address))
@@ -83,6 +92,13 @@ impl State {
                 Purpose::Branch(_) => (t("Grup baru di komunitas"), t("Buat grup")),
                 Purpose::AddTo(_) => (t("Tambah anggota"), t("Tambah")),
                 Purpose::Contacts(_) => (t("Kirim kontak"), t("Kirim")),
+                Purpose::CallGroup(_, true) | Purpose::CallMany(true) => {
+                    (t("Panggilan video ke siapa?"), t("Telepon"))
+                }
+                Purpose::CallGroup(..) | Purpose::CallMany(_) => {
+                    (t("Telepon siapa?"), t("Telepon"))
+                }
+                Purpose::CallMore(_) => (t("Tambah ke panggilan"), t("Telepon")),
             };
             b.set_pick_title(title.into());
             b.set_pick_action(action.into());
@@ -157,14 +173,91 @@ impl State {
     }
 
     pub(super) fn start_picking(&mut self, purpose: Purpose) {
+        let group = purpose.group().map(String::from);
         self.picking = Some(Picking {
             purpose,
+            members: None,
+            query: String::new(),
             found: vec![],
             picked: vec![],
         });
         self.bridge(|b| b.set_info_open(false));
         self.show_picking();
-        self.find_people("");
+        match group {
+            Some(chat) => self.send(Command::LoadMembers { chat }),
+            None => self.find_people(""),
+        }
+    }
+
+    /// How many can be chosen; `usize::MAX` if nothing limits that.
+    pub(super) fn most_to_pick(&self) -> usize {
+        match self.picking.as_ref().map(|p| &p.purpose) {
+            Some(Purpose::CallGroup(..) | Purpose::CallMany(_)) => super::crowd::MOST,
+            Some(Purpose::CallMore(_)) => self.room_in_call(),
+            _ => usize::MAX,
+        }
+    }
+
+    /// Those of a group who can be called, as far as they fit what was typed.
+    pub(super) fn offer_members(&mut self, chat: &str, members: &[Mention]) {
+        let about = |p: &Picking| p.purpose.group() == Some(chat);
+        if !self.picking.as_ref().is_some_and(about) {
+            return;
+        }
+        let can = |m: &&Mention| m.address != model::EVERYONE && !self.is_in_call(&m.address);
+        let members: Vec<_> = members.iter().filter(can).cloned().collect();
+        if let Some(p) = &mut self.picking {
+            p.members = Some(members);
+        }
+        self.find_member(None);
+    }
+
+    pub(super) fn find_member(&mut self, query: Option<&str>) {
+        if let Some(p) = &mut self.picking {
+            if let Some(query) = query {
+                p.query = query.trim().to_lowercase();
+            }
+            let digits = view::digits_in(&p.query);
+            let fits = |m: &&Mention| {
+                let by_number = |d: &String| m.address.contains(d.as_str());
+                m.name.to_lowercase().contains(&p.query) || digits.as_ref().is_some_and(by_number)
+            };
+            let members = p.members.iter().flatten();
+            p.found = members.filter(fits).cloned().collect();
+        }
+        self.show_picking();
+    }
+
+    /// Chooses all members of the group, or none of them.
+    pub(super) fn pick_everybody(&mut self) {
+        if let Some(p) = &mut self.picking {
+            let all = p.members.clone().unwrap_or_default();
+            p.picked = if p.picked.len() == all.len() {
+                vec![]
+            } else {
+                all
+            };
+        }
+        self.show_picking();
+    }
+
+    pub(super) fn pick_toggle(&mut self, id: &str) {
+        let most = self.most_to_pick();
+        let mut full = false;
+        if let Some(p) = &mut self.picking {
+            match p.picked.iter().position(|c| c.address == id) {
+                Some(i) => drop(p.picked.remove(i)),
+                None if p.picked.len() >= most => full = true,
+                None => {
+                    let person = p.found.iter().find(|m| m.address == id);
+                    p.picked.extend(person.cloned());
+                }
+            }
+        }
+        if full {
+            self.error("Paling banyak 31 orang dalam satu panggilan.");
+        }
+        self.show_picking();
     }
 
     pub(super) fn start_forward(&mut self, sources: Vec<MessageKey>) {
@@ -587,7 +680,7 @@ impl State {
 
     /// Whether notifications may say what was written.
     pub(super) fn shows_words(&self) -> bool {
-        self.settings.preview && !self.guard.locked
+        self.settings.preview && !self.guard.locked && !self.crowd.shares
     }
 
     /// Notifies about something in `chat`, or about the app if that is empty.
@@ -603,7 +696,9 @@ impl State {
         if self.settings.sound && !hushed {
             crate::chime::play();
         }
-        let locked = (self.guard.locked, self.is_locked(chat));
+        // Whoever sees our screen would read it too.
+        let hidden = self.guard.locked || self.crowd.shares;
+        let locked = (hidden, self.is_locked(chat));
         let (title, body) = may_tell(locked, title, body);
         let Some(toasts) = &self.toasts else {
             return self.plain_notice(false);
@@ -690,7 +785,14 @@ impl State {
             self.player = None;
             self.show_playing();
         }
-        self.seen = call.as_ref().is_some_and(|c| c.camera);
+        let was_alone = self.talking_to_one;
+        self.talking_to_one = call.as_ref().is_some_and(|c| !c.group && !c.video);
+        if was_alone && call.as_ref().is_some_and(|c| c.group) {
+            // It grew while something else was on screen, so it does not cover that now.
+            self.bridge(|b| b.set_call_small(true));
+        }
+        self.seen = call.as_ref().is_some_and(|c| c.camera || c.shares);
+        self.crowd_changed(call.as_ref());
         if call.is_none() {
             self.call_faces = Default::default();
             self.bridge(|b| b.set_call_small(false));
@@ -704,21 +806,7 @@ impl State {
                 b.set_call_theirs(slint::Image::default());
             }
         });
-        let shown = call.map(|c| ui::CallView {
-            initials: view::face(&c.name).into(),
-            tint: view::tint(&c.chat),
-            chat: c.chat.into(),
-            name: c.name.into(),
-            what: "".into(),
-            stage: c.stage as i32,
-            can_answer: false,
-            muted: c.muted,
-            video: c.video,
-            camera: c.camera,
-            sharing: c.sharing,
-            sees: c.sees,
-            asks: c.asks,
-        });
+        let shown = call.map(super::crowd::call_view);
         // Somebody else may have called meanwhile.
         self.show_call(shown.or_else(|| self.rings.last().map(|(_, card)| card.clone())));
         if !self.talking {
@@ -728,7 +816,8 @@ impl State {
     }
 
     /// New pictures of the call. Late ones of a camera that is off are not shown.
-    pub(super) fn show_faces(&self) {
+    pub(super) fn show_faces(&mut self) {
+        self.show_crowd_faces();
         let (mine, theirs) = (self.call_faces.mine.take(), self.call_faces.theirs.take());
         self.bridge(|b| {
             if let Some(picture) = mine.filter(|_| self.seen) {
@@ -764,7 +853,10 @@ impl State {
         let card = ui::CallView {
             chat: chat.as_str().into(),
             name: name.into(),
-            initials: view::face(name).into(),
+            initials: match self.is_group_chat(&chat) {
+                true => view::GROUP.into(),
+                false => view::face(name).into(),
+            },
             tint: view::tint(&chat),
             what: what.into(),
             can_answer,
@@ -786,7 +878,9 @@ impl State {
             return self.plain_notice(true);
         };
         let queue = self.queue.clone();
-        let locked = self.guard.locked || self.is_locked(&chat);
+        // Nor do those learn it who see our screen.
+        let hidden = self.guard.locked || self.crowd.shares;
+        let locked = hidden || self.is_locked(&chat);
         let face = (!locked).then(|| self.face_of(&chat)).flatten();
         let taps: &[model::Tap] = match (self.guard.locked, can_answer) {
             (false, true) => &[model::Tap::Answer, model::Tap::Decline],
@@ -803,7 +897,7 @@ impl State {
                 },
             });
         };
-        let name = if self.guard.locked { "Walrust" } else { name };
+        let name = if hidden { "Walrust" } else { name };
         // With buttons there is nothing more to explain.
         let body = match can_answer {
             true if !taps.is_empty() => what.to_string(),
@@ -1181,8 +1275,9 @@ impl State {
             let theme = w.global::<ui::Theme>();
             // Only what lay over a page closed.
             let b = w.global::<Bridge>();
-            let filmed = b.get_calling() && b.get_call().video && !b.get_call_small();
-            if b.get_info_open() || b.get_settings_open() || filmed && b.get_call().stage > 0 {
+            let call = b.get_call();
+            let large = b.get_calling() && (call.video || call.group) && !b.get_call_small();
+            if b.get_info_open() || b.get_settings_open() || large && call.stage > 0 {
                 theme.set_refocus(theme.get_refocus().wrapping_add(1));
             } else if self.current.is_empty() {
                 w.invoke_focus_window();
@@ -1608,7 +1703,10 @@ impl State {
             self.bridge(|b| {
                 b.set_read_only(view::is_channel(id));
                 b.set_silent(chat.quiet);
-                b.set_can_call(["@s.whatsapp.net", "@lid"].iter().any(|s| id.ends_with(s)));
+                let news = chat.community != model::Community::None;
+                let group = chat.is_group && !news && !view::is_channel(id);
+                let person = ["@s.whatsapp.net", "@lid"].iter().any(|s| id.ends_with(s));
+                b.set_can_call(person || group);
                 b.set_mode(ComposerMode::New);
                 b.set_current_name(chat.name.as_str().into());
                 b.set_current_initials(view::chat_face(&chat).into());

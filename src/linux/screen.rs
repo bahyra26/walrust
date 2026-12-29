@@ -1,25 +1,101 @@
-//! What is on the screen, for showing it in a video call. Under Wayland the desktop asks
-//! which screen or window it shall be and hands it over through PipeWire, which GStreamer
-//! reads; under X11 ffmpeg reads the screen itself.
-use super::Shared;
-use crate::model::Picture;
-use image::RgbImage;
+//! Showing the own screen in a call. Under Wayland the desktop itself asks which screen or
+//! window it shall be and hands it over through PipeWire, which GStreamer reads, so there is
+//! only one thing to choose here; under X11 ffmpeg reads the whole screen.
+use crate::lang::t;
+use crate::model::{Picture, Target};
+use image::{RgbImage, imageops};
 use std::collections::HashMap;
 use std::io::Read;
 use std::process::{Command, Stdio};
-use std::sync::PoisonError;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{ObjectPath, OwnedFd, OwnedObjectPath, OwnedValue, Value};
 
-/// The shape a camera has too, so that nothing is cut off when one takes the other's place.
-const SIZE: (u32, u32) = (640, 480);
+/// Longest side of what is sent.
+pub const SIDE: u32 = 1280;
+/// What is read of the screen: wide, with black bars where its shape differs.
+const SIZE: (u32, u32) = (SIDE, 720);
+/// Width of what we see of it ourselves.
+const SHOWN: u32 = 480;
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub target: Target,
+    pub name: String,
+    pub picture: Option<Picture>,
+}
+
+fn wayland() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
+/// Whether this PC has what it takes.
+pub fn possible() -> bool {
+    match wayland() {
+        true => std::env::var_os("PATH")
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("gst-launch-1.0").is_file())),
+        false => std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty()),
+    }
+}
+
+pub fn sources() -> Vec<Source> {
+    let name = match wayland() {
+        true => t("Pilih layar atau jendela"),
+        false => t("Seluruh layar"),
+    };
+    let only = Source {
+        target: Target::Screen(0),
+        name: name.into(),
+        picture: None,
+    };
+    possible().then_some(only).into_iter().collect()
+}
+
+#[derive(Default)]
+struct Shared {
+    stop: AtomicBool,
+    latest: Mutex<Option<RgbImage>>,
+}
+
+/// The screen being read. It ends once this is dropped.
+pub struct Capture(Arc<Shared>);
+
+impl Capture {
+    /// `show` gets one picture after the other, or `None` if nothing is to be had: refused,
+    /// ended with the button of the desktop, or a program is missing.
+    pub fn start(_: Target, show: impl Fn(Option<Picture>) + Send + 'static) -> Self {
+        let shared = Arc::new(Shared::default());
+        let own = shared.clone();
+        let started = std::thread::Builder::new()
+            .name("screen".into())
+            .spawn(move || {
+                if !watch(&own, &show) && !own.stop.load(Ordering::Relaxed) {
+                    show(None);
+                }
+            });
+        // Without a thread nothing is ever shown; the call goes on.
+        drop(started);
+        Self(shared)
+    }
+
+    pub fn take(&self) -> Option<RgbImage> {
+        let latest = self.0.latest.lock();
+        latest.unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        self.0.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 /// Shows the screen until asked to stop. Returns whether it gave any picture.
-pub(super) fn watch(shared: &Shared, show: &impl Fn(Option<Picture>)) -> bool {
+fn watch(shared: &Shared, show: &impl Fn(Option<Picture>)) -> bool {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
     if !wayland {
         return read(x11(), shared, show);
@@ -100,11 +176,13 @@ fn read(mut command: Command, shared: &Shared, show: &impl Fn(Option<Picture>)) 
         match pictures.recv_timeout(Duration::from_millis(100)) {
             Ok(image) => {
                 worked = true;
+                let height = SHOWN * image.height() / image.width().max(1);
+                let small = imageops::thumbnail(&image, SHOWN, height.max(1));
                 let picture = Picture {
                     row: 0,
-                    width: image.width(),
-                    height: image.height(),
-                    rgb: image.as_raw().clone(),
+                    width: small.width(),
+                    height: small.height(),
+                    rgb: small.into_raw(),
                     preview: false,
                     full: false,
                 };

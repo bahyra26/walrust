@@ -21,12 +21,6 @@ const PATIENCE: Duration = Duration::from_secs(8);
 /// Held while the camera is on: only one of us can have it, and it needs a moment to turn off.
 static TURN: Mutex<()> = Mutex::new(());
 
-#[path = "screen.rs"]
-mod screen;
-
-/// In place of a webcam: what is on the screen.
-pub const SCREEN: i32 = i32::MIN;
-
 #[derive(Default)]
 struct Shared {
     stop: AtomicBool,
@@ -60,12 +54,6 @@ impl Camera {
         let started = std::thread::Builder::new()
             .name("camera".into())
             .spawn(move || {
-                if webcam == SCREEN {
-                    if !screen::watch(&own, &show) && !own.stop.load(Ordering::Relaxed) {
-                        show(None);
-                    }
-                    return;
-                }
                 let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
                 if own.stop.load(Ordering::Relaxed) {
                     return;
