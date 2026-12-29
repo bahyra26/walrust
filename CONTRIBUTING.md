@@ -59,6 +59,8 @@ Copy `lang/en/LC_MESSAGES/walrust.po` to a folder named after the language code 
 
 ## Where things are
 
+The window never touches the network or the database. It sends commands to a backend on another thread and gets updates back. The demo is a second backend with made-up chats, which the tests also use. Slint draws with its software renderer, which used about 8 MB in our prototype against 135 MB with the GPU one.
+
 | Folder | What |
 |---|---|
 | `ui/` | The window, in Slint. It only shows what the bridge gives it. |
