@@ -3327,3 +3327,27 @@ msgstr "Pantalla completa"
 
 msgid "Semua orang di panggilan melihat isinya sampai kamu berhenti. Jendela lain ikut terlihat kalau yang dibagikan seluruh layar; isi notifikasi Walrust disembunyikan."
 msgstr "Todos en la llamada lo ven hasta que pares. Las demás ventanas también se ven si compartes toda la pantalla; el texto de las notificaciones de Walrust se oculta."
+
+msgid "Terpasang"
+msgstr "Instalada"
+
+msgid "Catatan perubahan"
+msgstr "Registro de cambios"
+
+msgid "Dari rilis dan riwayat git, dalam bahasa Inggris."
+msgstr "De las versiones publicadas y el historial de git, en inglés."
+
+msgid "Tautan"
+msgstr "Enlaces"
+
+msgid "Situs web"
+msgstr "Sitio web"
+
+msgid "Laporkan masalah"
+msgstr "Informar de un problema"
+
+msgid "Privasi data"
+msgstr "Privacidad de los datos"
+
+msgid "Lisensi GPL-3.0"
+msgstr "Licencia GPL-3.0"

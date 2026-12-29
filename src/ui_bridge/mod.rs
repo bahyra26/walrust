@@ -498,6 +498,19 @@ fn through_x11() {
         .select();
 }
 
+fn show_changes(window: &AppWindow) {
+    let rows = crate::changelog::all().into_iter().map(|v| ui::ChangeRow {
+        version: v.version.into(),
+        date: v.date.into(),
+        body: slint::StyledText::from_markdown(&v.body)
+            .unwrap_or_else(|_| slint::StyledText::from_plain_text(&v.body)),
+    });
+    let rows: Vec<_> = rows.collect();
+    window
+        .global::<ui::Bridge>()
+        .set_changes(slint::ModelRc::new(slint::VecModel::from(rows)));
+}
+
 /// Creates the window and starts `backend` on its own thread, which ends after the
 /// window is dropped. `desktop` adds the tray icon and notifications.
 pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn std::error::Error>> {
@@ -507,6 +520,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         through_x11();
     }
     let window = AppWindow::new()?;
+    show_changes(&window);
     // Wayland and X11 find the icon and the name of the window by this.
     #[cfg(target_os = "linux")]
     if desktop {

@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Icon, IconButton, TextButton, Avatar, Field, Logo, Fine } from "theme.slint";
-import { Bridge, Settings } from "bridge.slint";
+import { Bridge, Settings, ChangeRow } from "bridge.slint";
 import { DeviceLists } from "devices.slint";
 import { Glyphs } from "menu.slint";
 
@@ -9,6 +9,73 @@ component Heading inherits Text {
     font-size: 13px;
     font-weight: 700;
     letter-spacing: 0.3px;
+}
+
+// A line that opens a page in the browser.
+component LinkRow inherits Rectangle {
+    in property <string> title;
+    in property <string> url;
+    height: 44px;
+    border-radius: 10px;
+    background: touch.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { Bridge.open-link(root.url); }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-link(root.url); } }
+    Text { x: 10px; width: parent.width - 48px; text: root.title; color: Theme.ink; font-size: 15px; vertical-alignment: center; overflow: elide; }
+    Icon { x: parent.width - 30px; y: 13px; width: 18px; height: 18px; stroke: Theme.muted; commands: "M 9 6 L 15 12 L 9 18"; }
+}
+
+// One version of the changelog, closed to its number and date.
+component Version inherits VerticalLayout {
+    in property <ChangeRow> change;
+    in property <bool> open;
+    in property <bool> current;
+    callback toggled();
+    spacing: 6px;
+    head := Rectangle {
+        height: 46px;
+        border-radius: 10px;
+        background: touch.has-hover || root.open ? Theme.hover : transparent;
+        accessible-role: button;
+        accessible-label: "Walrust " + root.change.version + ", " + root.change.date;
+        accessible-expandable: true;
+        accessible-expanded: root.open;
+        accessible-action-default => { root.toggled(); }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 12px;
+            spacing: 10px;
+            Text { text: root.change.version; color: Theme.ink; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+            if root.current: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 22px;
+                    border-radius: 11px;
+                    background: Theme.accent.with-alpha(0.16);
+                    HorizontalLayout { padding-left: 9px; padding-right: 9px; Text { text: @tr("Terpasang"); color: Theme.ink; font-size: 11.5px; font-weight: 600; vertical-alignment: center; } }
+                }
+            }
+            Text { horizontal-stretch: 1; text: root.change.date; color: Theme.muted; font-size: 12.5px; horizontal-alignment: right; vertical-alignment: center; }
+            VerticalLayout {
+                alignment: center;
+                Icon { width: 18px; height: 18px; stroke: Theme.muted; commands: root.open ? "M 6 15 L 12 9 L 18 15" : "M 6 9 L 12 15 L 18 9"; }
+            }
+        }
+    }
+    if root.open: HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-bottom: 8px;
+        StyledText {
+            text: root.change.body;
+            default-color: Theme.ink;
+            default-font-size: 13.5px;
+            link-color: Theme.link;
+            link-clicked(url) => { Bridge.open-link(url); }
+        }
+    }
 }
 
 export component Switch inherits Rectangle {
@@ -934,22 +1001,25 @@ export component SettingsPage inherits Rectangle {
                                 Note { text: @tr("Suara, video, dan dokumen diunduh saat pesannya masuk, paling besar 64 MB. Yang lain diunduh saat dibuka."); }
                             }
                         }
-                        if root.page == 8: VerticalLayout {
+                        if root.page == 8: page := VerticalLayout {
+                            // Which version is open in the changelog: none with -1.
+                            property <int> open: -1;
                             Card {
-                                HorizontalLayout {
-                                    spacing: 14px;
-                                    Logo { width: 64px; height: 64px; }
-                                    VerticalLayout {
+                                VerticalLayout {
+                                    spacing: 8px;
+                                    HorizontalLayout { alignment: center; Logo { width: 88px; height: 88px; } }
+                                    Text { text: "Walrust"; color: Theme.ink; font-size: 24px; font-weight: 700; horizontal-alignment: center; }
+                                    HorizontalLayout {
                                         alignment: center;
-                                        spacing: 3px;
-                                        horizontal-stretch: 1;
-                                        Text { text: "Walrust " + Bridge.version; color: Theme.ink; font-size: 18px; font-weight: 700; overflow: elide; }
-                                        Note { font-size: 12.5px; text: @tr("Aplikasi tidak resmi, tidak berafiliasi dengan WhatsApp."); }
+                                        Rectangle {
+                                            height: 24px;
+                                            border-radius: 12px;
+                                            background: Theme.accent.with-alpha(0.16);
+                                            HorizontalLayout { padding-left: 12px; padding-right: 12px; Text { text: Bridge.version; color: Theme.ink; font-size: 12.5px; font-weight: 600; vertical-alignment: center; } }
+                                        }
                                     }
+                                    Note { horizontal-alignment: center; text: @tr("Aplikasi tidak resmi, tidak berafiliasi dengan WhatsApp."); }
                                 }
-                                Divider { }
-                                Note { font-size: 12.5px; text: Bridge.linux ? @tr("Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari akun menghapus chat akun itu.") : @tr("Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari akun menghapus chat akun itu."); }
-                                HorizontalLayout { alignment: start; TextButton { label: @tr("Kode sumber"); clicked => { Bridge.open-link("https://github.com/bahyra26/walrust"); } } }
                             }
                             Card {
                                 title: @tr("Pembaruan");
@@ -978,6 +1048,32 @@ export component SettingsPage inherits Rectangle {
                                 }
                                 Divider { }
                                 Switch { title: @tr("Cek versi baru otomatis"); detail: @tr("Sekali sehari ke GitHub. Tidak ada data tentangmu yang dikirim."); on: root.now.check-updates; toggled(on) => { root.now.check-updates = on; root.change(root.now); } }
+                            }
+                            Card {
+                                title: @tr("Catatan perubahan");
+                                Note { font-size: 12.5px; text: @tr("Dari rilis dan riwayat git, dalam bahasa Inggris."); }
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    for change[i] in Bridge.changes: Version {
+                                        change: change;
+                                        open: page.open == i;
+                                        current: change.version == Bridge.version;
+                                        toggled => { page.open = page.open == i ? -1 : i; }
+                                    }
+                                }
+                            }
+                            Card {
+                                title: @tr("Tautan");
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    LinkRow { title: @tr("Situs web"); url: "https://bahyra26.github.io/walrust/"; }
+                                    LinkRow { title: @tr("Kode sumber"); url: "https://github.com/bahyra26/walrust"; }
+                                    LinkRow { title: @tr("Laporkan masalah"); url: "https://github.com/bahyra26/walrust/issues/new/choose"; }
+                                    LinkRow { title: @tr("Privasi data"); url: "https://github.com/bahyra26/walrust/blob/main/guide/privacy.md"; }
+                                    LinkRow { title: @tr("Lisensi GPL-3.0"); url: "https://github.com/bahyra26/walrust/blob/main/LICENSE"; }
+                                }
+                                Divider { }
+                                Note { font-size: 12.5px; text: Bridge.linux ? @tr("Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari akun menghapus chat akun itu.") : @tr("Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari akun menghapus chat akun itu."); }
                             }
                             if Bridge.accounts.length > 0: Card {
                                 title: @tr("Akun");

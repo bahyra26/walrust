@@ -21,6 +21,8 @@ export struct MenuRow { label: string, action: string, icon: string, danger: boo
     photo: image }
 // Someone with status updates. `ring-new` and `ring-old` draw the parts of the ring.
 // Somebody who is writing in the open chat; the name is empty outside groups.
+// What changed in one version.
+export struct ChangeRow { version: string, date: string, body: styled-text }
 export struct Typist {
     id: string,
     name: string,
@@ -320,6 +322,7 @@ export global Bridge {
 
     /// Some words differ from those on Windows.
     in property <bool> linux;
+    in property <[ChangeRow]> changes;
     // Windows, or the name of the distribution.
     in property <string> platform;
     in property <[string]> fonts: ["Segoe UI"];
