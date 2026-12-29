@@ -478,6 +478,10 @@ export global Bridge {
     in property <bool> story-held;
     callback story-start();
     callback story-hold(held: bool);
+    // Stays as it was chosen, from one update to the next.
+    in-out property <bool> story-muted;
+    callback story-mute(muted: bool);
+    callback story-save();
     callback story-tick();
     callback story-outside();
     in property <bool> story-open;

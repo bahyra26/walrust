@@ -325,6 +325,8 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_story_outside, |s| s.play_story());
     on!(on_story_start, |s| s.load_film());
     on!(on_story_hold, |s, held| s.hold_film(held));
+    on!(on_story_mute, |s, muted| s.mute_film(muted));
+    on!(on_story_save, |s| s.save_story());
     on!(on_story_tick, |s| s.watch_film());
     on!(on_story_closed, |s| s.focus_back());
     on!(on_post_story, |s, text, paper, font| s

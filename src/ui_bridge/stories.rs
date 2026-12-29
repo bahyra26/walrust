@@ -362,6 +362,21 @@ impl State {
             b.get_story_held()
         });
         self.hold_film(held);
+        let muted = |w: AppWindow| w.global::<Bridge>().get_story_muted();
+        self.mute_film(self.window.upgrade().is_some_and(muted));
+    }
+
+    pub(super) fn mute_film(&self, muted: bool) {
+        if let Some(film) = &self.film {
+            // Without the control it is heard as before.
+            let _ = film.set_volume(if muted { 0. } else { 1. });
+        }
+    }
+
+    pub(super) fn save_story(&self) {
+        if let Some(m) = self.current_story() {
+            self.save_as(m);
+        }
     }
 
     pub(super) fn hold_film(&self, held: bool) {
