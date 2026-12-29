@@ -104,7 +104,8 @@ fn main() {
             .map_or(usual, |s| s.parse().unwrap())
     };
     let (looked, seconds): (usize, u32) = (number(1, 9) as usize, number(2, 20));
-    let film = film();
+    // Not here: the window needs this thread as it was.
+    let film = std::thread::spawn(film).join().unwrap();
     if std::env::args().nth(3).is_some() {
         return in_window(film, seconds);
     }

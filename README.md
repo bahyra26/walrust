@@ -20,7 +20,7 @@ Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, cou
 
 With the sample chats of `--demo`, 0.8.0 uses 12.1 MB, about the same as 0.7.2 with 12.2 MB (private memory, median of 3 starts side by side, 29 December 2026).
 
-**In a group video call** only the people you see are drawn. With 31 people sending and nine of them on the page, the pictures take about 45 MB and 5% of the processor (all 16 threads of the same PC, made-up pictures of 640 × 480, 15 a second). When nobody is looked at, all of that is given back. Measure it with `cargo run --release --example crowd`.
+**In a group video call** only the people you see are drawn. With 31 people sending and nine of them on the page, Walrust took about 60 MB and 5% of the processor (the same PC, `--demo`, made-up pictures of 640 × 480, 15 a second). A few seconds after hanging up it was back at 15 MB. Measure it with `cargo run --release --example crowd -- 9 20 window`.
 
 **In use it takes more:** 108 to 138 MB (committed) with the same account while chats, photos and stickers were being opened. Pictures are kept for a while so that scrolling stays smooth. One minute after you leave the window most of that goes back to Windows: in this test it fell from 122 to 39 MB.
 
