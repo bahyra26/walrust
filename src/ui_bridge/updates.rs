@@ -188,6 +188,7 @@ impl State {
                 self.show_subtitle();
             }
             UiUpdate::Members { chat, members } => {
+                self.offer_members(&chat, &members);
                 let people = members.iter().filter(|m| m.address != model::EVERYONE);
                 let mut names: Vec<_> = people.map(|m| m.name.as_str()).collect();
                 if !names.is_empty() {
@@ -351,10 +352,21 @@ impl State {
             }
             UiUpdate::People(people) if self.picking.is_some() => {
                 self.finding = self.finding.saturating_sub(1);
-                if let Some(p) = &mut self.picking {
-                    p.found = people;
+                let calls = |p: &Picking| matches!(p.purpose, Purpose::CallMore(_));
+                let calls = self.picking.as_ref().is_some_and(calls);
+                let mut people = people;
+                if calls {
+                    people.retain(|m| !self.is_in_call(&m.address));
                 }
-                self.show_picking();
+                // Those asked for before a group was chosen from can still come.
+                if let Some(p) = self
+                    .picking
+                    .as_mut()
+                    .filter(|p| p.purpose.group().is_none())
+                {
+                    p.found = people;
+                    self.show_picking();
+                }
             }
             UiUpdate::People(people) => {
                 self.finding = self.finding.saturating_sub(1);
@@ -554,6 +566,10 @@ impl State {
             } => self.ring(call, chat, &name, &what, can_answer, video),
             UiUpdate::Faces(faces) => self.call_faces = faces,
             UiUpdate::Seen => self.show_faces(),
+            UiUpdate::Speaking(who) => self.speaking(who),
+            UiUpdate::CallLink(url) => self.call_link_made(url),
+            UiUpdate::LinkedCall(link) => self.ask_to_join(link),
+            UiUpdate::Screens(found) => self.show_screens(found),
             UiUpdate::Call(call) => self.call_changed(call),
             UiUpdate::RingingOver(call) => self.stop_ringing(&call),
             UiUpdate::Stickers {
@@ -614,6 +630,12 @@ impl State {
             UiUpdate::Error(e) => {
                 // The file of the status may be what is missing.
                 self.film_missing();
+                // Or the link of a call.
+                self.bridge(|b| {
+                    if b.get_link_sheet() == 2 {
+                        b.set_link_sheet(1);
+                    }
+                });
                 self.error(&e);
             }
         }

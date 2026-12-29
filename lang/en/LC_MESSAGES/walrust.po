@@ -865,9 +865,6 @@ msgstr "Hi"
 msgid "Halaman {} dari {}"
 msgstr "Page {} of {}"
 
-msgid "Hanya chat pribadi yang bisa ditelepon dari sini."
-msgstr "Only private chats can be called from here."
-
 msgid "Hanya pesan sendiri yang bisa diubah."
 msgstr "Only your own messages can be changed."
 
@@ -3138,3 +3135,222 @@ msgstr "Waiting for the phone to prepare the chats…"
 
 msgid "{} chat tersimpan"
 msgstr "{} chats saved"
+
+msgid "Angkat tangan"
+msgstr "Raise hand"
+
+msgid "Bagikan layar"
+msgstr "Share screen"
+
+msgid "Bagikan linknya supaya orang lain bisa bergabung."
+msgstr "Share the link so others can join."
+
+msgid "Bagikan yang mana?"
+msgstr "What do you want to share?"
+
+msgid "Batal pilih semua"
+msgstr "Choose nobody"
+
+msgid "Beberapa orang"
+msgstr "Several people"
+
+msgid "Berhenti membagikan layar"
+msgstr "Stop sharing your screen"
+
+msgid "Chat ini tidak bisa ditelepon."
+msgstr "This chat cannot be called."
+
+msgid "Dengan kamera"
+msgstr "With camera"
+
+msgid "Di panggilan"
+msgstr "In the call"
+
+msgid "Eksperimen"
+msgstr "Experimental"
+
+msgid "Gabung ke panggilan suara ini?"
+msgstr "Join this voice call?"
+
+msgid "Gabung ke panggilan video ini?"
+msgstr "Join this video call?"
+
+msgid "Gabung sekarang"
+msgstr "Join now"
+
+msgid "Halaman berikutnya"
+msgstr "Next page"
+
+msgid "Halaman sebelumnya"
+msgstr "Previous page"
+
+msgid "Kamu masuk setelah diizinkan."
+msgstr "You get in once somebody lets you in."
+
+msgid "Keraskan {}"
+msgstr "Make {} louder"
+
+msgid "Kirim reaksi"
+msgstr "Send a reaction"
+
+msgid "Layar belum bisa dibagikan. Coba lagi."
+msgstr "Your screen could not be shared. Try again."
+
+msgid "Layar {number}"
+msgstr "Screen {number}"
+
+msgid "Layarmu sedang dibagikan"
+msgstr "You are sharing your screen"
+
+msgid "Layarmu sedang dilihat semua orang di panggilan ini"
+msgstr "Everybody in this call sees your screen"
+
+msgid "Link ini dibuat oleh {name}."
+msgstr "This link was made by {name}."
+
+msgid "Link panggilan"
+msgstr "Call link"
+
+msgid "Link panggilan belum bisa dibuat. Coba lagi."
+msgstr "The call link could not be made. Try again."
+
+msgid "Link panggilan ini tidak bisa dipakai."
+msgstr "This call link does not work."
+
+msgid "Link panggilan ini tidak dikenal."
+msgstr "This call link is not known."
+
+msgid "Membagikan layar"
+msgstr "Sharing a screen"
+
+msgid "Membuat link…"
+msgstr "Making the link…"
+
+msgid "Memuat anggota grup…"
+msgstr "Loading the members…"
+
+msgid "Mencari layar dan jendela…"
+msgstr "Looking for screens and windows…"
+
+msgid "Menunggu diizinkan masuk…"
+msgstr "Waiting to be let in…"
+
+msgid "Menunggu izin masuk"
+msgstr "Waiting to be let in"
+
+msgid "Menunggu orang lain bergabung…"
+msgstr "Waiting for others to join…"
+
+msgid "Mikrofon mati"
+msgstr "Microphone off"
+
+msgid "Orang di panggilan"
+msgstr "People in the call"
+
+msgid "Orang di panggilan, ada yang menunggu izin"
+msgstr "People in the call, somebody is waiting to be let in"
+
+msgid "Orang yang ada di panggilan langsung melihat dan mendengarmu."
+msgstr "Those in the call see and hear you at once."
+
+msgid "Paling banyak 31 orang dalam satu panggilan."
+msgstr "A call has room for 31 people at most."
+
+msgid "Panggilan grup"
+msgstr "Group call"
+
+msgid "Panggilan lewat link"
+msgstr "Call by link"
+
+msgid "Panggilan suara grup masuk"
+msgstr "Incoming group voice call"
+
+msgid "Panggilan video grup masuk"
+msgstr "Incoming group video call"
+
+msgid "Panggilan video ke siapa?"
+msgstr "Video call with whom?"
+
+msgid "Pelankan {}"
+msgstr "Make {} quieter"
+
+msgid "Pilih semua"
+msgstr "Choose all"
+
+msgid "Reaksi belum terkirim. Coba lagi."
+msgstr "The reaction was not sent. Try again."
+
+msgid "Ruang tunggu belum bisa diubah. Coba lagi."
+msgstr "The waiting room could not be changed. Try again."
+
+msgid "Semua orang di panggilan melihat isinya sampai kamu berhenti. Jendela Walrust tidak ikut terlihat, dan isi notifikasinya disembunyikan."
+msgstr "Everybody in the call sees it until you stop. Walrust's own window is not shown, and its notifications hide what they say."
+
+msgid "Siapa pun yang punya linknya bisa bergabung, juga yang tidak ada di kontakmu."
+msgstr "Anybody with the link can join, also those who are not in your contacts."
+
+msgid "Tambah ke panggilan"
+msgstr "Add to the call"
+
+msgid "Tambah orang"
+msgstr "Add people"
+
+msgid "Tangan belum bisa diangkat. Coba lagi."
+msgstr "Your hand could not be raised. Try again."
+
+msgid "Tanpa kamera"
+msgstr "Without camera"
+
+msgid "Telepon lagi"
+msgstr "Call again"
+
+msgid "Tersalin"
+msgstr "Copied"
+
+msgid "Tidak di panggilan"
+msgstr "Not in the call"
+
+msgid "Tidak semua orang bisa ditelepon. Coba lagi."
+msgstr "Not everybody could be called. Try again."
+
+msgid "Tulis ke chat ini"
+msgstr "Write into this chat"
+
+msgid "Turunkan tangan"
+msgstr "Lower hand"
+
+msgid "Video grup"
+msgstr "Group video"
+
+msgid "Volume hanya berubah di PC ini."
+msgstr "The volume changes only on this PC."
+
+msgid "WhatsApp menolak permintaan itu. Panggilannya tetap jalan."
+msgstr "WhatsApp refused that. The call goes on."
+
+msgid "Yang bergabung lewat link harus diizinkan dulu"
+msgstr "People who join by link have to be let in"
+
+msgid "Yang kamu bagikan sudah tertutup. Panggilannya tetap jalan."
+msgstr "What you shared was closed. The call goes on."
+
+msgid "Yang menunggu belum bisa dijawab. Coba lagi."
+msgstr "Those waiting could not be answered. Try again."
+
+msgid "{0} · {1} orang"
+msgstr "{0} · {1} people"
+
+msgid "{0} · {1} orang · Terenkripsi end-to-end"
+msgstr "{0} · {1} people · End-to-end encrypted"
+
+msgid "{one} dan {two}"
+msgstr "{one} and {two}"
+
+msgid "{one}, {two}, dan {more} lainnya"
+msgstr "{one}, {two} and {more} more"
+
+msgid "{} orang menunggu izin masuk"
+msgstr "{} people are waiting to be let in"
+
+msgid "Ada yang tidak bisa ditelepon lewat WhatsApp. Pilih orang lain."
+msgstr "Somebody cannot be called on WhatsApp. Choose other people."

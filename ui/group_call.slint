@@ -1,0 +1,517 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icon, IconButton, TextButton, Avatar, Check } from "theme.slint";
+import { Bridge, CallView, CallerRow, SourceRow } from "bridge.slint";
+import { Round, Mute, Film, HangUp, CallTime } from "call.slint";
+import { Glyphs } from "menu.slint";
+
+// The colours of a call, which is dark in both themes.
+global Dim {
+    out property <color> ground: #101214;
+    out property <color> tile: #24282c;
+    out property <color> button: #3a4046;
+}
+
+// One person of the call: their video or photo, and what is to be known of them.
+component Tile inherits Rectangle {
+    in property <CallerRow> who;
+    in property <image> face;
+    in property <bool> large;
+    // Not one of the others.
+    in property <bool> own;
+    callback clicked();
+    property <bool> seen: root.face.width > 0 && (root.who.sees || root.who.shares);
+    property <length> photo: clamp(min(root.width, root.height) * 0.44, 32px, 128px);
+    property <bool> roomy: root.height >= 110px;
+    border-radius: 12px;
+    background: Dim.tile;
+    clip: true;
+    accessible-role: button;
+    accessible-enabled: !root.own;
+    accessible-label: root.who.name + (root.who.state == 1 ? ", " + @tr("Berdering…") : root.who.state == 2 ? ", " + @tr("Tidak di panggilan") : "")
+        + (root.who.shares ? ", " + @tr("Membagikan layar") : "") + (root.who.muted ? ", " + @tr("Mikrofon mati") : "") + (root.who.hand ? ", " + @tr("Angkat tangan") : "")
+        + (root.who.reaction != "" ? ", " + root.who.reaction : "");
+    accessible-action-default => { root.clicked(); }
+    if root.seen: Image { width: 100%; height: 100%; source: root.face; image-fit: root.large || root.who.shares ? contain : cover; accessible-role: none; }
+    if !root.seen: Avatar {
+        y: (root.height - self.height) / 2 - (root.roomy && root.who.state > 0 ? 12px : 0px);
+        width: root.photo;
+        height: root.photo;
+        chat: root.who.chat;
+        initials: root.who.initials;
+        tint: root.who.tint;
+        opacity: root.who.state == 0 ? 1 : 0.5;
+    }
+    if !root.seen && root.roomy && root.who.state > 0: Text {
+        y: (root.height + root.photo) / 2 - 4px;
+        width: parent.width - 16px;
+        text: root.who.state == 1 ? @tr("Berdering…") : @tr("Tidak di panggilan");
+        color: #ffffffb0;
+        font-size: 13px;
+        horizontal-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Rectangle {
+        x: 8px;
+        y: parent.height - self.height - 8px;
+        width: min(line.preferred-width, parent.width - 16px);
+        height: 24px;
+        border-radius: 12px;
+        background: #101214b0;
+        line := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 10px;
+            spacing: 5px;
+            if root.who.muted: VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; stroke: #ff9a9a; commands: Glyphs.mic-off; } }
+            if root.who.shares: VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; stroke: white; commands: Glyphs.screen; } }
+            Text { text: root.who.name; color: white; font-size: 12.5px; vertical-alignment: center; overflow: elide; accessible-role: none; }
+        }
+    }
+    if root.who.hand: Rectangle {
+        x: 8px;
+        y: 8px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: white;
+        Text { text: "✋"; font-size: 17px; accessible-role: none; }
+    }
+    if root.who.reaction != "": Text { x: parent.width - self.width - 10px; y: 6px; text: root.who.reaction; font-size: root.roomy ? 34px : 22px; accessible-role: none; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        border-width: root.who.speaks || keys.has-focus ? 3px : 0px;
+        border-color: keys.has-focus ? white : #34c77b;
+    }
+    if !root.own: TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    keys := FocusScope {
+        enabled: !root.own;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+}
+
+// Something to turn on or off, with words.
+component Switch inherits TouchArea {
+    in property <string> label;
+    in property <bool> on;
+    callback switched();
+    min-height: 34px;
+    mouse-cursor: pointer;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.switched(); }
+    clicked => { root.switched(); }
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { alignment: center; Check { on: root.on; } }
+        Text { horizontal-stretch: 1; text: root.label; color: Theme.ink; font-size: 14px; vertical-alignment: center; wrap: word-wrap; accessible-role: none; }
+    }
+}
+
+// What a link is for: others join with it, whether they are in the address book or not.
+component LinkLine inherits VerticalLayout {
+    in property <string> link;
+    callback copy-text(text: string);
+    property <bool> copied;
+    spacing: 8px;
+    Rectangle {
+        height: 38px;
+        border-radius: 10px;
+        background: Theme.field;
+        Text { x: 12px; width: parent.width - 24px; text: root.link; color: Theme.ink; font-size: 13px; overflow: elide; }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        TextButton { label: root.copied ? @tr("Tersalin") : @tr("Salin link"); clicked => { root.copy-text(root.link); root.copied = true; } }
+        if Bridge.current-id != "" && !Bridge.read-only: TextButton { label: @tr("Tulis ke chat ini"); clicked => { Bridge.link-into-chat(root.link); } }
+    }
+}
+
+// Everybody in the call, beside it.
+component People inherits Rectangle {
+    callback copy-text(text: string);
+    property <CallView> call: Bridge.call;
+    background: Theme.panel;
+    accessible-role: groupbox;
+    accessible-label: @tr("Orang di panggilan");
+    init => { close.focus(); }
+    TouchArea { }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { Bridge.callers-open = false; return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                padding: 12px;
+                padding-left: 18px;
+                Text { horizontal-stretch: 1; text: @tr("Orang di panggilan"); color: Theme.ink; font-size: 17px; font-weight: 700; vertical-alignment: center; overflow: elide; }
+                close := IconButton { label: @tr("Tutup"); icon: Glyphs.close; clicked => { Bridge.callers-open = false; } }
+            }
+            scroll := ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    width: scroll.visible-width;
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    padding-bottom: 18px;
+                    alignment: start;
+                    spacing: 12px;
+                    if root.call.stage == 4: HorizontalLayout { alignment: start; TextButton { label: @tr("Tambah orang"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.call-more(); } } }
+                    if root.call.link != "": LinkLine { link: root.call.link; copy-text(t) => { root.copy-text(t); } }
+                    if root.call.approval >= 0: Switch { label: @tr("Yang bergabung lewat link harus diizinkan dulu"); on: root.call.approval == 1; switched => { Bridge.set-approval(root.call.approval != 1); } }
+                    if Bridge.call-waiting.length > 0: Text { text: @tr("Menunggu izin masuk"); color: Theme.muted; font-size: 13px; font-weight: 600; }
+                    for w in Bridge.call-waiting: HorizontalLayout {
+                        height: 44px;
+                        spacing: 8px;
+                        Text { horizontal-stretch: 1; text: w.name; color: Theme.ink; font-size: 14.5px; vertical-alignment: center; overflow: elide; }
+                        VerticalLayout { alignment: center; TextButton { height: 34px; label: @tr("Tolak"); clicked => { Bridge.let-in(w.id, false); } } }
+                        VerticalLayout { alignment: center; TextButton { height: 34px; label: @tr("Izinkan"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.let-in(w.id, true); } } }
+                    }
+                    VerticalLayout {
+                        for p in Bridge.callers: Rectangle {
+                            height: 56px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout { alignment: center; Avatar { width: 38px; height: 38px; chat: p.chat; initials: p.initials; tint: p.tint; } }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    alignment: center;
+                                    Text { text: (p.hand ? "✋ " : "") + p.name; color: Theme.ink; font-size: 14.5px; overflow: elide; }
+                                    Text { text: p.state == 1 ? @tr("Berdering…") : p.state == 2 ? @tr("Tidak di panggilan") : p.shares ? @tr("Membagikan layar") : p.muted ? @tr("Mikrofon mati") : @tr("Di panggilan"); color: p.speaks ? Theme.accent : Theme.muted; font-size: 12.5px; overflow: elide; }
+                                }
+                                if p.state == 0 && root.call.apart: HorizontalLayout {
+                                    VerticalLayout { alignment: center; IconButton { width: 32px; height: 32px; enabled: p.volume > 0; label: @tr("Pelankan {}", p.name); icon: Glyphs.minus; clicked => { Bridge.set-volume(p.id, p.volume - 25); } } }
+                                    Text { width: 42px; text: p.volume + "%"; color: Theme.muted; font-size: 12.5px; horizontal-alignment: center; vertical-alignment: center; }
+                                    VerticalLayout { alignment: center; IconButton { width: 32px; height: 32px; enabled: p.volume < 200; label: @tr("Keraskan {}", p.name); icon: Glyphs.plus; clicked => { Bridge.set-volume(p.id, p.volume + 25); } } }
+                                }
+                                if p.state == 2: VerticalLayout { alignment: center; TextButton { height: 34px; label: @tr("Telepon lagi"); clicked => { Bridge.ring-again(p.id); } } }
+                            }
+                        }
+                    }
+                    if root.call.apart: Text { text: @tr("Volume hanya berubah di PC ini."); color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
+                }
+            }
+        }
+    }
+}
+
+// A call with several people. It covers everything until it is made small.
+export component GroupPage inherits Rectangle {
+    callback copy-text(text: string);
+    property <CallView> call: Bridge.call;
+    property <bool> covered: Bridge.asking > 0 || Bridge.devices-open || Bridge.screens-open || Bridge.callers-open || Bridge.pick-open;
+    property <bool> reacting;
+    // Our own camera or screen is one of the tiles.
+    property <bool> mine: root.call.camera || root.call.shares;
+    property <int> count: Bridge.tiles.length + (root.mine ? 1 : 0);
+    property <length> gap: 8px;
+    property <bool> beside: Bridge.callers-open && root.width >= 860px;
+    property <length> left: 12px;
+    property <length> top: root.call.shares ? 106px : 64px;
+    property <length> across: root.width - 24px - (root.beside ? 330px : 0px);
+    property <length> high: max(80px, root.height - root.top - 96px);
+    // How many tiles there is room for, ours included.
+    property <int> room: Bridge.tile-large ? clamp(floor(root.across / 120px), 2, 8) + 1 : root.across < 600px || root.high < 330px ? (root.high < 300px ? 4 : 6) : 9;
+    changed room => { Bridge.fit-tiles(root.room); }
+    property <bool> strip: Bridge.tile-large && root.count > 1;
+    property <length> strip-high: root.strip ? min(96px, root.high * 0.28) : 0px;
+    pure function wide(columns: int) -> length {
+        // Of a tile as wide as a video, if so many stand side by side.
+        return min((root.across - (columns - 1) * root.gap) / columns, (root.high - (ceil(root.count / columns) - 1) * root.gap) / ceil(root.count / columns) * 1.34);
+    }
+    property <int> columns: root.count <= 1 ? 1 : root.wide(1) >= root.wide(2) && root.wide(1) >= root.wide(3) ? 1 : root.wide(2) >= root.wide(3) || root.count == 2 ? 2 : 3;
+    property <int> lines: max(1, ceil(root.count / root.columns));
+    property <length> tile-wide: root.strip ? min(150px, (root.across - (root.count - 2) * root.gap) / (root.count - 1)) : (root.across - (root.columns - 1) * root.gap) / root.columns;
+    property <length> tile-high: root.strip ? root.strip-high : (root.high - (root.lines - 1) * root.gap) / root.lines;
+    pure function line-of(i: int) -> int { return floor(i / root.columns); }
+    pure function in-line(i: int) -> int { return min(root.columns, root.count - root.line-of(i) * root.columns); }
+    pure function tile-x(i: int) -> length {
+        if root.strip {
+            return i == 0 ? root.left : root.left + (root.across - (root.count - 1) * (root.tile-wide + root.gap) + root.gap) / 2 + (i - 1) * (root.tile-wide + root.gap);
+        }
+        return root.left + (root.across - root.in-line(i) * (root.tile-wide + root.gap) + root.gap) / 2 + mod(i, root.columns) * (root.tile-wide + root.gap);
+    }
+    pure function tile-y(i: int) -> length {
+        if root.strip { return i == 0 ? root.top : root.top + root.high - root.strip-high; }
+        return root.top + root.line-of(i) * (root.tile-high + root.gap);
+    }
+    background: Dim.ground;
+    accessible-role: groupbox;
+    accessible-label: @tr("Panggilan grup") + ", " + root.call.name;
+    init => { Bridge.fit-tiles(root.room); keys.focus(); }
+    // Once what lay above it is gone, keys must not go to the chat behind it.
+    property <int> refocus: Theme.refocus * 2 + (root.covered ? 1 : 0);
+    changed refocus => { if !root.covered { keys.focus(); } }
+    TouchArea { clicked => { root.reacting = false; } }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                if root.reacting { root.reacting = false; } else if Bridge.tile-large { Bridge.enlarge(""); } else { Bridge.call-small = true; }
+                return accept;
+            }
+            if e.text == "m" || e.text == "M" { Bridge.mute-call(!root.call.muted); return accept; }
+            if (e.text == "v" || e.text == "V") && root.call.video && !root.call.shares { Bridge.film(!root.call.camera); return accept; }
+            if (e.text == "h" || e.text == "H") && root.call.stage == 4 { Bridge.raise-hand(!root.call.hand); return accept; }
+            if e.text == "p" || e.text == "P" { Bridge.callers-open = !Bridge.callers-open; return accept; }
+            if e.text == Key.LeftArrow || e.text == Key.PageUp { Bridge.turn-tiles(-1); return accept; }
+            if e.text == Key.RightArrow || e.text == Key.PageDown { Bridge.turn-tiles(1); return accept; }
+            return reject;
+        }
+    }
+    for p[i] in Bridge.tiles: Tile {
+        x: root.tile-x(i);
+        y: root.tile-y(i);
+        width: root.strip && i == 0 ? root.across : root.tile-wide;
+        height: root.strip && i == 0 ? root.high - root.strip-high - root.gap : root.tile-high;
+        who: p;
+        face: Bridge.tile-faces[i];
+        large: Bridge.tile-large && i == 0;
+        clicked => { Bridge.enlarge(self.large ? "" : p.id); }
+    }
+    if root.mine: Tile {
+        x: root.tile-x(root.count - 1);
+        y: root.tile-y(root.count - 1);
+        width: root.tile-wide;
+        height: root.tile-high;
+        own: true;
+        face: Bridge.call-mine;
+        who: { name: @tr("Kamu"), initials: "#person", sees: true, shares: root.call.shares, muted: root.call.muted, hand: root.call.hand, reaction: root.call.reaction };
+    }
+    // Nobody is there yet: the link is what brings them.
+    if Bridge.tiles.length == 0 && !root.mine: VerticalLayout {
+        x: (root.width - self.width) / 2;
+        width: min(420px, root.width - 48px);
+        alignment: center;
+        spacing: 14px;
+        HorizontalLayout { alignment: center; Avatar { width: 96px; height: 96px; chat: root.call.chat; initials: root.call.initials; tint: root.call.tint; } }
+        Text { text: CallTime.state; color: white; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; }
+        if root.call.link != "": Text { text: @tr("Bagikan linknya supaya orang lain bisa bergabung."); color: #ffffffb0; font-size: 14px; horizontal-alignment: center; wrap: word-wrap; }
+    }
+    Rectangle {
+        y: 0px;
+        height: 64px;
+        width: root.width - (root.beside ? 330px : 0px);
+        x: 0px;
+        HorizontalLayout {
+            padding: 12px;
+            padding-left: 20px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text { min-width: 0px; text: root.call.name; color: white; font-size: 15px; font-weight: 600; overflow: elide; }
+                    if root.width >= 560px: Rectangle { width: trial.preferred-width + 14px; border-radius: 9px; background: Dim.button; trial := Text { text: @tr("Eksperimen"); color: #ffffffd0; font-size: 11px; } }
+                }
+                Text { text: root.call.stage == 4 ? @tr("{0} · {1} orang · Terenkripsi end-to-end", CallTime.state, root.call.there + 1) : CallTime.state; color: #ffffffb0; font-size: 12.5px; overflow: elide; }
+            }
+            IconButton { label: @tr("Mikrofon, speaker, dan kamera"); tint: white; icon: Glyphs.gear; clicked => { Bridge.devices-open = true; } }
+            if root.call.stage == 4 && root.call.video: IconButton { label: @tr("Jendela kecil di atas aplikasi lain"); tint: white; icon: Glyphs.small; clicked => { Bridge.open-mini(); } }
+            IconButton { label: @tr("Perkecil, sambil chat"); tint: white; icon: "M 10 4 V 10 H 4 M 14 20 V 14 H 20 M 10 10 L 4 4 M 14 14 L 20 20"; clicked => { Bridge.call-small = true; } }
+        }
+    }
+    if root.call.shares: Rectangle {
+        x: root.left;
+        y: 62px;
+        width: root.across;
+        height: 38px;
+        border-radius: 10px;
+        background: #8a5a00;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 4px;
+            spacing: 10px;
+            Text { horizontal-stretch: 1; min-width: 0px; text: @tr("Layarmu sedang dilihat semua orang di panggilan ini"); color: white; font-size: 13.5px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            VerticalLayout { alignment: center; TextButton { height: 30px; label: @tr("Berhenti"); fill: white; ink: #101214; clicked => { Bridge.share-screen(-1); } } }
+        }
+    }
+    if Bridge.tile-pages > 1: HorizontalLayout {
+        x: root.left;
+        y: root.height - 94px;
+        width: root.across;
+        height: 24px;
+        alignment: center;
+        spacing: 10px;
+        IconButton { width: 24px; height: 24px; tint: white; enabled: Bridge.tile-page > 0; label: @tr("Halaman sebelumnya"); icon: Glyphs.back; clicked => { Bridge.turn-tiles(-1); } }
+        Text { text: (Bridge.tile-page + 1) + " / " + Bridge.tile-pages; color: #ffffffd0; font-size: 12.5px; vertical-alignment: center; }
+        IconButton { width: 24px; height: 24px; tint: white; enabled: Bridge.tile-page < Bridge.tile-pages - 1; label: @tr("Halaman berikutnya"); icon: Glyphs.next; clicked => { Bridge.turn-tiles(1); } }
+    }
+    property <length> round-size: root.width < 460px ? 42px : 50px;
+    bar := HorizontalLayout {
+        x: 0px;
+        y: root.height - 66px;
+        width: root.width - (root.beside ? 330px : 0px);
+        height: root.round-size;
+        alignment: center;
+        spacing: root.width < 460px ? 7px : 12px;
+        Mute { width: root.round-size; height: root.round-size; border-radius: root.round-size / 2; fill: root.call.muted ? white : Dim.button; ink: root.call.muted ? #101214 : white; }
+        if root.call.video && !root.call.shares: Film { width: root.round-size; height: root.round-size; border-radius: root.round-size / 2; fill: root.call.camera ? Dim.button : white; ink: root.call.camera ? white : #101214; }
+        if root.call.can-share && root.call.stage == 4: Round { width: root.round-size; height: root.round-size; border-radius: root.round-size / 2; fill: root.call.shares ? white : Dim.button; ink: root.call.shares ? #101214 : white; icon: Glyphs.screen; label: root.call.shares ? @tr("Berhenti membagikan layar") : @tr("Bagikan layar"); clicked => { if root.call.shares { Bridge.share-screen(-1); } else { Bridge.screens-open = true; } } }
+        if root.call.stage == 4: Round { width: root.round-size; height: root.round-size; border-radius: root.round-size / 2; fill: root.call.hand ? white : Dim.button; ink: root.call.hand ? #101214 : white; icon: Glyphs.hand; label: root.call.hand ? @tr("Turunkan tangan") : @tr("Angkat tangan"); clicked => { Bridge.raise-hand(!root.call.hand); } }
+        if root.call.stage == 4: Round { width: root.round-size; height: root.round-size; border-radius: root.round-size / 2; fill: root.reacting ? white : Dim.button; ink: root.reacting ? #101214 : white; icon: Glyphs.smile; label: @tr("Kirim reaksi"); clicked => { root.reacting = !root.reacting; } }
+        Round { width: root.round-size; height: root.round-size; border-radius: root.round-size / 2; fill: Bridge.callers-open ? white : Dim.button; ink: Bridge.callers-open ? #101214 : white; icon: Glyphs.group; label: Bridge.call-waiting.length > 0 ? @tr("Orang di panggilan, ada yang menunggu izin") : @tr("Orang di panggilan"); clicked => { Bridge.callers-open = !Bridge.callers-open; }
+            if Bridge.call-waiting.length > 0: Rectangle { x: parent.width - 16px; y: -3px; width: 20px; height: 20px; border-radius: 10px; background: #34c77b; Text { text: Bridge.call-waiting.length; color: #06210f; font-size: 12px; font-weight: 700; accessible-role: none; } }
+        }
+        HangUp { width: root.round-size; height: root.round-size; border-radius: root.round-size / 2; }
+    }
+    if root.reacting: Rectangle {
+        y: root.height - 128px;
+        x: (bar.width - self.width) / 2;
+        width: 7 * 40px + 16px;
+        height: 52px;
+        border-radius: 26px;
+        background: Dim.tile;
+        border-width: 1px;
+        border-color: #ffffff30;
+        HorizontalLayout {
+            padding: 6px;
+            padding-left: 8px;
+            for e in ["👍", "❤️", "😂", "😮", "😢", "🙏", "🎉"]: Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: over.has-hover ? Dim.button : transparent;
+                border-width: pick.has-focus ? 2px : 0px;
+                border-color: white;
+                accessible-role: button;
+                accessible-label: @tr("Reaksi {}", e);
+                accessible-action-default => { over.clicked(); }
+                pick := FocusScope {
+                    focus-on-click: false;
+                    key-pressed(k) => {
+                        if k.text == Key.Return || k.text == " " { over.clicked(); return accept; }
+                        return reject;
+                    }
+                }
+                Text { text: e; font-size: 22px; accessible-role: none; }
+                over := TouchArea { mouse-cursor: pointer; clicked => { root.reacting = false; Bridge.react-in-call(e); } }
+            }
+        }
+    }
+    if Bridge.callers-open: People {
+        x: root.width - self.width;
+        y: 0px;
+        width: root.beside ? 330px : min(380px, root.width);
+        height: root.height;
+        copy-text(t) => { root.copy-text(t); }
+    }
+}
+
+// The frame of a small page that opens over everything.
+component Card inherits Rectangle {
+    in property <string> title;
+    in property <length> widest: 420px;
+    in property <length> highest: content.preferred-height;
+    callback closed();
+    background: #000000.with-alpha(0.5);
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    init => { close.focus(); }
+    TouchArea { clicked => { root.closed(); } }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { root.closed(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(root.widest, parent.width - 32px);
+            height: min(root.highest, parent.height - 32px);
+            border-radius: 16px;
+            background: Theme.panel;
+            TouchArea { }
+            content := VerticalLayout {
+                padding: 22px;
+                padding-top: 14px;
+                spacing: 12px;
+                HorizontalLayout {
+                    Text { horizontal-stretch: 1; text: root.title; color: Theme.ink; font-size: 18px; font-weight: 700; vertical-alignment: center; overflow: elide; }
+                    close := IconButton { label: @tr("Tutup"); icon: Glyphs.close; clicked => { root.closed(); } }
+                }
+                @children
+            }
+        }
+    }
+}
+
+component Choice inherits Rectangle {
+    in property <SourceRow> source;
+    callback chosen();
+    height: 148px;
+    border-radius: 12px;
+    background: hit.has-hover ? Theme.hover : Theme.field;
+    border-width: keys.has-focus ? 2px : 0px;
+    border-color: Theme.ink;
+    accessible-role: button;
+    accessible-label: root.source.name;
+    accessible-action-default => { root.chosen(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.chosen(); return accept; }
+            return reject;
+        }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(); } }
+    Image { x: 8px; y: 8px; width: parent.width - 16px; height: 106px; source: root.source.picture; image-fit: contain; accessible-role: none; }
+    if root.source.picture.width == 0: Icon { y: 45px; width: 32px; height: 32px; commands: Glyphs.screen; }
+    Text { x: 10px; y: 120px; width: parent.width - 20px; text: root.source.name; color: Theme.ink; font-size: 13px; horizontal-alignment: center; overflow: elide; accessible-role: none; }
+}
+
+// Which screen or window the others get to see.
+export component ScreenSheet inherits Card {
+    title: @tr("Bagikan yang mana?");
+    widest: 640px;
+    highest: 620px;
+    closed => { Bridge.screens-open = false; }
+    property <int> columns: self.width < 560px ? 2 : 3;
+    init => { Bridge.look-for-screens(); }
+    // Windows open and close while this is open.
+    Timer { interval: 4s; running: true; triggered => { Bridge.look-for-screens(); } }
+    Text { text: @tr("Semua orang di panggilan melihat isinya sampai kamu berhenti. Jendela Walrust tidak ikut terlihat, dan isi notifikasinya disembunyikan."); color: Theme.muted; font-size: 13.5px; wrap: word-wrap; }
+    if Bridge.screens.length == 0: Text { vertical-stretch: 1; text: @tr("Mencari layar dan jendela…"); color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+    if Bridge.screens.length > 0: scroll := ScrollView {
+        vertical-stretch: 1;
+        property <length> each: (self.visible-width - 8px - (root.columns - 1) * 10px) / root.columns;
+        content-width: self.visible-width;
+        content-height: ceil(Bridge.screens.length / root.columns) * 158px;
+        for s[i] in Bridge.screens: Choice {
+            x: mod(i, root.columns) * (scroll.each + 10px);
+            y: floor(i / root.columns) * 158px;
+            width: scroll.each;
+            source: s;
+            chosen => { Bridge.share-screen(i); }
+        }
+    }
+}
+
+// Makes a link that others can join a call with.
+export component LinkSheet inherits Card {
+    callback copy-text(text: string);
+    title: @tr("Link panggilan");
+    closed => { Bridge.link-sheet = 0; }
+    Text { text: @tr("Siapa pun yang punya linknya bisa bergabung, juga yang tidak ada di kontakmu."); color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+    if Bridge.link-sheet == 1: HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        if Bridge.settings.voice-calls: TextButton { label: @tr("Panggilan suara"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.make-call-link(false); } }
+        if Bridge.settings.video-calls: TextButton { label: @tr("Panggilan video"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.make-call-link(true); } }
+    }
+    if Bridge.link-sheet == 2: Text { height: 38px; text: @tr("Membuat link…"); color: Theme.muted; font-size: 14px; vertical-alignment: center; }
+    if Bridge.link-sheet == 3: VerticalLayout {
+        spacing: 12px;
+        LinkLine { link: Bridge.call-link; copy-text(t) => { root.copy-text(t); } }
+        HorizontalLayout { alignment: end; TextButton { label: @tr("Gabung sekarang"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.join-link(Bridge.call-link, false); } } }
+    }
+}

@@ -20,6 +20,10 @@ pub(super) enum Ask {
     Answer(String, bool),
     /// Our camera in the call that goes on; `true` if they asked for video.
     Film(bool),
+    /// The group, if there is one, whom of it, and whether with video.
+    CallGroup(Option<String>, Vec<String>, bool),
+    /// The link of a call, and whether with our camera.
+    Join(String, bool),
 }
 
 /// The map on the page for places. What lies in its middle is sent.
@@ -43,7 +47,15 @@ impl State {
             Ask::Camera if !self.settings.camera => 1,
             Ask::Place if !self.settings.location => 2,
             _ if hears && !self.settings.microphone => 3,
-            Ask::Call(_, true) | Ask::Answer(_, true) | Ask::Film(_) if !self.settings.camera => 4,
+            Ask::Call(_, true)
+            | Ask::Answer(_, true)
+            | Ask::Film(_)
+            | Ask::CallGroup(.., true)
+            | Ask::Join(_, true)
+                if !self.settings.camera =>
+            {
+                4
+            }
             _ => 0,
         }
     }
@@ -92,6 +104,12 @@ impl State {
             Ask::Record => self.start_recording(),
             Ask::Call(chat, video) => self.send(Command::StartCall { chat, video }),
             Ask::Answer(call, camera) => self.send(Command::AnswerCall { call, camera }),
+            Ask::CallGroup(chat, people, video) => self.send(Command::StartGroupCall {
+                chat,
+                people,
+                video,
+            }),
+            Ask::Join(url, camera) => self.send(Command::JoinCallLink { url, camera }),
             Ask::Film(true) => self.send(Command::AnswerVideo(Some(true))),
             Ask::Film(false) => self.send(Command::Film(true)),
         }

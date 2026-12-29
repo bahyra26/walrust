@@ -186,7 +186,10 @@ impl State {
             if self.camera.is_some() {
                 self.close_camera();
             }
-            // The call goes on, but nobody is filmed without seeing it.
+            // The call goes on, but nobody is filmed without seeing it, nor their screen shown.
+            if self.crowd.shares {
+                self.send(Command::ShareScreen(None));
+            }
             // Also if it is only about to turn on, which is not known here yet.
             self.send(Command::Film(false));
             self.player = None;

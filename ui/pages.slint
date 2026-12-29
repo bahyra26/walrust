@@ -70,6 +70,14 @@ export component StartPage inherits Sheet {
             TextButton { height: 34px; label: @tr("Kontak baru"); clicked => { Bridge.close-start(); Bridge.open-contact-form("", ""); } }
             if Bridge.connection == Connection.online: TextButton { height: 34px; label: "Meta AI"; clicked => { Bridge.open-meta(); } }
         }
+        if Bridge.start-for == 1: HorizontalLayout {
+            padding-left: 14px;
+            alignment: start;
+            spacing: 8px;
+            TextButton { height: 34px; label: @tr("Beberapa orang"); clicked => { Bridge.close-start(); Bridge.call-many(false); } }
+            if Bridge.settings.video-calls: TextButton { height: 34px; label: @tr("Video grup"); clicked => { Bridge.close-start(); Bridge.call-many(true); } }
+            TextButton { height: 34px; label: @tr("Link panggilan"); clicked => { Bridge.close-start(); Bridge.link-sheet = 1; } }
+        }
         if Bridge.people.length == 0: VerticalLayout {
             vertical-stretch: 1;
             alignment: start;
@@ -101,7 +109,7 @@ export component StartPage inherits Sheet {
     }
 }
 
-// Chooses people for a group.
+// Chooses people for a group or a call.
 export component PickPage inherits Sheet {
     title: Bridge.pick-title;
     takes-focus: false;
@@ -113,7 +121,8 @@ export component PickPage inherits Sheet {
         spacing: 8px;
         if Bridge.pick-naming: name := Field { hint: @tr("Nama grup"); edited(t) => { root.name = t; } init => { self.take-focus(); } }
         find := Field { hint: @tr("Cari kontak atau tulis nomor HP"); edited(t) => { Bridge.pick-query(t); } init => { if !Bridge.pick-naming { self.take-focus(); } } }
-        if Bridge.pick-people.length == 0: Text { vertical-stretch: 1; text: @tr("Tidak ada kontak yang cocok.\nTulis nomor lengkap untuk memilih yang belum disimpan."); color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+        if Bridge.pick-all > 0: HorizontalLayout { alignment: start; TextButton { height: 34px; label: Bridge.pick-all == 2 ? @tr("Batal pilih semua") : @tr("Pilih semua"); clicked => { Bridge.pick-everybody(); } } }
+        if Bridge.pick-people.length == 0: Text { vertical-stretch: 1; text: Bridge.pick-waits ? @tr("Memuat anggota grup…") : @tr("Tidak ada kontak yang cocok.\nTulis nomor lengkap untuk memilih yang belum disimpan."); color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
         if Bridge.pick-people.length > 0: ListView {
             vertical-stretch: 1;
             accessible-label: @tr("Kontak");

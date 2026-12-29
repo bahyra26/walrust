@@ -35,6 +35,7 @@ mod actions;
 mod begin;
 mod cinema;
 mod connect;
+mod crowd;
 mod extras;
 mod guard;
 mod mini;
@@ -78,10 +79,29 @@ enum Purpose {
     AddTo(String),
     /// To send them as contacts to this chat.
     Contacts(String),
+    /// To call members of this group, and whether with video.
+    CallGroup(String, bool),
+    /// To call several people who need not have a group.
+    CallMany(bool),
+    /// Into the call that goes on: members of its group, or anybody without one.
+    CallMore(Option<String>),
+}
+
+impl Purpose {
+    /// The group whose members are offered; anybody can be chosen without one.
+    fn group(&self) -> Option<&str> {
+        match self {
+            Self::CallGroup(chat, _) | Self::CallMore(Some(chat)) => Some(chat),
+            _ => None,
+        }
+    }
 }
 
 struct Picking {
     purpose: Purpose,
+    /// The members of the group it is about, once they are known.
+    members: Option<Vec<Mention>>,
+    query: String,
     found: Vec<Mention>,
     picked: Vec<Mention>,
 }
@@ -190,6 +210,8 @@ struct State {
     rings: Vec<(String, ui::CallView)>,
     /// A call we take part in goes on.
     talking: bool,
+    /// With one person and without video, so there is only the small card of it.
+    talking_to_one: bool,
     page: people::Page,
     peek: peek::Peek,
     /// Calls that ring now.
@@ -213,8 +235,9 @@ struct State {
     frames: crate::film::Latest,
     /// Of the video call that goes on.
     call_faces: crate::faces::Faces,
-    /// Our camera is part of a call.
+    /// Our camera or screen is part of a call.
     seen: bool,
+    crowd: crowd::Crowd,
     /// How fast voice messages are played.
     speed: f64,
     recorder: Option<Recorder>,
@@ -533,11 +556,13 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         posting: Default::default(),
         guard: guard::Guard::new(),
         mini: Default::default(),
+        crowd: Default::default(),
         begin: begin::Begin::new(),
         leaving: None,
         arriving: None,
         rings: vec![],
         talking: false,
+        talking_to_one: false,
         page: Default::default(),
         peek: Default::default(),
         ringing: HashSet::new(),
@@ -658,7 +683,11 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
             if state.camera.is_some() {
                 state.close_camera();
             }
-            // Whoever closes the window does not expect to be filmed. The call goes on.
+            // Whoever closes the window does not expect to be filmed, nor their screen to be
+            // seen. The call goes on.
+            if state.crowd.shares {
+                state.send(Command::ShareScreen(None));
+            }
             state.send(Command::Film(false));
             // Nor goes a video on that nobody sees.
             state.close_film();

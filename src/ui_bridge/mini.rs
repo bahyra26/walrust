@@ -19,6 +19,10 @@ pub(super) struct Mini {
 pub type Shot = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
 
 impl Mini {
+    pub(super) fn is_open(&self) -> bool {
+        self.window.is_some()
+    }
+
     pub(super) fn shot(&self) -> Option<Shot> {
         self.window.as_ref()?.window().take_snapshot().ok()
     }
@@ -29,7 +33,7 @@ const MARGIN: (f32, f32) = (24., 72.);
 
 impl State {
     /// Minimized, or closed while the app goes on.
-    fn is_away(&self) -> bool {
+    pub(super) fn is_away(&self) -> bool {
         let Some(w) = self.window.upgrade() else {
             return false;
         };
@@ -56,6 +60,7 @@ impl State {
             // Fails only while closing.
             let _ = mini.hide();
         }
+        self.look_at_tiles();
     }
 
     /// Shows, changes or closes the small window, as the call and the large window are now.
@@ -75,18 +80,38 @@ impl State {
         if self.mini.window.is_none() {
             self.mini.window = self.open_mini(w.global::<CallTime>().get_seconds()).ok();
         }
+        let front = self.front_of_crowd().filter(|_| call.group);
         if let Some(mini) = &self.mini.window {
-            mini.set_name(call.name);
-            mini.set_initials(call.initials);
-            mini.set_sees(call.sees);
             mini.set_muted(call.muted);
-            mini.set_theirs(b.get_call_theirs());
+            mini.set_shares(call.shares);
+            match front {
+                Some((who, face)) => {
+                    mini.set_name(who.name);
+                    mini.set_initials(match who.initials.starts_with('#') {
+                        true => "".into(),
+                        false => who.initials,
+                    });
+                    mini.set_sees(face.size().width > 0 && (who.sees || who.shares));
+                    mini.set_theirs(face);
+                }
+                None => {
+                    mini.set_name(call.name);
+                    mini.set_initials(match call.group {
+                        true => "".into(),
+                        false => call.initials,
+                    });
+                    mini.set_sees(call.sees);
+                    mini.set_theirs(b.get_call_theirs());
+                }
+            }
         }
+        self.look_at_tiles();
     }
 
     pub(super) fn show_mini_face(&self, picture: &Image) {
         if let Some(mini) = &self.mini.window {
             mini.set_theirs(picture.clone());
+            mini.set_sees(true);
         }
     }
 
@@ -97,6 +122,8 @@ impl State {
         mini.on_mute(move |on| drop(commands.send(Command::MuteCall(on))));
         let commands = self.commands.clone();
         mini.on_hang_up(move || drop(commands.send(Command::HangUp)));
+        let commands = self.commands.clone();
+        mini.on_stop_sharing(move || drop(commands.send(Command::ShareScreen(None))));
         let queue = self.queue.clone();
         mini.on_back(move || queue.send(UiUpdate::LeaveMini));
         let window = mini.as_weak();

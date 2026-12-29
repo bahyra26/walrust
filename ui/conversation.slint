@@ -993,6 +993,7 @@ export component Conversation inherits Rectangle {
         running: false;
         triggered => { self.running = false; list.ensure-row-visible(root.pending-row, ScrollBehavior.instant); }
     }
+    out property <string> draft: composer.draft;
     public function set-composer(text: string) { composer.set-text(text, 100000); }
     public function set-composer-at(text: string, cursor: int) { composer.set-text(text, cursor); }
     in property <bool> covered;
