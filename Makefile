@@ -132,7 +132,14 @@ appimage: $(BINARY) $(PACK)/THIRD-PARTY-LICENSES.txt $(APPIMAGETOOL)
 
 package: deb appimage
 	cd $(DIST) && for f in $(notdir $(DEB)) $(notdir $(APPIMAGE)); do sha256sum $$f > $$f.sha256; done
+	cd $(DIST) && sha256sum $(notdir $(DEB)) $(notdir $(APPIMAGE)) > SHA256SUMS
 	@ls -lh $(DEB) $(APPIMAGE)
+
+# A GPG signature beside each package and the list of checksums. GPG_KEY picks the key.
+sign:
+	cd $(DIST) && for f in *.deb *.AppImage SHA256SUMS; do \
+		gpg --batch --yes --armor $(GPG_OPTS) $(if $(GPG_KEY),--local-user $(GPG_KEY)) --detach-sign $$f || exit 1; \
+	done
 
 clean:
 	$(CARGO) clean

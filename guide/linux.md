@@ -33,3 +33,18 @@ What differs from Windows:
 - For another sound for new messages, put your own file in `~/.local/share/Walrust`, named `notification.ogg`, `.mp3`, `.m4a` or `.wav`.
 - Video calls use [OpenH264](https://github.com/cisco/openh264), compiled from source. Cisco's patent licence covers only the binaries Cisco ships, which matters if you hand packages to others.
 - The tray icon on GNOME needs the AppIndicator extension, which Ubuntu has turned on.
+
+## Check a download
+
+Releases carry `SHA256SUMS`, a GPG signature (`.asc`) for it and for each package, and the
+public key `walrust-linux.asc`. With the files in one folder:
+
+```sh
+gpg --import walrust-linux.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+A key that comes with the download only proves that the files belong together. Compare its
+fingerprint (`gpg --fingerprint`) with one you got from the publisher by another way.
+

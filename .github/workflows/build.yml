@@ -93,6 +93,7 @@ jobs:
           path: |
             dist/*.deb*
             dist/*.AppImage*
+            dist/SHA256SUMS
           if-no-files-found: error
   # The one package, installed and started on clean systems.
   install-linux:
@@ -198,6 +199,24 @@ jobs:
         with:
           name: walrust-linux-x86_64
           path: dist
+      # Without the secrets nothing is released: every package of Linux is signed.
+      - name: Sign with GPG
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: |
+          if [[ -z $GPG_PRIVATE_KEY ]]; then
+            echo "::error::The secret LINUX_GPG_PRIVATE_KEY is not set"
+            exit 1
+          fi
+          export GNUPGHOME=$(mktemp -d "$RUNNER_TEMP/gpg.XXXXXX")
+          gpg --batch --quiet --import <<< "$GPG_PRIVATE_KEY"
+          printf '%s' "$GPG_PASSPHRASE" > "$GNUPGHOME/passphrase"
+          (cd dist && sha256sum --check SHA256SUMS)
+          make sign GPG_OPTS="--pinentry-mode loopback --passphrase-file $GNUPGHOME/passphrase"
+          gpg --batch --armor --export > dist/walrust-linux.asc
+          gpg --batch --fingerprint
+          rm -rf "$GNUPGHOME"
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
