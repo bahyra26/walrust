@@ -1,6 +1,11 @@
 //! Starting Walrust again brings the running one to the front.
 use std::io::Write;
+use std::time::Duration;
 use tokio::net::windows::named_pipe::ServerOptions;
+
+/// How often the name is tried while another Walrust still has it, and how long after.
+const TRIES: u32 = 60;
+const BETWEEN: Duration = Duration::from_millis(500);
 
 /// Pipes are shared by everyone signed in to this PC, so the name includes the user.
 fn pipe() -> String {
@@ -79,18 +84,27 @@ fn ours(pipe: &std::fs::File) -> bool {
 /// Calls `show` whenever Walrust is started again.
 pub fn listen(show: impl Fn() + Send + 'static) {
     let serve = async move {
-        // Fails if another program took the name; starting twice then only shows an error.
-        let mut first = true;
-        while let Ok(server) = ServerOptions::new()
-            .access_outbound(false)
-            .first_pipe_instance(first)
-            .create(pipe())
-        {
-            if server.connect().await.is_ok() {
-                show();
+        let (mut first, mut tries) = (true, 0);
+        loop {
+            let server = ServerOptions::new()
+                .access_outbound(false)
+                .first_pipe_instance(first)
+                .create(pipe());
+            match server {
+                Ok(server) => {
+                    if server.connect().await.is_ok() {
+                        show();
+                    }
+                    first = false;
+                }
+                // The Walrust with the account before is just ending.
+                Err(_) if first && tries < TRIES => {
+                    tries += 1;
+                    std::thread::sleep(BETWEEN);
+                }
+                // Another program took the name; starting twice then only shows an error.
+                Err(_) => break,
             }
-            drop(server);
-            first = false;
         }
     };
     let _ = std::thread::Builder::new()
@@ -109,7 +123,7 @@ pub fn listen(show: impl Fn() + Send + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{sync::mpsc, time::Duration};
+    use std::sync::mpsc;
 
     #[test]
     fn a_second_start_reaches_the_first_every_time() {

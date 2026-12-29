@@ -1862,6 +1862,60 @@ fn a_number_is_linked_once_whatsapp_talks_to_us() {
 }
 
 #[test]
+fn the_window_hears_how_many_chats_of_a_new_phone_are_stored() {
+    use wa::message::HistorySyncType as Part;
+    let chat = |id: &str| {
+        let mut c = wa::Conversation::default();
+        c.id = id.into();
+        History::Chat(Box::new(c))
+    };
+    let part = |kind: Part, percent| History::Part(kind as i32, percent);
+    let first = || {
+        [
+            chat(RANI),
+            chat("628333@s.whatsapp.net"),
+            part(Part::INITIAL_BOOTSTRAP, Some(100)),
+        ]
+    };
+    with_engine(|e, updates| {
+        let told = |updates: &Receiver<UiUpdate>| -> Vec<_> {
+            let all = updates.try_iter();
+            all.filter_map(|u| match u {
+                UiUpdate::History(p) => Some((p.chats, p.percent, p.last)),
+                _ => None,
+            })
+            .collect()
+        };
+        // Nobody waits for what comes later on.
+        for next in first() {
+            e.history(next).unwrap();
+        }
+        assert_eq!(told(updates), []);
+
+        e.past.coming = Some(Coming::default());
+        for next in first() {
+            e.history(next).unwrap();
+        }
+        // The first part is complete, but not everything. The second chat came so soon after
+        // the first that it is told with the end of the part.
+        assert_eq!(told(updates), [(1, None, false), (2, None, false)]);
+        let rest = [
+            part(Part::RECENT, Some(40)),
+            chat(RANI),
+            part(Part::PUSH_NAME, Some(100)),
+            part(Part::RECENT, Some(100)),
+            part(Part::FULL, Some(100)),
+        ];
+        for next in rest {
+            e.history(next).unwrap();
+        }
+        let all = [(2, Some(40), false), (2, None, false), (2, Some(100), true)];
+        assert_eq!(told(updates), all);
+    });
+    assert_eq!(part_told(Part::NO_HISTORY as i32, None), (None, true));
+}
+
+#[test]
 fn updates_leave_no_files_once_nobody_looks() {
     with_engine(|e, _| {
         let folder = std::env::temp_dir().join(format!("walrust-status-{}", std::process::id()));

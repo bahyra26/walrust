@@ -145,14 +145,14 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_install_update, |s| s.install_update());
     on!(on_switch_account, |s, id| {
         let id = u32::try_from(id).unwrap_or(0);
-        s.change_account(crate::accounts::choose(id));
+        s.change_account(Some(id));
     });
-    on!(on_add_account, |s| s.change_account(crate::accounts::add()));
+    on!(on_add_account, |s| s.change_account(None));
     on!(on_account_picked, |s, action| {
         if action == "add" {
-            s.change_account(crate::accounts::add());
+            s.change_account(None);
         } else if let Some(id) = action.strip_prefix("switch:") {
-            s.change_account(crate::accounts::choose(id.parse().unwrap_or(0)));
+            s.change_account(Some(id.parse().unwrap_or(0)));
         } else if let Some(w) = s.window.upgrade() {
             let w = w.as_weak();
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {

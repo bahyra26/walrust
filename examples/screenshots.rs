@@ -6,7 +6,8 @@ use slint::{
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use walrust::{backend::demo::DemoBackend, model::UiUpdate, ui_bridge, ui_bridge::ui::*};
+use walrust::{backend::demo::DemoBackend, model::HistoryPart, model::UiUpdate};
+use walrust::{ui_bridge, ui_bridge::ui::*};
 
 fn save(w: &AppWindow, path: PathBuf) {
     save_picture(&w.window().take_snapshot().expect("snapshot"), path);
@@ -1677,8 +1678,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
             446 => b.set_connection(walrust::ui_bridge::ui::Connection::LoggedOut),
-            447 => save(&w, dir.join("434-login-accounts.ppm")),
-            424 | 425 | 427 | 432 | 436 | 438 => {}
+            447 => {
+                save(&w, dir.join("434-login-accounts.ppm"));
+                tell(UiUpdate::Linked);
+                b.set_connection(walrust::ui_bridge::ui::Connection::Connecting);
+            }
+            448 => {
+                assert!(b.get_syncing() && !b.get_ready());
+                save(&w, dir.join("435-history-waits.ppm"));
+                tell(UiUpdate::History(HistoryPart {
+                    chats: 48,
+                    ..Default::default()
+                }));
+            }
+            449 => {
+                save(&w, dir.join("436-history-chats.ppm"));
+                tell(UiUpdate::History(HistoryPart {
+                    chats: 120,
+                    percent: Some(62),
+                    last: false,
+                }));
+            }
+            451 => {
+                save(&w, dir.join("437-history-percent.ppm"));
+                w.global::<Palette>().set_color_scheme(ColorScheme::Light);
+                tell(UiUpdate::History(HistoryPart {
+                    chats: 163,
+                    percent: Some(100),
+                    last: true,
+                }));
+                // It is full for less than a step.
+                let (w, dir) = (w.as_weak(), dir.clone());
+                Timer::single_shot(Duration::from_millis(600), move || {
+                    save(&w.unwrap(), dir.join("438-history-full.ppm"));
+                });
+            }
+            454 => {
+                assert!(b.get_ready() && !b.get_syncing(), "all is there");
+                b.set_moving_name("Toko Kue Bu Sri".into());
+                b.set_moving_photo(b.get_accounts().iter().next().expect("account").photo);
+                b.set_moving(true);
+            }
+            455 => {
+                save(&w, dir.join("439-moving.ppm"));
+                w.global::<Palette>().set_color_scheme(ColorScheme::Dark);
+                w.window().set_size(LogicalSize::new(400., 640.));
+                b.set_moving_name("".into());
+                b.set_moving_photo(Default::default());
+            }
+            456 => {
+                save(&w, dir.join("440-moving-new.ppm"));
+                slint::select_bundled_translation("en").expect("English");
+            }
+            457 => {
+                save(&w, dir.join("441-moving-english.ppm"));
+                slint::select_bundled_translation("es").expect("Spanish");
+                b.set_moving(false);
+                tell(UiUpdate::Linked);
+            }
+            459 => save(&w, dir.join("442-history-spanish.ppm")),
+            424 | 425 | 427 | 432 | 436 | 438 | 450 | 452 | 453 | 458 => {}
             _ => slint::quit_event_loop().expect("event loop is running"),
         }
         if began.elapsed() > Duration::from_millis(900) {

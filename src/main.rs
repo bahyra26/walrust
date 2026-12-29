@@ -12,10 +12,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let demo = std::env::args().any(|a| a == "--demo");
     let hidden = std::env::args().any(|a| a == walrust::autostart::HIDDEN);
     let updated = std::env::args().any(|a| a == UPDATED);
-    if !demo && !updated && single::show_running() {
+    // Opens another account, in the place of the Walrust before.
+    let moved = ui_bridge::Move::told(std::env::args().skip(1)).filter(|_| !demo);
+    if !demo && !updated && moved.is_none() && single::show_running() {
         return Ok(());
     }
-    if !demo {
+    if !demo && moved.is_none() {
         update::tidy();
         // Left behind if the last run did not end by itself.
         media::forget_pasted();
@@ -24,9 +26,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Box::new(DemoBackend::new(700)?)
     } else {
         let folder = walrust::accounts::start(data_folder()?.join("Walrust"));
-        Box::new(WaBackend::new(folder))
+        let look = moved.and_then(|m| m.first_look());
+        Box::new(WaBackend::new(folder).looking_like(look))
     };
     let app = ui_bridge::start(backend, true)?;
+    if let Some(moved) = moved {
+        app.arrive_like(moved);
+    }
     if !demo {
         single::listen(app.shower());
     }

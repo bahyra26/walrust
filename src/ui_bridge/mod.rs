@@ -40,6 +40,8 @@ mod guard;
 mod mini;
 pub use mini::Shot;
 mod more;
+mod moving;
+pub use moving::Move;
 mod papers;
 mod peek;
 mod people;
@@ -180,6 +182,10 @@ struct State {
     guard: guard::Guard,
     mini: mini::Mini,
     begin: begin::Begin,
+    /// Another account is being opened by a second Walrust.
+    leaving: Option<moving::Leaving>,
+    /// This one was started for that, and its window waits to be shown.
+    arriving: Option<Move>,
     /// Calls that ring, with their cards. The last one is shown.
     rings: Vec<(String, ui::CallView)>,
     /// A call we take part in goes on.
@@ -342,15 +348,26 @@ impl App {
         self.restart.clone()
     }
 
+    /// The window takes the place of another Walrust's, once there is something in it.
+    pub fn arrive_like(&self, told: Move) {
+        if let Some(state) = self.state.upgrade() {
+            state.borrow_mut().wait_to_arrive(told);
+        }
+    }
+
     /// Shows the window until the app is closed. The backend may still be saving then.
     /// `hidden` starts in the tray.
     pub fn run(self, hidden: bool) -> Result<JoinHandle<()>, slint::PlatformError> {
         if self.tray.is_some() {
             // The window can be hidden while the app goes on in the tray.
-            if !hidden {
-                self.window.show()?;
-            } else if let Some(state) = self.state.upgrade() {
+            let state = self.state.upgrade();
+            let waits = state
+                .as_ref()
+                .is_some_and(|s| s.borrow().arriving.is_some());
+            if let (true, Some(state)) = (hidden, state) {
                 state.borrow_mut().hidden = true;
+            } else if !waits {
+                self.window.show()?;
             }
             slint::run_event_loop_until_quit()?;
             self.window.hide()?;
@@ -366,19 +383,12 @@ impl State {
     /// Who is in use comes first in the menu of the picture, so that nobody has to guess.
     fn show_accounts(&self) {
         let accounts = crate::accounts::list();
-        let photo = |jpeg: &[u8]| {
-            let picture = (!jpeg.is_empty()).then(|| crate::media::load_avatar(jpeg));
-            picture
-                .flatten()
-                .map(|p| round_image(&p))
-                .unwrap_or_default()
-        };
         let rows = accounts.iter().map(|a| ui::AccountRow {
             id: a.id as i32,
             name: a.name.as_str().into(),
             number: a.number.as_str().into(),
             current: a.current,
-            photo: photo(&a.photo),
+            photo: face(&a.photo),
         });
         let rows: Vec<_> = rows.collect();
         let row = |label: &str, detail: &str, action: String, icon: &str| ui::MenuRow {
@@ -398,7 +408,7 @@ impl State {
             let own = accounts.iter().find(|a| a.current);
             let mut menu = vec![
                 ui::MenuRow {
-                    photo: own.map(|a| photo(&a.photo)).unwrap_or_default(),
+                    photo: own.map(|a| face(&a.photo)).unwrap_or_default(),
                     ..row(&name, &number, "profile".into(), PERSON)
                 },
                 ui::MenuRow {
@@ -411,7 +421,7 @@ impl State {
                 let label = say!("Pakai {name}", name = account.name);
                 let action = format!("switch:{}", account.id);
                 menu.push(ui::MenuRow {
-                    photo: photo(&account.photo),
+                    photo: face(&account.photo),
                     ..row(&label, &account.number, action, PERSON)
                 });
             }
@@ -432,23 +442,13 @@ impl State {
             b.set_account_menu(ModelRc::new(VecModel::from(menu)));
         });
     }
+}
 
-    /// The other account is opened by starting again.
-    fn change_account(&self, chosen: std::io::Result<()>) {
-        match chosen {
-            Ok(()) => {
-                self.restart.set(true);
-                if let Some(w) = self.window.upgrade() {
-                    let _ = w.hide();
-                }
-                // The loop has to run once more to take the window away.
-                slint::Timer::single_shot(std::time::Duration::from_millis(50), || {
-                    let _ = slint::quit_event_loop();
-                });
-            }
-            Err(e) => self.error(&say!("Akun tidak bisa diganti: {e}", e)),
-        }
-    }
+/// The photo of an account; an empty picture without one.
+fn face(jpeg: &[u8]) -> Image {
+    let picture = (!jpeg.is_empty()).then(|| media::load_avatar(jpeg));
+    let picture = picture.flatten();
+    picture.map(|p| round_image(&p)).unwrap_or_default()
 }
 
 /// Creates the window and starts `backend` on its own thread, which ends after the
@@ -534,6 +534,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         guard: guard::Guard::new(),
         mini: Default::default(),
         begin: begin::Begin::new(),
+        leaving: None,
+        arriving: None,
         rings: vec![],
         talking: false,
         page: Default::default(),

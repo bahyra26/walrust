@@ -10,7 +10,7 @@ import { LockScreen, FolderAsks, LockForm } from "lock.slint";
 import { ChatList, CommunityPanel, CommunitySheet } from "chat_list.slint";
 import { Conversation, StickerPeek } from "conversation.slint";
 import { Login } from "login.slint";
-import { Loading } from "loading.slint";
+import { Loading, Moving } from "loading.slint";
 import { Forward } from "forward.slint";
 import { Viewer } from "viewer.slint";
 import { SettingsPage, ShortcutsPage } from "settings.slint";
@@ -429,4 +429,5 @@ export component AppWindow inherits Window {
         cancelled => { root.confirm-log-out = false; }
         confirmed => { root.confirm-log-out = false; Bridge.close-settings(); Bridge.log-out(); }
     }
+    if Bridge.moving: Moving { }
 }

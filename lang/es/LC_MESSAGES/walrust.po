@@ -3117,3 +3117,24 @@ msgstr "Listo"
 
 msgid "Belum ada suara"
 msgstr "Sin sonido aún"
+
+msgid "Tutup teleponnya dulu, lalu ganti akun."
+msgstr "Termina primero la llamada y luego cambia de cuenta."
+
+msgid "Akun itu belum bisa dibuka. Coba lagi."
+msgstr "Esa cuenta aún no se pudo abrir. Inténtalo de nuevo."
+
+msgid "Menyiapkan akun baru…"
+msgstr "Preparando la cuenta nueva…"
+
+msgid "Membuka {}…"
+msgstr "Abriendo {}…"
+
+msgid "Selesai, membuka chat…"
+msgstr "Listo, abriendo los chats…"
+
+msgid "Menunggu HP menyiapkan chat…"
+msgstr "Esperando a que el teléfono prepare los chats…"
+
+msgid "{} chat tersimpan"
+msgstr "{} chats guardados"

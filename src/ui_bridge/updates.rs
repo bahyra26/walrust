@@ -128,12 +128,15 @@ impl State {
                 });
             }
             UiUpdate::PairingQr(code) => match qr_image(&code) {
-                Ok(image) => self.bridge(|b| {
-                    b.set_qr(image);
-                    b.set_qr_expired(false);
-                    b.set_qr_trouble("".into());
-                    b.set_has_qr(true);
-                }),
+                Ok(image) => {
+                    self.bridge(|b| {
+                        b.set_qr(image);
+                        b.set_qr_expired(false);
+                        b.set_qr_trouble("".into());
+                        b.set_has_qr(true);
+                    });
+                    self.arrive();
+                }
                 Err(e) => self.error(&say!("Kode QR gagal dibuat: {e}", e)),
             },
             UiUpdate::PairingExpired => self.bridge(|b| b.set_qr_expired(true)),
@@ -142,7 +145,7 @@ impl State {
             UiUpdate::LinkCode(code) => self.link_code(&code),
             UiUpdate::LinkCodeFailed(why) => self.link_code_failed(&why),
             UiUpdate::Linked => self.linked(),
-            UiUpdate::History(percent) => self.history_told(percent),
+            UiUpdate::History(part) => self.history_told(part),
             UiUpdate::Chats(mut chats) => {
                 // What is being written here is newer than what was stored when asked.
                 if let Some(open) = self.chat()
@@ -324,6 +327,8 @@ impl State {
             }),
             UiUpdate::Devices(found) => self.show_devices(found),
             UiUpdate::LeaveMini => self.leave_mini(),
+            UiUpdate::Moved(seen) => self.moved(seen),
+            UiUpdate::Arrive => self.arrive(),
             UiUpdate::Beside { at, photos } => self.beside_loaded(at, photos),
             UiUpdate::Privacy {
                 about,

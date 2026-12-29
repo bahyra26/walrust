@@ -846,6 +846,39 @@ pub struct Settings {
     pub mini: bool,
 }
 
+/// What makes two accounts look alike: theme, colour, language, font, size of the texts and
+/// of everything, and width of the chat list.
+pub type Look = [i64; 7];
+
+impl Settings {
+    pub fn look(&self) -> Look {
+        [
+            self.theme as i64,
+            self.accent.into(),
+            self.shown_in.into(),
+            self.font.into(),
+            self.text_size.into(),
+            self.zoom.into(),
+            self.sidebar.into(),
+        ]
+    }
+
+    /// The same choices, except for how it looks.
+    pub fn with_look(self, look: Look) -> Self {
+        let [theme, accent, shown_in, font, text_size, zoom, sidebar] = look;
+        Self {
+            theme: Theme::from_i64(theme),
+            accent: accent as u32 & 0xff_ffff,
+            shown_in: shown_in as i32,
+            font: font as i32,
+            text_size: text_size.clamp(80, 160) as u32,
+            zoom: zoom.clamp(70, 160) as u32,
+            sidebar: sidebar.clamp(0, 2000) as u32,
+            ..self
+        }
+    }
+}
+
 /// Something that hears, speaks or sees.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
@@ -1315,6 +1348,17 @@ pub enum Command {
     LogOut,
 }
 
+/// How far the history of a phone is that was just linked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HistoryPart {
+    /// The chats that were stored so far.
+    pub chats: u32,
+    /// How much of all is stored, if the phone tells.
+    pub percent: Option<u32>,
+    /// No more chats follow.
+    pub last: bool,
+}
+
 /// Backend to UI.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UiUpdate {
@@ -1337,8 +1381,8 @@ pub enum UiUpdate {
     LinkCodeFailed(String),
     /// The phone has just linked this PC; its chats are on their way.
     Linked,
-    /// Part of the history came: how much of all is there, in percent.
-    History(Option<u32>),
+    /// Something of the history came.
+    History(HistoryPart),
     Chats(Vec<Chat>),
     /// Oldest first. `before` echoes the request; `focus` is the message to scroll to.
     Messages {
@@ -1510,6 +1554,10 @@ pub enum UiUpdate {
     Devices(Devices),
     /// Back from the small window of a call to this one.
     LeaveMini,
+    /// The Walrust that opens another account has its window on the screen, or has failed.
+    Moved(bool),
+    /// This one has waited long enough to show its window.
+    Arrive,
     /// The photo at `at`, with the one before and the one after it.
     Beside {
         at: Cursor,

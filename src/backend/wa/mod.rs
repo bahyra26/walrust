@@ -23,8 +23,8 @@ use super::{Backend, Updates, handle_local};
 use crate::lang::t;
 use crate::media;
 use crate::model::{
-    ChatAction, Command, Connection, Info, Kind, Media, Member, Mention, Message, MessageKey,
-    NewMessage, Picture, Preview, STATUS, Status, Trouble, UiUpdate, Update,
+    ChatAction, Command, Connection, HistoryPart, Info, Kind, Look, Media, Member, Mention,
+    Message, MessageKey, NewMessage, Picture, Preview, STATUS, Status, Trouble, UiUpdate, Update,
 };
 use crate::say;
 use crate::store::{Avatar, Store, mention_token, replace_word};
@@ -68,9 +68,11 @@ const PATIENCE: Duration = Duration::from_secs(15);
 const HURRY: Duration = Duration::from_secs(45);
 /// Before a session that ended for no known reason starts again, each time longer.
 const AGAIN: [u64; 5] = [5, 20, 60, 120, 300];
-/// An app that was just closed, or replaced by a new version, may need a moment to let go
-/// of its data.
-const LET_GO: Duration = Duration::from_secs(5);
+/// An app that was just closed, replaced by a new version or left for another account may
+/// need a moment to let go of its data. It ends after 12 seconds at the latest.
+const LET_GO: Duration = Duration::from_secs(13);
+/// Between two times the window hears how many chats came.
+const COUNTED: Duration = Duration::from_millis(100);
 /// Between two tries to open the data.
 const REOPEN: Duration = Duration::from_secs(5);
 const PURGE_INTERVAL: Duration = Duration::from_secs(60);
@@ -84,12 +86,18 @@ const FILE_KEPT: i64 = 14 * 24 * 60 * 60;
 
 pub struct WaBackend {
     folder: PathBuf,
+    look: Option<Look>,
 }
 
 impl WaBackend {
     /// `folder` holds the login session and the chat history; nothing is stored elsewhere.
     pub fn new(folder: PathBuf) -> Self {
-        Self { folder }
+        Self { folder, look: None }
+    }
+
+    /// For an account that is new here: it begins with this look.
+    pub fn looking_like(self, look: Option<Look>) -> Self {
+        Self { look, ..self }
     }
 }
 
@@ -102,7 +110,7 @@ impl Backend for WaBackend {
             .build();
         let result = match &runtime {
             Ok(runtime) => {
-                runtime.block_on(keep_running(&self.folder, commands, &updates));
+                runtime.block_on(keep_running(&self.folder, self.look, commands, &updates));
                 Ok(())
             }
             Err(e) => Err(e.to_string()),
@@ -232,6 +240,7 @@ impl Orders {
 /// window is closed.
 async fn keep_running(
     folder: &Path,
+    mut look: Option<Look>,
     commands: mpsc::UnboundedReceiver<Command>,
     updates: &Updates,
 ) {
@@ -240,7 +249,7 @@ async fn keep_running(
         next: commands,
     };
     let mut told = String::new();
-    while let Err(problem) = run(folder, &mut orders, updates).await {
+    while let Err(problem) = run(folder, &mut look, &mut orders, updates).await {
         updates(UiUpdate::Connection(Connection::Offline(Trouble::Unknown)));
         if problem != told {
             told.clone_from(&problem);
@@ -270,7 +279,12 @@ async fn lock_soon(folder: &Path, wait: Duration) -> Result<std::fs::File, Strin
     }
 }
 
-async fn run(folder: &Path, commands: &mut Orders, updates: &Updates) -> Result<(), String> {
+async fn run(
+    folder: &Path,
+    look: &mut Option<Look>,
+    commands: &mut Orders,
+    updates: &Updates,
+) -> Result<(), String> {
     adopt_old_data(folder)?;
     std::fs::create_dir_all(folder).map_err(|e| say!("Folder data tidak bisa dibuat: {e}", e))?;
     let _lock = lock_soon(folder, LET_GO).await?;
@@ -285,6 +299,10 @@ async fn run(folder: &Path, commands: &mut Orders, updates: &Updates) -> Result<
             .await
             .map_err(|e| say!("Sesi lama tidak bisa dihapus: {e}", e))?;
         let _ = std::fs::remove_file(&marker);
+    }
+    if let Some(look) = look.take() {
+        let settings = store.settings().map_err(database)?.with_look(look);
+        store.save_settings(&settings).map_err(database)?;
     }
     files::delete_unfinished(&media_folder(folder));
     let mut past = Past::default();
@@ -340,6 +358,8 @@ struct Past {
     pushed: Option<Instant>,
     /// The number to link with, once WhatsApp talks to us.
     number: Option<crate::model::Secret>,
+    /// The history of a phone that was linked since the start, until all of it is here.
+    coming: Option<Coming>,
 }
 
 /// What reaches the engine from the network, in order.
@@ -479,6 +499,20 @@ enum Then {
 enum History {
     Chat(Box<wa::Conversation>),
     Rest(Box<wa::HistorySync>),
+    /// All of this part was unpacked: its kind, and how far the phone says it is.
+    Part(i32, Option<u32>),
+}
+
+/// How far the history is after a part of this kind. The first one, with the newest
+/// chats, can already say that it is complete, which is true only of itself.
+fn part_told(kind: i32, percent: Option<u32>) -> (Option<u32>, bool) {
+    use wa::message::HistorySyncType as Kind;
+    if kind == Kind::NO_HISTORY as i32 {
+        return (None, true);
+    }
+    let main = kind == Kind::RECENT as i32 || kind == Kind::FULL as i32;
+    let percent = percent.filter(|_| main).map(|p| p.min(100));
+    (percent, percent == Some(100))
 }
 
 struct Hook(mpsc::UnboundedSender<From>);
@@ -526,6 +560,10 @@ fn unpack_history(events: std::sync::mpsc::Receiver<Arc<Event>>, out: mpsc::Send
         if let Ok(rest) = stream.remainder()
             && out.blocking_send(History::Rest(Box::new(rest))).is_err()
         {
+            return;
+        }
+        let part = History::Part(sync.sync_type(), sync.progress());
+        if out.blocking_send(part).is_err() {
             return;
         }
     }
@@ -666,6 +704,15 @@ struct Network {
     decoding: Arc<Semaphore>,
     /// The same for stickers that move.
     unrolling: Arc<Semaphore>,
+}
+
+/// The history of a phone that was just linked, as far as it is stored.
+#[derive(Clone, Debug, Default)]
+struct Coming {
+    /// Their ids: one chat can be in several parts.
+    chats: HashSet<String>,
+    /// When the window last heard of it.
+    told: Option<Instant>,
 }
 
 /// Decides what every command and event does. `network` is absent in tests.
@@ -1092,10 +1139,40 @@ impl<'a> Engine<'a> {
     }
 
     fn history(&mut self, part: History) -> Result<()> {
-        self.ingest(|i| match &part {
-            History::Chat(chat) => i.history(chat),
-            History::Rest(rest) => i.history_people(rest),
-        })
+        match part {
+            History::Chat(chat) => {
+                self.ingest(|i| i.history(&chat))?;
+                let Some(coming) = &mut self.past.coming else {
+                    return Ok(());
+                };
+                coming.chats.insert(chat.id);
+                // The window does not have to draw every single one.
+                if coming.told.is_none_or(|at| at.elapsed() >= COUNTED) {
+                    self.tell_history(None, false);
+                }
+            }
+            History::Rest(rest) => self.ingest(|i| i.history_people(&rest))?,
+            History::Part(kind, percent) => {
+                let (percent, last) = part_told(kind, percent);
+                self.tell_history(percent, last);
+            }
+        }
+        Ok(())
+    }
+
+    /// Only right after linking: later on, history comes without anybody waiting for it.
+    fn tell_history(&mut self, percent: Option<u32>, last: bool) {
+        if let Some(coming) = &mut self.past.coming {
+            coming.told = Some(Instant::now());
+            (self.updates)(UiUpdate::History(HistoryPart {
+                chats: coming.chats.len() as u32,
+                percent,
+                last,
+            }));
+            if last {
+                self.past.coming = None;
+            }
+        }
     }
 
     fn input(&mut self, input: From) -> Result<()> {
@@ -1357,6 +1434,7 @@ impl<'a> Engine<'a> {
                 self.told = Some(Connection::Connecting);
                 (self.updates)(UiUpdate::Connection(Connection::Connecting));
                 (self.updates)(UiUpdate::Linked);
+                self.past.coming = Some(Coming::default());
             }
             Event::PairingCode(c) => (self.updates)(UiUpdate::LinkCode(c.code.clone())),
             Event::PairingCodeRefresh(_) => (self.updates)(UiUpdate::LinkCodeFailed(
@@ -1398,8 +1476,8 @@ impl<'a> Engine<'a> {
                 self.ingest(|i| batch.iter().try_for_each(|m| i.live(m)))?;
             }
             Event::UndecryptableMessage(m) => self.ingest(|i| i.undecryptable(&m.info))?,
-            Event::HistorySync(sync) => {
-                (self.updates)(UiUpdate::History(sync.progress()));
+            Event::HistorySync(_) => {
+                self.tell_history(None, false);
                 if let Some(n) = &self.network {
                     let _ = n.history.send(event.clone());
                 }

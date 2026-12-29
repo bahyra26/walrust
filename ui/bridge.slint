@@ -184,7 +184,10 @@ export global Bridge {
     in property <bool> ready;
     in property <string> not-started;
     in property <bool> syncing;
+    // How many chats are stored, and how much of all that is. 0 while it is not known.
+    in property <int> sync-chats;
     in property <int> sync-percent;
+    in property <bool> sync-full;
     in property <bool> sync-long;
     callback skip-sync();
     in property <bool> typing;
@@ -723,6 +726,10 @@ export global Bridge {
     in property <[AccountRow]> accounts;
     callback switch-account(id: int);
     callback add-account();
+    // Another account is being opened: its name, empty if it is new here, and its photo.
+    in property <bool> moving;
+    in property <string> moving-name;
+    in property <image> moving-photo;
     // What the picture of ourselves offers.
     in property <[MenuRow]> account-menu;
     in property <length> account-menu-height;

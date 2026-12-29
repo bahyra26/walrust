@@ -1,5 +1,5 @@
 //! Several accounts, one at a time. Each has a folder of its own with its session, chats and
-//! settings; the first is the folder Walrust always had. Changing starts Walrust again.
+//! settings; the first is the folder Walrust always had. Another Walrust opens the next one.
 use crate::ai::sealed;
 use crate::say;
 use std::collections::BTreeMap;
@@ -125,6 +125,11 @@ fn places(root: &Path) -> Vec<u32> {
     ids.sort_unstable();
     ids.dedup();
     ids
+}
+
+/// The account that was chosen last; 0 without any.
+pub fn in_use() -> u32 {
+    ROOT.get().map_or(0, |root| current(root))
 }
 
 /// The accounts that are linked, and the one in use.
