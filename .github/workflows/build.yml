@@ -52,6 +52,66 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+  # Built on the oldest Ubuntu we support: a package starts only where the C library is at least as new.
+  package-linux:
+    needs: linux
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      # What `make deps` installs, and what a bare container lacks.
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential pkg-config nasm python3 curl ca-certificates file git
+      - uses: actions/checkout@v4
+      - run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+      - run: make package
+      - uses: actions/attest-build-provenance@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          subject-path: |
+            dist/*.deb
+            dist/*.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: walrust-linux-x86_64
+          path: |
+            dist/*.deb*
+            dist/*.AppImage*
+          if-no-files-found: error
+  # The one package, installed and started on clean systems.
+  install-linux:
+    needs: package-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "ubuntu:26.10"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: walrust-linux-x86_64
+          path: dist
+      # A screen that is not there, and one font as every desktop has.
+      - run: |
+          apt-get update
+          apt-get install -y ./dist/walrust_*.deb xvfb xauth fonts-dejavu-core
+      # Still running after 20 seconds, when `timeout` ends it, is what passes.
+      - run: |
+          status=0
+          timeout 20 xvfb-run -a walrust --demo || status=$?
+          test "$status" -eq 124
   # Only for version tags, or by hand to try the packages before there is one. Zips and installer are attached to the run; publishing a release stays a manual step.
   build:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
