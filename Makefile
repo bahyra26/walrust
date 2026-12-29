@@ -16,8 +16,10 @@ TOOLS := $(TARGET_DIR)/tools
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-DEB := $(DIST)/walrust_$(VERSION)_$(DEB_ARCH).deb
-APPIMAGE := $(DIST)/Walrust-$(VERSION)-$(MACHINE).AppImage
+# A further build of the same version, given as BUILD=2, is newer to apt too.
+PACKAGE_VERSION := $(VERSION)$(if $(BUILD),-$(BUILD))
+DEB := $(DIST)/walrust_$(PACKAGE_VERSION)_$(DEB_ARCH).deb
+APPIMAGE := $(DIST)/Walrust-$(PACKAGE_VERSION)-$(MACHINE).AppImage
 
 # Pinned, and checked before it is run.
 APPIMAGETOOL_VERSION := 1.9.1
@@ -95,7 +97,7 @@ deb: $(BINARY) $(PACK)/THIRD-PARTY-LICENSES.txt
 	@# The newest glibc symbol the program asks for is the oldest glibc it starts with.
 	glibc=$$(objdump -T $(BINARY) | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n1 | cut -d_ -f2); \
 	size=$$(du -sk $(PACK)/deb/usr | cut -f1); \
-	sed -e 's/@VERSION@/$(VERSION)/' -e 's/@ARCH@/$(DEB_ARCH)/' \
+	sed -e 's/@VERSION@/$(PACKAGE_VERSION)/' -e 's/@ARCH@/$(DEB_ARCH)/' \
 		-e "s/@GLIBC@/$$glibc/" -e "s/@SIZE@/$$size/" \
 		-e 's/@MAINTAINER@/$(MAINTAINER)/' \
 		packaging/linux/control.in > $(PACK)/deb/DEBIAN/control
@@ -127,3 +129,7 @@ package: deb appimage
 clean:
 	$(CARGO) clean
 	rm -rf $(DIST)
+
+# make release TARGET=linux_amd64 BUMP=patch PUSH=myfork: see scripts/release.sh.
+release:
+	PUSH=$(PUSH) scripts/release.sh $(TARGET) $(BUMP)
