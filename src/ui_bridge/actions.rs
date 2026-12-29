@@ -583,6 +583,11 @@ impl State {
     /// Lets the button in the taskbar blink until the window is used.
     fn call_attention(&self, urgent: bool) {
         use slint::winit_030::winit::window::UserAttentionType as Kind;
+        // GNOME does not blink: it puts up "Walrust is ready" beside the notification.
+        #[cfg(target_os = "linux")]
+        if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d == "GNOME")) {
+            return;
+        }
         if let (false, Some(w)) = (self.focused, self.window.upgrade()) {
             let kind = if urgent {
                 Kind::Critical

@@ -836,7 +836,7 @@ export component SettingsPage inherits Rectangle {
                                 Switch { title: @tr("Tampilkan notifikasi"); detail: @tr("Chat yang dibisukan tetap diam."); on: root.now.notify; toggled(on) => { root.now.notify = on; root.change(root.now); } }
                                 if root.now.notify: Switch { title: @tr("Suara pesan masuk"); detail: @tr("Nada pendek khas Walrust."); on: root.now.sound; toggled(on) => { root.now.sound = on; root.change(root.now); } }
                                 if root.now.notify: Switch { title: @tr("Tampilkan isi pesan"); detail: @tr("Kalau mati, notifikasi hanya menyebut siapa yang mengirim."); on: root.now.preview; toggled(on) => { root.now.preview = on; root.change(root.now); } }
-                                if root.now.notify: Switch { title: @tr("Ikon di taskbar berkedip"); detail: @tr("Saat ada pesan baru. Panggilan masuk selalu berkedip."); on: root.now.blink; toggled(on) => { root.now.blink = on; root.change(root.now); } }
+                                if root.now.notify: Switch { title: @tr("Ikon di taskbar berkedip"); detail: Bridge.linux ? @tr("Saat ada pesan baru. Tidak berlaku di GNOME.") : @tr("Saat ada pesan baru. Panggilan masuk selalu berkedip."); on: root.now.blink; toggled(on) => { root.now.blink = on; root.change(root.now); } }
                                 if root.now.notify: HorizontalLayout { alignment: start; TextButton { label: @tr("Coba notifikasi"); clicked => { Bridge.try-notification(); } } }
                             }
                         }

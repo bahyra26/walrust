@@ -3046,6 +3046,9 @@ msgstr "Esperando a que el teléfono prepare los chats…"
 msgid "{} chat tersimpan"
 msgstr "{} chats guardados"
 
+msgid "Saat ada pesan baru. Tidak berlaku di GNOME."
+msgstr "Con mensajes nuevos. No tiene efecto en GNOME."
+
 msgid "Ikuti {}"
 msgstr "Seguir a {}"
 
