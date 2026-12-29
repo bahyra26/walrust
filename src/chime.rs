@@ -62,10 +62,10 @@ fn through_ffmpeg() -> std::io::Result<()> {
     command.args(["-f", "pulse"]);
     command.args(["-name", "Walrust", "Walrust"]);
     let mut child = command.spawn()?;
-    if let Some(mut input) = child.stdin.take() {
-        if own.is_none() {
-            input.write_all(SOUND)?;
-        }
+    if let Some(mut input) = child.stdin.take()
+        && own.is_none()
+    {
+        input.write_all(SOUND)?;
     }
     child.wait()?;
     Ok(())

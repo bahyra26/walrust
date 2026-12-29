@@ -1158,7 +1158,7 @@ export component Conversation inherits Rectangle {
             spacing: 8px;
             alignment: start;
             accessible-role: text;
-            accessible-label: who.name + " " + words.text;
+            accessible-label: who.name + " " + typed.text;
             VerticalLayout { alignment: end; Avatar { width: 30px; height: 30px; chat: who.id; initials: who.initials; tint: who.tint; } }
             Rectangle {
                 border-radius: 14px;
@@ -1173,7 +1173,7 @@ export component Conversation inherits Rectangle {
                     if who.name != "": Text { text: who.name; color: Theme.name-color(who.tint); font-size: 12.5px; font-weight: 600; }
                     HorizontalLayout {
                         spacing: 8px;
-                        words := Text { text: @tr("Sedang mengetik…"); color: Theme.muted; font-size: 13.5px; font-italic: true; vertical-alignment: center; }
+                        typed := Text { text: @tr("Sedang mengetik…"); color: Theme.muted; font-size: 13.5px; font-italic: true; vertical-alignment: center; }
                         // Three dots, one after another.
                         for n in 3: VerticalLayout {
                             alignment: center;
