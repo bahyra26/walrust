@@ -18,7 +18,9 @@ WhatsApp Desktop runs the WhatsApp website inside a browser engine. Walrust draw
 
 Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, counting every child process. The account has about 100,000 messages, and Walrust had been opened 11 minutes before, used, and then left alone for a few minutes. Your numbers will differ.
 
-With the sample chats of `--demo`, 0.7.2 uses 13.4 MB, about the same as 0.7.1 with 13.2 MB (private memory, median of 3 starts side by side, 29 December 2026).
+With the sample chats of `--demo`, 0.8.0 uses 12.1 MB, about the same as 0.7.2 with 12.2 MB (private memory, median of 3 starts side by side, 29 December 2026).
+
+**In a group video call** only the people you see are drawn. With 31 people sending and nine of them on the page, the pictures take about 45 MB and 5% of the processor (all 16 threads of the same PC, made-up pictures of 640 × 480, 15 a second). When nobody is looked at, all of that is given back. Measure it with `cargo run --release --example crowd`.
 
 **In use it takes more:** 108 to 138 MB (committed) with the same account while chats, photos and stickers were being opened. Pictures are kept for a while so that scrolling stays smooth. One minute after you leave the window most of that goes back to Windows: in this test it fell from 122 to 39 MB.
 
@@ -30,41 +32,36 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 
 ### Compared with ZapFast
 
-[ZapFast](https://github.com/crmne/zapfast) is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose it if you need group calls or several numbers. Walrust aims to be as light as possible on Windows, with the layout of WhatsApp.
+[ZapFast](https://github.com/crmne/zapfast) is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose it if you need several numbers at once. Walrust aims to be as light as possible on Windows, with the layout of WhatsApp.
 
 | | Walrust | ZapFast 0.22.2 |
 |---|---|---|
 | Idle RAM | 38.0 MB on Windows 11 (private memory) | about 200 MB on Linux (PSS) |
-| Runs on | Windows | Windows, macOS, Linux |
+| Runs on | Windows, Linux (new, to build yourself) | Windows, macOS, Linux |
 | Windows download (zip) | 22.0 MB | 34.8 MB |
 | Graphics card | not needed | OpenGL 2.1 |
 | Post status, create communities | yes, communities are experimental | not yet |
-| Voice and video calls | with one person, experimental | yes, groups are experimental |
+| Voice and video calls | yes, experimental | yes, groups are experimental |
 | Answer messages with buttons from businesses | not yet | yes |
 | Chat database | encrypted, key kept by Windows | encrypted, key kept by the system |
-| Several numbers at once | not yet | yes |
+| Several numbers at once | one at a time | yes |
 | Interface languages | 3 | 18 |
 | Licence | GPL-3.0 | MIT |
 
 The two RAM figures come from different PCs, systems and ways of counting, so they are not a direct contest. What is said about ZapFast comes from its own [measurements](https://zapfast.rocks/benchmarks/) and [documentation](https://zapfast.rocks/what-is-zapfast/), read on 27 December 2026.
 
-## What is new in 0.7.2
+## What is new in 0.8.0
 
-- Link your phone with its number and a code, if scanning the QR code does not work
-- Finds its way back sooner after a long time offline or a broken network, and says why there is no connection
-- Mention everyone with `@all`, see who mentioned you in the chat list, and jump to those messages
-- Lock single chats: they move to a folder behind your password, and are left out of search, starred messages and notifications
-- Group permissions for admins: who may write, change the group info and add people, and who asked to join. A group photo can be changed by everyone who is allowed to
-- Choose the microphone, speaker and camera, also in the middle of a call. Turn voice or video calls off on this PC only
-- A video call stays in sight in a small window above other apps
-- Sound waves while you record, with a warning if the microphone hears nothing
-- Slide from one photo to the next, by dragging or on the touchpad
-- After linking your phone you see how many chats have arrived, until all of them are there
-- Several accounts, one at a time: change between them from your picture at the bottom left, and the window stays where it is. Only the one in use gets messages
-- The groups of a community are folded under it in the chat list
-- Find a status by name and react to one with an emoji; photos, videos and voice in channels
-- Type `:smile` for an emoji, copy a picture, and hear a short sound for new messages (it can be turned off)
-- A first [version for Linux](#linux-debian-ubuntu), to build yourself
+Group calls, all of it **experimental**: it was tested with a made-up WhatsApp and made-up people, not yet with real ones.
+
+- Voice and video calls with a group, or with several contacts without a group: up to 32 people, you included. Walrust always asks whom of the group to call
+- Answer or decline a group call on your PC. One that you missed is noted down in its group
+- Up to nine people on a page, with who speaks, who is muted and who still rings. Click somebody to make them large
+- Add people in the middle of a call, also to one with a single person, and ring again for those who did not answer
+- Change how loud each person is, only for you. Raise your hand, or send an emoji
+- Call links: make one, join one after a question, and let people in from the waiting room
+- Show a screen or a window to the others in a group video call (Windows). A clear sign with a stop button stays while you do. The windows of Walrust are left out
+- The small window follows whoever speaks
 
 ## What works
 
@@ -80,7 +77,7 @@ The two RAM figures come from different PCs, systems and ways of counting, so th
 - Places: search, move the map or use where this PC is, with a small map in the chat
 - Select several messages to copy, star, delete, forward or sum up
 - Polls: create, vote with one click, see who voted for what. Events: create
-- Calls: history with missed calls, favourites, and voice and video calls with one person. Walrust asks before it uses the microphone or the camera, and a video call can be answered without the camera
+- Calls: history with missed calls, favourites, and voice and video calls with one person, several or a group. Walrust asks before it uses the microphone or the camera, and a video call can be answered without the camera
 - Pin, archive, mute, star, block, disappearing messages, pinned messages
 - Communities: see their groups, move between them, join them, create one
 - Starred messages of one chat or of all, with a jump to where they were written
@@ -103,11 +100,11 @@ The two RAM figures come from different PCs, systems and ways of counting, so th
 
 Most of these were tested with made-up chats only. Messages, history and sign-in have also been used with a real account.
 
-**Experimental, never tried with a real account yet:** stickers with sound (older WhatsApp versions may not show them), taking a photo with the camera, creating communities and events, sending places, previews on links you send, voice and video calls with one person (use headphones, there is no echo cancellation), Meta AI, and saving contacts to your phone. Group calls ring, but have to be answered on the phone.
+**Experimental, never tried with a real account yet:** stickers with sound (older WhatsApp versions may not show them), taking a photo with the camera, creating communities and events, sending places, previews on links you send, voice and video calls (use headphones, there is no echo cancellation), group calls and call links, Meta AI, and saving contacts to your phone.
 
-Of the new things in 0.7.2, changing accounts has been tried with real ones. The rest was tested with made-up chats only, and so were reconnecting and locked chats on the phone side.
+What group calls cannot do: a voice call cannot become a video call, whoever comes late needs to be called again or to have a link, and in some very large groups WhatsApp only lets the phone answer. Showing your screen does not work on Linux yet. In a call that began with one person, you do not see who speaks and cannot change how loud each one is.
 
-**Not supported:** group calls (being worked on), several accounts connected at the same time, live locations, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
+**Not supported:** several accounts connected at the same time, live locations, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
 
 ## Privacy
 
@@ -115,7 +112,7 @@ Of the new things in 0.7.2, changing accounts has been tried with real ones. The
 - Your session, messages and files are kept in `%LOCALAPPDATA%\Walrust`. The databases with your **session and messages are encrypted** (XTS-AES-256) with a key that Windows seals for your account. A copied file or another Windows account cannot read them. Programs that run as you can still ask Windows for the key.
 - **Downloaded photos, videos and documents are not encrypted**, so that other programs can open them.
 - The app lock hides the window behind a password, and locked chats in the same way. It does not add encryption.
-- **Calls are end-to-end encrypted**, sound and picture alike, by the same library that encrypts the messages. Walrust never records them, and the camera goes off as soon as you turn it off, hang up or close the window.
+- **Calls are end-to-end encrypted**, sound and picture alike, by the same library that encrypts the messages. Walrust never records them, and the camera goes off as soon as you turn it off, hang up or close the window. Your screen is shown to nobody until you chose it, and no longer once you stop, close the window or lock Walrust.
 - Files of status updates are deleted when you leave the update, close Walrust, or the update ends.
 - Logging out deletes the session, messages, downloaded files and API key.
 - **Translate, summarise and transcribe send content to Google**, only when you press them: that message, that voice message, or the messages you chose to sum up. Senders become P1, P2 and so on, but names and numbers written inside messages stay. On the free tier Google may use the text to improve its products. Without an API key nothing is ever sent.

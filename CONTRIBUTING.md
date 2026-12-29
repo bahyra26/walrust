@@ -39,7 +39,7 @@ Small pull requests are read sooner. If a check fails or you are stuck, open it 
 | Trying the Linux port on Debian, Ubuntu and others | `make demo`, `src/linux/` | small |
 | Several accounts connected at once; now it is one at a time ([#1](https://github.com/bahyra26/walrust/issues/1)) | `src/accounts.rs`, `src/backend/wa/mod.rs` | large |
 
-Group calls are being made for 0.8.0. For these, and for everything large, please open an issue first so that the work is not done twice.
+For everything large, please open an issue first so that the work is not done twice.
 
 ## Add a colour
 
@@ -72,7 +72,7 @@ Copy `lang/en/LC_MESSAGES/walrust.po` to a folder named after the language code 
 | `src/ai.rs`, `src/update.rs` | Translation and summaries; looking for a new version and installing it |
 | `src/older.rs`, `src/plain.rs`, `scripts/build.ps1` | The program for Windows 7 to 8.1 and 32-bit PCs, and what it does without newer Windows |
 | `src/sticker.rs`, `src/camera.rs`, `src/place.rs` | Stickers, photos from the camera, places |
-| `src/voice.rs`, `src/faces.rs`, `src/devices.rs` | Sound and picture of calls, and the devices to choose from |
+| `src/voice.rs`, `src/chorus.rs`, `src/faces.rs`, `src/screen.rs`, `src/devices.rs` | Sound and pictures of calls, the sound of several people, showing the own screen, and the devices to choose from |
 | `src/accounts.rs` | The folder of each account, and who it belongs to |
 | `src/linux/`, `packaging/`, `Makefile` | What Linux does in its own way, and its packages |
 
