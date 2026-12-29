@@ -372,6 +372,14 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let code = crate::emoji::code_at(&text, at(cursor));
         code.map_or(cursor, |(range, _)| (range.start + emoji.len()) as i32)
     });
+    bridge.on_list_break(move |text, cursor| {
+        let done = view::list_break(&text, at(cursor));
+        done.map_or_else(|| text.clone(), |(new, _)| new.into())
+    });
+    bridge.on_list_cursor(move |text, cursor| {
+        let done = view::list_break(&text, at(cursor));
+        done.map_or(-1, |(_, cursor)| cursor as i32)
+    });
     bridge.on_menu_step(|rows, from, delta| {
         let rows: Vec<_> = rows.iter().collect();
         let usable = |i: &i32| !rows[*i as usize].line && !rows[*i as usize].hidden;

@@ -497,6 +497,9 @@ export global Bridge {
     pure callback code-closed(text: string, cursor: int) -> string;
     pure callback code-put(text: string, cursor: int, emoji: string) -> string;
     pure callback code-cursor(text: string, cursor: int, emoji: string) -> int;
+    // A new line in a list; the cursor is -1 where there is none.
+    pure callback list-break(text: string, cursor: int) -> string;
+    pure callback list-cursor(text: string, cursor: int) -> int;
     // Photos and videos before they are posted.
     callback pick-story-files();
     in property <int> story-files;
