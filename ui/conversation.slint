@@ -434,7 +434,10 @@ export component Bubble inherits Rectangle {
     property <length> text-h: m.has-text ? body.height : 0px;
     property <bool> inline: m.answer == "" && m.single-line && m.has-text && !m.big && body.preferred-width + meta.width + 12px <= root.most;
     property <length> text-width: min(body.preferred-width, root.most);
-    property <length> content-width: root.framed ? root.most : max(
+    property <length> content-width: root.framed ? root.most
+        // A sticker sets the width: what is quoted above it is cut short.
+        : m.media == 5 ? max(media-w, author.visible ? min(max-text, author.preferred-width + (m.author-number != "" ? number.preferred-width + 12px : 0px)) : 0px)
+        : max(
         root.inline ? root.text-width + meta.width + 12px : max(root.text-width, meta.width),
         m.has-quote ? min(max-text, max(quote-author.preferred-width, quote-body.preferred-width + root.quote-sign) + 22px + root.quote-thumb) : 0px,
         author.visible ? min(max-text, author.preferred-width + (m.author-number != "" ? number.preferred-width + 12px : 0px)) : 0px,
