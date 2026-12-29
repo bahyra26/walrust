@@ -7,7 +7,8 @@ import { Glyphs } from "menu.slint";
 component Heading inherits Text {
     color: Theme.muted;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 700;
+    letter-spacing: 0.3px;
 }
 
 export component Switch inherits Rectangle {
@@ -50,18 +51,21 @@ export component Switch inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 40px;
-                height: 22px;
-                border-radius: 11px;
+                width: 44px;
+                height: 26px;
+                border-radius: 13px;
                 background: root.on ? Theme.accent : Theme.selected;
                 border-width: 1px;
-                border-color: root.on ? Theme.accent : Theme.muted;
+                border-color: root.on ? Theme.accent : Theme.muted.with-alpha(0.6);
+                animate background { duration: 140ms; }
                 Rectangle {
                     x: root.on ? 21px : 4px;
-                    width: 15px;
-                    height: 15px;
-                    border-radius: 7.5px;
+                    y: (parent.height - self.height) / 2;
+                    width: 19px;
+                    height: 19px;
+                    border-radius: 9.5px;
                     background: root.on ? Theme.on-accent : Theme.muted;
+                    animate x { duration: 140ms; easing: ease-out; }
                 }
             }
         }
@@ -113,17 +117,17 @@ component Card inherits VerticalLayout {
     in property <string> title;
     padding-left: 10px;
     padding-right: 10px;
-    padding-bottom: 12px;
+    padding-bottom: 16px;
     spacing: 8px;
-    if root.title != "": Heading { text: root.title; }
+    if root.title != "": HorizontalLayout { padding-left: 6px; Heading { text: root.title; } }
     Rectangle {
-        border-radius: 14px;
+        border-radius: 18px;
         border-width: 1px;
         border-color: Theme.line;
         background: Theme.canvas;
         VerticalLayout {
-            padding: 14px;
-            spacing: 12px;
+            padding: 18px;
+            spacing: 14px;
             @children
         }
     }
@@ -253,6 +257,7 @@ component Entry inherits Rectangle {
     in property <string> icon;
     in property <int> page;
     in property <color> ink: Theme.ink;
+    in property <color> hue: Theme.tint(1);
     // What else is on that page, for the search.
     in property <string> also;
     callback chosen();
@@ -280,9 +285,17 @@ component Entry inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(); } }
-    Icon { x: 16px; width: 22px; height: 22px; commands: root.icon; stroke: root.page == -2 ? root.ink : Theme.muted; }
-    Text { x: 56px; y: root.detail == "" ? 22px : 12px; width: parent.width - 68px; text: root.title; color: root.ink; font-size: 15px; overflow: elide; }
-    Text { x: 56px; y: 34px; width: parent.width - 68px; text: root.detail; color: Theme.muted; font-size: 12.5px; overflow: elide; }
+    if root.on: Rectangle { x: 0px; width: 3px; height: 28px; border-radius: 1.5px; background: Theme.accent; }
+    Rectangle {
+        x: 12px;
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        background: root.hue;
+        Icon { width: 22px; height: 22px; commands: root.icon; stroke: white; }
+    }
+    Text { x: 62px; y: root.detail == "" ? 22px : 12px; width: parent.width - 74px; text: root.title; color: root.ink; font-size: 15px; font-weight: 600; overflow: elide; }
+    Text { x: 62px; y: 34px; width: parent.width - 74px; text: root.detail; color: Theme.muted; font-size: 12.5px; overflow: elide; }
 }
 
 // A box that opens a list to choose from.
@@ -442,6 +455,8 @@ export component SettingsPage inherits Rectangle {
     property <Settings> told: Bridge.settings;
     changed told => { root.now = root.told; }
     property <int> page: root.narrow ? Bridge.settings-page : max(0, Bridge.settings-page);
+    // Beside the cards. From the window's width, so that no layout depends on its own.
+    property <length> side: max(14px, (root.width - (root.narrow ? 0px : root.list-width) - 720px) / 2);
     property <[string]> titles: [@tr("Profil"), @tr("Tampilan"), "Chat", @tr("Privasi"), @tr("Notifikasi"), @tr("Terjemahan dan rangkuman"), @tr("Umum"), @tr("Tombol cepat"), @tr("Bantuan dan tentang"), @tr("Media dan data"), @tr("Panggilan")];
     TouchArea { }
     keys := FocusScope {
@@ -488,18 +503,18 @@ export component SettingsPage inherits Rectangle {
                             Text { x: 90px; y: 22px; width: parent.width - 100px; text: Bridge.me-name; color: Theme.ink; font-size: 17px; font-weight: 600; overflow: elide; }
                             Text { x: 90px; y: 47px; width: parent.width - 100px; text: Bridge.me-about != "" ? Bridge.me-about : Bridge.me-number; color: Theme.muted; font-size: 13.5px; overflow: elide; }
                         }
-                        Entry { page: 6; title: @tr("Umum"); detail: @tr("Mulai, tutup, bahasa, ukuran font"); also: (Bridge.linux ? @tr("Jalan di latar, buka saat masuk, zoom persen, ukuran tampilan") : @tr("Jalan di latar, buka bersama Windows, zoom persen, ukuran tampilan")); icon: "M 3.5 5 H 20.5 V 16 H 3.5 Z M 9 20 H 15 M 12 16 V 20"; }
-                        Entry { page: 0; title: @tr("Profil"); detail: @tr("Nama, foto profil, info"); icon: "M 12 4.5 A 3.7 3.7 0 1 0 12 11.9 A 3.7 3.7 0 1 0 12 4.5 M 5 19.5 A 7 7 0 0 1 19 19.5"; }
-                        Entry { page: 3; title: @tr("Privasi"); detail: @tr("Terakhir dilihat, foto, blokir"); also: @tr("Laporan dibaca, info, online, izin kamera lokasi mikrofon, kunci kata sandi, preview link"); icon: "M 6.5 10.5 H 17.5 V 20 H 6.5 Z M 8.5 10.5 V 8 A 3.5 3.5 0 0 1 15.5 8 V 10.5"; }
-                        Entry { page: 2; title: "Chat"; detail: @tr("Ukuran teks, tombol Enter"); icon: "M 5 4.5 H 19 A 2 2 0 0 1 21 6.5 V 15 A 2 2 0 0 1 19 17 H 8 L 3 20.5 V 6.5 A 2 2 0 0 1 5 4.5"; }
-                        Entry { page: 1; title: @tr("Tampilan"); detail: @tr("Tema, warna, font, emoji"); also: @tr("Gelap terang, latar wallpaper, iPhone"); icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 C 14 20.5 13 18 14 16.8 C 15.3 15.3 20.5 17 20.5 12 A 8.5 8.5 0 0 0 12 3.5 M 8 10 V 10.2 M 12 7.5 V 7.7 M 16 10 V 10.2"; }
-                        Entry { page: 4; title: @tr("Notifikasi"); detail: @tr("Pesan baru dan isinya"); also: @tr("Suara, taskbar berkedip, jangan ganggu"); icon: "M 6 16.5 V 11 A 6 6 0 0 1 18 11 V 16.5 Z M 10 19.5 H 14"; }
-                        Entry { page: 10; title: @tr("Panggilan"); detail: @tr("Mikrofon, speaker, kamera"); also: @tr("Telepon, video call, matikan panggilan, jendela kecil, headset"); icon: Glyphs.phone; }
-                        Entry { page: 9; title: @tr("Media dan data"); detail: @tr("Kualitas foto, unduh otomatis"); also: @tr("Hemat kuota, HD, video, dokumen, suara, download"); icon: "M 4 5 H 20 V 19 H 4 Z M 4 16 L 9 11 L 13 15 L 16 12.5 L 20 16 M 15.5 8.3 A 0.9 0.9 0 1 0 15.6 8.3"; }
-                        Entry { page: 5; title: @tr("Terjemahan dan rangkuman"); detail: Bridge.ai-ready ? @tr("Aktif") : @tr("Butuh API key Gemini"); icon: "M 4 6 H 13 M 8.5 4 V 6 M 11 6 C 10 10 7.5 12.5 4.5 14 M 6.5 9 C 7.5 11 9.5 13 12 14 M 12.5 20 L 16.5 10.5 L 20.5 20 M 14 17 H 19"; }
-                        Entry { page: 7; title: @tr("Tombol cepat"); icon: "M 3 7 H 21 V 17 H 3 Z M 7 10.5 V 10.7 M 11 10.5 V 10.7 M 15 10.5 V 10.7 M 8 14 H 16"; }
-                        Entry { page: 8; title: @tr("Bantuan dan tentang"); detail: Bridge.update-state == 3 ? @tr("Ada versi baru") : @tr("Pembaruan, versi, privasi data"); icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 A 8.5 8.5 0 1 0 12 3.5 M 12 11 V 16 M 12 8 V 8.2"; }
-                        Entry { page: -2; title: @tr("Keluar dari akun"); detail: @tr("Hapus chat dari PC ini"); ink: Theme.danger; icon: "M 14 4.5 H 5 V 19.5 H 14 M 10 12 H 20 M 16 8 L 20 12 L 16 16"; left => { root.ask-log-out(); } }
+                        Entry { page: 6; hue: #57606a; title: @tr("Umum"); detail: @tr("Mulai, tutup, bahasa, ukuran font"); also: @tr("Jalan di latar, buka bersama {}, zoom persen, ukuran tampilan", Bridge.platform); icon: "M 3.5 5 H 20.5 V 16 H 3.5 Z M 9 20 H 15 M 12 16 V 20"; }
+                        Entry { page: 0; hue: Theme.tint(4); title: @tr("Profil"); detail: @tr("Nama, foto profil, info"); icon: "M 12 4.5 A 3.7 3.7 0 1 0 12 11.9 A 3.7 3.7 0 1 0 12 4.5 M 5 19.5 A 7 7 0 0 1 19 19.5"; }
+                        Entry { page: 3; hue: Theme.tint(1); title: @tr("Privasi"); detail: @tr("Terakhir dilihat, foto, blokir"); also: @tr("Laporan dibaca, info, online, izin kamera lokasi mikrofon, kunci kata sandi, preview link"); icon: "M 6.5 10.5 H 17.5 V 20 H 6.5 Z M 8.5 10.5 V 8 A 3.5 3.5 0 0 1 15.5 8 V 10.5"; }
+                        Entry { page: 2; hue: #1c7c54; title: "Chat"; detail: @tr("Ukuran teks, tombol Enter"); icon: "M 5 4.5 H 19 A 2 2 0 0 1 21 6.5 V 15 A 2 2 0 0 1 19 17 H 8 L 3 20.5 V 6.5 A 2 2 0 0 1 5 4.5"; }
+                        Entry { page: 1; hue: Theme.tint(2); title: @tr("Tampilan"); detail: @tr("Tema, warna, font, emoji"); also: @tr("Gelap terang, latar wallpaper, iPhone"); icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 C 14 20.5 13 18 14 16.8 C 15.3 15.3 20.5 17 20.5 12 A 8.5 8.5 0 0 0 12 3.5 M 8 10 V 10.2 M 12 7.5 V 7.7 M 16 10 V 10.2"; }
+                        Entry { page: 4; hue: Theme.tint(0); title: @tr("Notifikasi"); detail: @tr("Pesan baru dan isinya"); also: @tr("Suara, taskbar berkedip, jangan ganggu"); icon: "M 6 16.5 V 11 A 6 6 0 0 1 18 11 V 16.5 Z M 10 19.5 H 14"; }
+                        Entry { page: 10; hue: Theme.tint(3); title: @tr("Panggilan"); detail: @tr("Mikrofon, speaker, kamera"); also: @tr("Telepon, video call, matikan panggilan, jendela kecil, headset"); icon: Glyphs.phone; }
+                        Entry { page: 9; hue: Theme.tint(5); title: @tr("Media dan data"); detail: @tr("Kualitas foto, unduh otomatis"); also: @tr("Hemat kuota, HD, video, dokumen, suara, download"); icon: "M 4 5 H 20 V 19 H 4 Z M 4 16 L 9 11 L 13 15 L 16 12.5 L 20 16 M 15.5 8.3 A 0.9 0.9 0 1 0 15.6 8.3"; }
+                        Entry { page: 5; hue: #4f46a5; title: @tr("Terjemahan dan rangkuman"); detail: Bridge.ai-ready ? @tr("Aktif") : @tr("Butuh API key Gemini"); icon: "M 4 6 H 13 M 8.5 4 V 6 M 11 6 C 10 10 7.5 12.5 4.5 14 M 6.5 9 C 7.5 11 9.5 13 12 14 M 12.5 20 L 16.5 10.5 L 20.5 20 M 14 17 H 19"; }
+                        Entry { page: 7; hue: #6b6258; title: @tr("Tombol cepat"); icon: "M 3 7 H 21 V 17 H 3 Z M 7 10.5 V 10.7 M 11 10.5 V 10.7 M 15 10.5 V 10.7 M 8 14 H 16"; }
+                        Entry { page: 8; hue: Theme.tint(4); title: @tr("Bantuan dan tentang"); detail: Bridge.update-state == 3 ? @tr("Ada versi baru") : @tr("Pembaruan, versi, privasi data"); icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 A 8.5 8.5 0 1 0 12 3.5 M 12 11 V 16 M 12 8 V 8.2"; }
+                        Entry { page: -2; hue: #b3261e; title: @tr("Keluar dari akun"); detail: @tr("Hapus chat dari PC ini"); ink: Theme.danger; icon: "M 14 4.5 H 5 V 19.5 H 14 M 10 12 H 20 M 16 8 L 20 12 L 16 16"; left => { root.ask-log-out(); } }
                     }
                 }
             }
@@ -512,18 +527,18 @@ export component SettingsPage inherits Rectangle {
             VerticalLayout {
                 HorizontalLayout {
                     height: 60px;
-                    padding-left: root.narrow ? 8px : 24px;
+                    padding-left: root.narrow ? 8px : root.side + 16px;
                     spacing: 6px;
                     if root.narrow: VerticalLayout { alignment: center; IconButton { label: @tr("Kembali ke pengaturan"); icon: "M 14.5 5.5 L 8 12 L 14.5 18.5"; clicked => { Bridge.settings-page = -1; } } }
-                    Text { horizontal-stretch: 1; text: root.titles[root.page]; color: Theme.ink; font-size: 18px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                    Text { horizontal-stretch: 1; text: root.titles[root.page]; color: Theme.ink; font-size: 21px; font-weight: 700; vertical-alignment: center; overflow: elide; }
                 }
                 scroll := ScrollView {
                     vertical-stretch: 1;
                     content-width: self.visible-width;
                     VerticalLayout {
                         width: scroll.visible-width;
-                        padding-left: 14px;
-                        padding-right: 14px;
+                        padding-left: root.side;
+                        padding-right: root.side;
                         padding-bottom: 24px;
                         spacing: 6px;
                         alignment: start;
@@ -745,20 +760,19 @@ export component SettingsPage inherits Rectangle {
                                 title: @tr("Privasi");
                                 for p[i] in Bridge.privacy: VerticalLayout {
                                     spacing: 5px;
-                                    padding-bottom: 6px;
+                                    padding-bottom: 2px;
+                                    if i > 0: Divider { }
+                                    if i > 0: Rectangle { height: 6px; }
                                     Text { text: p.title; color: Theme.ink; font-size: 14.5px; }
                                     HorizontalLayout {
                                         alignment: start;
                                         spacing: 6px;
                                         for a in (i == Bridge.privacy.length - 1 && p.title == @tr("Laporan dibaca")) ? [{ name: @tr("Nyala"), v: 0 }, { name: @tr("Mati"), v: 3 }]
                                             : p.audience == 2 ? [{ name: @tr("Semua orang"), v: 0 }, { name: @tr("Kontak"), v: 1 }, { name: @tr("Kontak kecuali…"), v: 2 }, { name: @tr("Tidak ada"), v: 3 }]
-                                            : [{ name: @tr("Semua orang"), v: 0 }, { name: @tr("Kontak"), v: 1 }, { name: @tr("Tidak ada"), v: 3 }]: TextButton {
+                                            : [{ name: @tr("Semua orang"), v: 0 }, { name: @tr("Kontak"), v: 1 }, { name: @tr("Tidak ada"), v: 3 }]: Choice {
                                             height: 32px;
                                             label: a.name;
-                                            fill: p.audience == a.v ? Theme.accent : Theme.field;
-                                            ink: p.audience == a.v ? Theme.on-accent : Theme.ink;
-                                            accessible-checkable: true;
-                                            accessible-checked: p.audience == a.v;
+                                            on: p.audience == a.v;
                                             clicked => { if a.v != p.audience { Bridge.set-privacy(i, a.v); } }
                                         }
                                     }
