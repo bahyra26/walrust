@@ -491,7 +491,7 @@ export component SettingsPage inherits Rectangle {
                         padding-bottom: 16px;
                         spacing: 2px;
                         alignment: start;
-                        if Bridge.settings-query == "": Rectangle {
+                        Rectangle {
                             height: 88px;
                             border-radius: 12px;
                             background: !root.narrow && root.page == 0 ? Theme.selected : own.has-hover ? Theme.hover : transparent;
@@ -504,7 +504,6 @@ export component SettingsPage inherits Rectangle {
                             Text { x: 90px; y: 47px; width: parent.width - 100px; text: Bridge.me-about != "" ? Bridge.me-about : Bridge.me-number; color: Theme.muted; font-size: 13.5px; overflow: elide; }
                         }
                         Entry { page: 6; hue: #57606a; title: @tr("Umum"); detail: @tr("Mulai, tutup, bahasa, ukuran font"); also: @tr("Jalan di latar, buka bersama {}, zoom persen, ukuran tampilan", Bridge.platform); icon: "M 3.5 5 H 20.5 V 16 H 3.5 Z M 9 20 H 15 M 12 16 V 20"; }
-                        Entry { page: 0; hue: Theme.tint(4); title: @tr("Profil"); detail: @tr("Nama, foto profil, info"); icon: "M 12 4.5 A 3.7 3.7 0 1 0 12 11.9 A 3.7 3.7 0 1 0 12 4.5 M 5 19.5 A 7 7 0 0 1 19 19.5"; }
                         Entry { page: 3; hue: Theme.tint(1); title: @tr("Privasi"); detail: @tr("Terakhir dilihat, foto, blokir"); also: @tr("Laporan dibaca, info, online, izin kamera lokasi mikrofon, kunci kata sandi, preview link"); icon: "M 6.5 10.5 H 17.5 V 20 H 6.5 Z M 8.5 10.5 V 8 A 3.5 3.5 0 0 1 15.5 8 V 10.5"; }
                         Entry { page: 2; hue: #1c7c54; title: "Chat"; detail: @tr("Ukuran teks, tombol Enter"); icon: "M 5 4.5 H 19 A 2 2 0 0 1 21 6.5 V 15 A 2 2 0 0 1 19 17 H 8 L 3 20.5 V 6.5 A 2 2 0 0 1 5 4.5"; }
                         Entry { page: 1; hue: Theme.tint(2); title: @tr("Tampilan"); detail: @tr("Tema, warna, font, emoji"); also: @tr("Gelap terang, latar wallpaper, iPhone"); icon: "M 12 3.5 A 8.5 8.5 0 1 0 12 20.5 C 14 20.5 13 18 14 16.8 C 15.3 15.3 20.5 17 20.5 12 A 8.5 8.5 0 0 0 12 3.5 M 8 10 V 10.2 M 12 7.5 V 7.7 M 16 10 V 10.2"; }
@@ -746,7 +745,7 @@ export component SettingsPage inherits Rectangle {
                                 HorizontalLayout {
                                     alignment: start;
                                     spacing: 8px;
-                                    for t in [{ name: @tr("Kecil"), s: 90 }, { name: @tr("Biasa"), s: 100 }, { name: @tr("Besar"), s: 120 }, { name: @tr("Sangat besar"), s: 145 }]: Choice { label: t.name; on: root.now.text-size == t.s; clicked => { root.now.text-size = t.s; root.change(root.now); } }
+                                    for t in [{ name: @tr("Kecil"), s: 90, f: 12px }, { name: @tr("Biasa"), s: 100, f: 14px }, { name: @tr("Besar"), s: 120, f: 17px }, { name: @tr("Sangat besar"), s: 145, f: 20px }]: Choice { label: t.name; font-size: t.f; on: root.now.text-size == t.s; clicked => { root.now.text-size = t.s; root.change(root.now); } }
                                 }
                             }
                             Card {
@@ -857,17 +856,11 @@ export component SettingsPage inherits Rectangle {
                         if root.page == 5: VerticalLayout {
                             Card {
                                 title: @tr("Bahasa hasil");
-                                Rectangle {
-                                    height: ceil(Bridge.languages.length / floor(max(1, self.width / 116px))) * 42px;
-                                    for name[i] in Bridge.languages: Choice {
-                                        property <int> across: floor(max(1, parent.width / 116px));
-                                        x: mod(i, across) * 116px;
-                                        y: floor(i / across) * 42px;
-                                        width: 110px;
-                                        label: name;
-                                        on: root.now.language == i;
-                                        clicked => { root.now.language = i; root.change(root.now); }
-                                    }
+                                Pick {
+                                    names: Bridge.languages;
+                                    at: root.now.language;
+                                    label: @tr("Bahasa hasil");
+                                    picked(i) => { root.now.language = i; root.change(root.now); }
                                 }
                             }
                             Card {

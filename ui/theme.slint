@@ -135,6 +135,7 @@ export component TextButton inherits Rectangle {
     in property <string> label;
     in property <color> fill: Theme.field;
     in property <color> ink: Theme.ink;
+    in property <length> font-size: 14px;
     callback clicked;
     height: 38px;
     width: text.preferred-width + 32px;
@@ -153,7 +154,7 @@ export component TextButton inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    text := Text { text: root.label; color: root.ink; font-size: 14px; font-weight: 600; }
+    text := Text { text: root.label; color: root.ink; font-size: root.font-size; font-weight: 600; }
 }
 
 // A photo without steps in any size: the renderer itself only takes the nearest pixel.

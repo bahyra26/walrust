@@ -1540,9 +1540,6 @@ msgstr "Name of the place, optional"
 msgid "Nama tidak boleh kosong."
 msgstr "The name cannot be empty."
 
-msgid "Nama, foto profil, info"
-msgstr "Name, profile photo, about"
-
 msgid "Nanti saja"
 msgstr "Later"
 
