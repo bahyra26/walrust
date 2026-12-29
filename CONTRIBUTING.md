@@ -1,6 +1,6 @@
 # Contributing
 
-Bug reports, themes, translations and code are welcome, in English or Indonesian. For a bigger change, open an issue first so nobody works for nothing.
+Fork the repository, change the code, and open a pull request. Once it is approved and merged, you are a contributor. English and Indonesian are both fine. For a bigger change, open an issue first so nobody works for nothing.
 
 ## Start
 

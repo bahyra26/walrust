@@ -224,17 +224,14 @@ The window never touches the network or the database. It sends commands to a bac
 
 ## Contributing
 
-Walrust is open so that anybody can read it, fix it and make it better. **You do not have to be a Rust expert**, and you never need a WhatsApp account to try a change: `--demo` shows the whole app with made-up chats.
+Walrust is open, and anybody can join in:
 
-| You can | A good first step |
-|---|---|
-| Write Rust or Slint | Pick something from the [list of things to do](CONTRIBUTING.md#what-you-can-help-with), such as messages with buttons or trying the Linux port |
-| Speak another language | [Translate one text file](CONTRIBUTING.md#add-a-language) |
-| Use Windows 7, 8 or 10 | [Tell us](https://github.com/bahyra26/walrust/issues/new/choose) how Walrust runs on it |
-| Design | [Add a colour](CONTRIBUTING.md#add-a-colour), which is one line of code, or draw a chat background |
-| Spot things that bother you | [Report a bug or suggest something](https://github.com/bahyra26/walrust/issues/new/choose) |
+1. **Fork** this repository on GitHub
+2. **Change the code** and look at it with `cargo run -- --demo`, which needs no WhatsApp account
+3. **Open a pull request** and say what changes
+4. Once it is approved and merged, **you are a contributor**
 
-Fork the repository, change something, and open a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) shows how, step by step, in English; questions in Indonesian are just as welcome.
+[CONTRIBUTING.md](CONTRIBUTING.md) shows each step in detail. Found a bug or have an idea? [Write it down](https://github.com/bahyra26/walrust/issues/new/choose), in English or Indonesian.
 
 ### Contributors
 
