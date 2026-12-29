@@ -6,7 +6,9 @@ use slint::{
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use walrust::{backend::demo::DemoBackend, model::HistoryPart, model::UiUpdate};
+use walrust::backend::demo::{DemoBackend, portrait};
+use walrust::faces::Faces;
+use walrust::model::{Call, Caller, HistoryPart, Presence, Stage, UiUpdate};
 use walrust::{ui_bridge, ui_bridge::ui::*};
 
 fn save(w: &AppWindow, path: PathBuf) {
@@ -57,6 +59,88 @@ fn right_click(w: &AppWindow, x: f32, y: f32) {
         w.window().dispatch_event(event);
     }
     ui_bridge::right_click(&w.global::<Bridge>(), position);
+}
+
+const NAMES: [&str; 31] = [
+    "Rani",
+    "Bagas",
+    "Dina",
+    "Yoga",
+    "Ayu",
+    "Bima",
+    "Citra",
+    "Dewi",
+    "Eko",
+    "Fajar",
+    "Gita",
+    "Hendra",
+    "Indah",
+    "Joko",
+    "Kartika",
+    "Lukman",
+    "Maya",
+    "Nanda",
+    "Oki",
+    "Putri",
+    "Raka",
+    "Sinta",
+    "Tono",
+    "Umar",
+    "Vina",
+    "Wahyu",
+    "Yanti",
+    "Zaki",
+    "Bu Ratna Wulandari",
+    "Pak Darto",
+    "Mbak Lestari",
+];
+const WALLS: [[u8; 3]; 5] = [
+    [196, 160, 120],
+    [120, 168, 150],
+    [150, 140, 190],
+    [196, 130, 130],
+    [130, 160, 196],
+];
+
+/// A call with so many others. Some have no camera, and the last two are not there.
+fn crowd(count: usize, video: bool) -> Call {
+    let one = |i: usize| Caller {
+        id: format!("{i}@lid"),
+        person: format!("{i}@lid"),
+        name: NAMES[i].into(),
+        presence: match i {
+            _ if count > 3 && i + 1 == count => Presence::Away,
+            _ if count > 3 && i + 2 == count => Presence::Ringing,
+            _ => Presence::Here,
+        },
+        muted: i % 4 == 1,
+        hand: i == 2,
+        sees: video && i % 5 != 3,
+        reaction: if i == 0 { "👍".into() } else { String::new() },
+        volume: 100,
+        ..Caller::default()
+    };
+    Call {
+        chat: "demo-0".into(),
+        name: "Keluarga".into(),
+        stage: Stage::Active,
+        group: true,
+        apart: true,
+        video,
+        camera: video,
+        people: (0..count).map(one).collect(),
+        ..Call::default()
+    }
+}
+
+/// Everybody who is looked at gets a picture.
+fn film(faces: &Faces) {
+    for i in 0..NAMES.len() {
+        if let Some(place) = faces.crowd.place(&format!("{i}@lid")) {
+            place.put(portrait((640, 480), WALLS[i % WALLS.len()]));
+        }
+    }
+    faces.mine.put(portrait((480, 360), [110, 150, 190]));
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -112,6 +196,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut midway = step > 0;
     let mut rows = 0;
     let mut patience = 20;
+    let faces = Faces::default();
     let mut next = Instant::now();
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
@@ -1737,6 +1822,208 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 tell(UiUpdate::Linked);
             }
             459 => save(&w, dir.join("442-history-spanish.ppm")),
+            // Calls with several people.
+            600 => {
+                let mut new = b.get_settings();
+                (new.microphone, new.camera) = (true, true);
+                b.invoke_change_settings(new);
+                b.invoke_open_chat("demo-0".into());
+                assert!(b.get_can_call(), "a group can be called");
+                b.invoke_start_call("demo-0".into(), true);
+            }
+            601 => {
+                assert!(b.get_pick_open() && !b.get_calling(), "first it asks whom");
+                assert!(b.get_pick_people().row_count() > 2 && b.get_pick_count() == 0);
+                assert_eq!(b.get_pick_all(), 1);
+                b.invoke_pick_everybody();
+                assert_eq!(b.get_pick_all(), 2);
+                assert_eq!(b.get_pick_count(), b.get_pick_people().row_count() as i32);
+                save(&w, dir.join("600-whom.ppm"));
+                b.invoke_pick_done("".into());
+            }
+            602 => {
+                let call = b.get_call();
+                assert!(b.get_calling() && call.group && call.video && call.stage == 4);
+                let faces = b.get_tile_faces();
+                assert!(faces.iter().any(|f| f.size().width == 640), "they are seen");
+                save(&w, dir.join("601-from-the-demo.ppm"));
+                b.invoke_end_call();
+            }
+            603 => {
+                assert!(!b.get_calling() && b.get_tiles().row_count() == 0);
+                assert_eq!(b.get_tile_faces().row_count(), 0, "nothing stays behind");
+                tell(UiUpdate::Faces(faces.clone()));
+                tell(UiUpdate::Call(Some(crowd(1, true))));
+            }
+            604 | 607 | 610 | 613 => {
+                film(&faces);
+                tell(UiUpdate::Seen);
+                tell(UiUpdate::Speaking(vec!["1@lid".into(), "0@lid".into()]));
+            }
+            605 => {
+                save(&w, dir.join("602-two.ppm"));
+                tell(UiUpdate::Call(Some(crowd(3, true))));
+            }
+            608 => {
+                save(&w, dir.join("603-four.ppm"));
+                tell(UiUpdate::Call(Some(crowd(8, true))));
+            }
+            611 => {
+                assert_eq!((b.get_tiles().row_count(), b.get_tile_pages()), (8, 1));
+                save(&w, dir.join("604-nine.ppm"));
+                tell(UiUpdate::Call(Some(crowd(31, true))));
+            }
+            614 => {
+                assert_eq!((b.get_tiles().row_count(), b.get_tile_pages()), (8, 4));
+                assert_eq!(b.get_callers().row_count(), 31);
+                save(&w, dir.join("605-thirty-two.ppm"));
+                // Only those on the page are drawn.
+                assert!(faces.crowd.place("0@lid").is_some());
+                assert!(faces.crowd.place("9@lid").is_none());
+                type_text(&w, "\u{f703}");
+                assert_eq!(b.get_tile_page(), 1);
+                assert!(faces.crowd.place("0@lid").is_none());
+                assert!(faces.crowd.place("9@lid").is_some());
+                b.invoke_enlarge("9@lid".into());
+            }
+            615 => {
+                film(&faces);
+                tell(UiUpdate::Seen);
+            }
+            616 => {
+                assert!(b.get_tile_large());
+                save(&w, dir.join("606-one-large.ppm"));
+                // Escape goes back a step at a time.
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_tile_large() && !b.get_call_small());
+                type_text(&w, "p");
+                assert!(b.get_callers_open());
+                b.set_call_small(false);
+                let mut call = crowd(6, true);
+                call.link = "https://call.whatsapp.com/video/contoh".into();
+                call.approval = Some(true);
+                call.waiting = vec![("90@lid".into(), "Tamu".into())];
+                tell(UiUpdate::Call(Some(call)));
+            }
+            617 => {
+                film(&faces);
+                tell(UiUpdate::Seen);
+            }
+            618 => {
+                save(&w, dir.join("607-people.ppm"));
+                w.global::<Palette>().set_color_scheme(ColorScheme::Dark);
+            }
+            619 => {
+                save(&w, dir.join("608-people-dark.ppm"));
+                w.global::<Palette>().set_color_scheme(ColorScheme::Light);
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_callers_open());
+                b.set_screens_open(true);
+            }
+            620 => {
+                assert_eq!(b.get_screens().row_count(), 4);
+                save(&w, dir.join("609-which-screen.ppm"));
+                b.set_screens_open(false);
+                let mut call = crowd(5, true);
+                (call.shares, call.camera, call.hand) = (true, false, true);
+                call.people[1].shares = true;
+                tell(UiUpdate::Call(Some(call)));
+            }
+            621 => {
+                assert!(b.get_tile_large(), "what somebody shows is large");
+                film(&faces);
+                tell(UiUpdate::Seen);
+            }
+            622 => {
+                save(&w, dir.join("610-sharing.ppm"));
+                b.set_call_small(true);
+            }
+            623 => {
+                assert!(faces.crowd.place("1@lid").is_none(), "nobody looks");
+                save(&w, dir.join("611-sharing-small.ppm"));
+                b.set_call_small(false);
+                w.window().set_size(LogicalSize::new(380., 640.));
+                tell(UiUpdate::Call(Some(crowd(8, true))));
+            }
+            624 => {
+                film(&faces);
+                tell(UiUpdate::Seen);
+            }
+            625 => {
+                save(&w, dir.join("612-narrow.ppm"));
+                b.set_callers_open(true);
+            }
+            626 => {
+                save(&w, dir.join("613-narrow-people.ppm"));
+                b.set_callers_open(false);
+                slint::select_bundled_translation("en").expect("English");
+                tell(UiUpdate::Call(Some(crowd(4, false))));
+            }
+            627 => {
+                save(&w, dir.join("614-voice-narrow-english.ppm"));
+                w.window().set_size(LogicalSize::new(1080., 720.));
+                slint::select_bundled_translation("es").expect("Spanish");
+            }
+            628 => {
+                save(&w, dir.join("615-voice-spanish.ppm"));
+                b.set_call_small(true);
+            }
+            629 => {
+                save(&w, dir.join("616-voice-small.ppm"));
+                slint::select_bundled_translation("").expect("Indonesian");
+                tell(UiUpdate::Call(None));
+                b.invoke_set_filter(8);
+                b.invoke_open_start_for(1);
+            }
+            630 => {
+                assert!(!b.get_calling());
+                save(&w, dir.join("617-start.ppm"));
+                b.invoke_close_start();
+                b.set_link_sheet(1);
+                b.invoke_make_call_link(true);
+            }
+            631 => {
+                assert_eq!(b.get_link_sheet(), 3);
+                save(&w, dir.join("618-link.ppm"));
+                b.invoke_link_into_chat(b.get_call_link());
+                assert!(w.get_draft().ends_with("call.whatsapp.com/video/contoh"));
+                // A click on it asks, and does not join.
+                b.invoke_open_link(b.get_call_link());
+            }
+            632 => {
+                assert!(!b.get_linked_url().is_empty() && !b.get_calling());
+                save(&w, dir.join("619-join.ppm"));
+                b.invoke_join_link(b.get_linked_url(), false);
+            }
+            633 => {
+                let call = b.get_call();
+                assert!(b.get_calling() && call.stage == 3 && !call.link.is_empty());
+                assert!(b.get_linked_url().is_empty());
+                save(&w, dir.join("620-nobody-yet.ppm"));
+                b.invoke_end_call();
+            }
+            634 => {
+                // The demo had pictures of its own for the call before.
+                tell(UiUpdate::Faces(faces.clone()));
+                tell(UiUpdate::Call(Some(crowd(5, true))));
+            }
+            635 => {
+                b.invoke_open_mini();
+                assert!(mini().is_some());
+            }
+            636 => tell(UiUpdate::Speaking(vec!["2@lid".into()])),
+            637 => {
+                film(&faces);
+                tell(UiUpdate::Seen);
+            }
+            638 => {
+                assert!(faces.crowd.place("2@lid").is_some(), "who speaks is shown");
+                assert!(faces.crowd.place("0@lid").is_none());
+                save_picture(&mini().expect("small window"), dir.join("621-mini.ppm"));
+                tell(UiUpdate::Call(None));
+            }
+            639 => assert!(mini().is_none() && !b.get_calling()),
+            606 | 609 | 612 => {}
             424 | 425 | 427 | 432 | 436 | 438 | 450 | 452 | 453 | 458 => {}
             _ => slint::quit_event_loop().expect("event loop is running"),
         }
