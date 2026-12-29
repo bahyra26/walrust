@@ -508,8 +508,8 @@ msgstr "Chat siguiente"
 msgid "Chat di PC ini terkunci untuk akun Windows lain, atau kuncinya hilang. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP."
 msgstr "Los chats de este PC están bloqueados para otra cuenta de Windows, o falta su clave. Para empezar de nuevo, borra la carpeta {folder} y vuelve a vincular desde el teléfono."
 
-msgid "Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari Walrust menghapus semuanya."
-msgstr "Los chats se guardan solo en esta PC, en la carpeta AppData\\Local\\Walrust. Al cerrar sesión en Walrust se borra todo."
+msgid "Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari akun menghapus chat akun itu."
+msgstr "Los chats se guardan solo en esta PC, en la carpeta AppData\\Local\\Walrust. Al cerrar la sesión de una cuenta se borran sus chats."
 
 msgid "Chat hanya disimpan di PC ini. Walrust adalah aplikasi tidak resmi dan tidak berafiliasi dengan WhatsApp."
 msgstr "Los chats se guardan solo en esta PC. Walrust es una aplicación no oficial, sin relación con WhatsApp."
@@ -1483,8 +1483,8 @@ msgstr "Menú"
 msgid "Menunggu pesan ini. Cek WhatsApp di HP."
 msgstr "Esperando este mensaje. Mira WhatsApp en tu teléfono."
 
-msgid "Menutup jendela tidak mengeluarkanmu. Keluar dari akun menghapus semua chat di PC ini."
-msgstr "Cerrar la ventana no cierra tu sesión. Cerrar sesión borra todos los chats de este PC."
+msgid "Menutup jendela tidak mengeluarkanmu. Keluar dari akun menghapus chat akun ini dari PC."
+msgstr "Cerrar la ventana no cierra tu sesión. Cerrar sesión borra los chats de esta cuenta de este PC."
 
 msgid "Menyalakan kamera…"
 msgstr "Encendiendo la cámara…"
@@ -1729,8 +1729,8 @@ msgstr "Avisos"
 msgid "Perangkat ini dikeluarkan lewat HP atau oleh WhatsApp, jadi datanya di PC ini dihapus."
 msgstr "Este dispositivo se desvinculó desde el teléfono o por WhatsApp, así que sus datos en este PC se borraron."
 
-msgid "Perangkat ini dilepas dari WhatsApp, dan semua chat yang tersimpan di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi."
-msgstr "Este dispositivo se desvincula de WhatsApp y se borran todos los chats guardados en este PC. Los del teléfono se conservan, pero tendrás que escanear el código QR otra vez."
+msgid "Perangkat ini dilepas dari WhatsApp, dan semua chat akun ini di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi."
+msgstr "Este dispositivo se desvincula de WhatsApp y se borran todos los chats de esta cuenta en este PC. Los del teléfono se conservan, pero tendrás que escanear el código QR otra vez."
 
 msgid "Perbarui sekarang"
 msgstr "Actualizar ahora"
@@ -2665,6 +2665,9 @@ msgstr "{name} está vacío o supera los 2 GB."
 msgid "{name} mengetik…"
 msgstr "{name} está escribiendo…"
 
+msgid "mengetik…"
+msgstr "escribiendo…"
+
 msgid "{name} tidak bisa dijadikan stiker."
 msgstr "{name} no puede ser un sticker."
 
@@ -2812,8 +2815,8 @@ msgstr "Copiar imagen"
 msgid "Gambar tidak bisa disalin: {e}"
 msgstr "No se pudo copiar la imagen: {e}"
 
-msgid "Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari Walrust menghapus semuanya."
-msgstr "Los chats se guardan solo en este PC, en la carpeta ~/.local/share/Walrust. Cerrar sesión en Walrust los borra todos."
+msgid "Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari akun menghapus chat akun itu."
+msgstr "Los chats se guardan solo en este PC, en la carpeta ~/.local/share/Walrust. Al cerrar la sesión de una cuenta se borran sus chats."
 
 msgid "Hanya akun yang dipakai yang menerima pesan dan notifikasi. Berganti akun memulai ulang Walrust."
 msgstr "Solo la cuenta en uso recibe mensajes y notificaciones. Cambiar de cuenta reinicia Walrust."
@@ -2823,6 +2826,9 @@ msgstr "Sin vincular"
 
 msgid "Sedang dipakai"
 msgstr "En uso"
+
+msgid "Akun {number}"
+msgstr "Cuenta {number}"
 
 msgid "Tambah akun"
 msgstr "Añadir cuenta"

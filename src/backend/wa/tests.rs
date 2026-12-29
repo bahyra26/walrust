@@ -1875,7 +1875,7 @@ fn updates_leave_no_files_once_nobody_looks() {
             let row = e.all(chat)[0].cursor.row;
             assert!(e.store.set_file(row, file).unwrap());
         }
-        e.forget_status_files().unwrap();
+        e.command(Command::ForgetStatusFiles).unwrap();
         assert!(!folder.join("status.jpg").exists() && folder.join("chat.jpg").exists());
         // The update itself stays until its day is over, and can be fetched again.
         let row = e.all(STATUS)[0].cursor.row;

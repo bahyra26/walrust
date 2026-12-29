@@ -139,12 +139,10 @@ static CLIPBOARD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mute
 
 /// Puts the picture in this file on the clipboard.
 pub fn copy_image(path: &Path) -> Result<(), String> {
-    let image = image::ImageReader::open(path)
-        .and_then(|r| r.with_guessed_format())
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|e| e.to_string())?
-        .into_rgba8();
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    // Upright, and within the limits for files of strangers.
+    let image = decode(io::BufReader::new(file)).map_err(|e| e.to_string())?;
+    let image = image.into_rgba8();
     let data = arboard::ImageData {
         width: image.width() as usize,
         height: image.height() as usize,

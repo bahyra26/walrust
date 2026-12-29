@@ -1248,6 +1248,7 @@ pub enum Command {
         row: i64,
     },
     /// Nobody looks at updates any more.
+    ForgetStatusFiles,
     LoadPrivacy,
     LoadChannels,
     /// Files in a chat.

@@ -423,7 +423,7 @@ export component AppWindow inherits Window {
     if !Bridge.ready && Bridge.connection != Connection.logged-out: Loading { }
     if root.confirm-log-out: Confirm {
         title: @tr("Keluar dari Walrust?");
-        body: @tr("Perangkat ini dilepas dari WhatsApp, dan semua chat yang tersimpan di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi.");
+        body: @tr("Perangkat ini dilepas dari WhatsApp, dan semua chat akun ini di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi.");
         promise: @tr("Aku mengerti, chat di PC ini dihapus.");
         action: @tr("Keluar dan hapus");
         cancelled => { root.confirm-log-out = false; }

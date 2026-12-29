@@ -260,6 +260,34 @@ fn a_database_of_the_earlier_linux_port_gets_what_it_missed() {
 }
 
 #[test]
+fn a_database_of_0_7_2_keeps_its_locks_and_learns_of_status_answers() {
+    let steps = schema::MIGRATIONS.len();
+    let path = std::env::temp_dir().join(format!("walrust-072-{}.db", std::process::id()));
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(&schema::MIGRATIONS[..steps - 1].concat())
+        .unwrap();
+    db.pragma_update(None, "user_version", steps as u32 - 1)
+        .unwrap();
+    db.execute_batch(
+        "INSERT INTO chats (id, name, locked) VALUES ('a', 'Ayu', 1), ('status@broadcast', 'Status', 0);
+         INSERT INTO messages (chat, sender, id, timestamp, kind, body, status, address, mentions, quoted_id)
+         VALUES ('status@broadcast', 'a', 'S', 1, 0, 'pantai', 1, 'a', '', NULL),
+             ('a', 'a', '1', 2, 0, 'halo', 1, 'a', '', NULL), ('a', '', '2', 3, 0, 'bagus', 1, '', '', 'S');",
+    )
+    .unwrap();
+    drop(db);
+    let s = Store::open(&path).unwrap();
+    let kept = s.messages("a", None, PAGE).unwrap();
+    assert!(kept[0].quote.is_none() && kept[1].quote.as_ref().is_some_and(|q| q.status));
+    assert_eq!(bodies(kept), ["halo", "bagus"]);
+    let chats = s.chats().unwrap();
+    assert!(chats.iter().any(|c| c.id == "a" && c.locked));
+    assert!(!s.has_todo("resync").unwrap(), "nothing was missed");
+    drop(s);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn history_from_earlier_versions_is_kept() {
     // The last step is the Linux port's own, which has nothing to do with the phone.
     for version in 1..schema::MIGRATIONS.len() - 1 {

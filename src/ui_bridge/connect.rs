@@ -1,6 +1,7 @@
 //! What every click and key of the window does.
 use super::more::Ask;
 use super::*;
+use crate::lang::{here, t};
 use crate::say;
 
 pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -259,11 +260,12 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             .upgrade()
             .map(|w| w.global::<Bridge>().get_me_name());
         let name = name.filter(|n| !n.is_empty());
-        let me = name.map_or_else(|| crate::lang::t("Kamu").into(), String::from);
-        let texts = view::transcript(s.selected(), &me);
+        let me = name.map_or_else(|| t("Kamu").into(), String::from);
+        let chosen: Vec<_> = s.selected().collect();
+        let text = view::transcript(&chosen, &me, &chrono::Local::now());
         s.stop_select();
         s.focus_back();
-        texts.join("\n").into()
+        text.into()
     });
     on!(on_forward_selected, |s| {
         let can = |m: &&Message| m.kind != model::Kind::Poll;
@@ -397,11 +399,10 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_try_notification, |s| s.try_notification());
     on!(on_open_notification_settings, |s| {
         if open_notification_settings().is_err() {
-            s.error(if cfg!(windows) {
-                crate::lang::t("Pengaturan Windows tidak bisa dibuka.")
-            } else {
-                crate::lang::t("Pengaturan sistem tidak bisa dibuka.")
-            });
+            s.error(here(
+                t("Pengaturan Windows tidak bisa dibuka."),
+                t("Pengaturan sistem tidak bisa dibuka."),
+            ));
         }
     });
     on!(on_view_avatar, |s| s.view_avatar());

@@ -1,7 +1,7 @@
 //! Calls: tells about them, and takes part in those with one person.
 use super::{Engine, From, Result, Server, UiUpdate, ingest};
 use crate::faces::{Eye, Faces, screen};
-use crate::lang::t;
+use crate::lang::{here, t};
 use crate::model::{
     Call, Kind, MessageKey, NewMessage, Outcome, PastCall, Settings, Stage, Status,
 };
@@ -336,11 +336,10 @@ impl Engine<'_> {
         }
         let devices = devices(&self.store.settings()?);
         let Some(line) = Line::open(devices[0], devices[1]) else {
-            self.error(if cfg!(windows) {
-                crate::lang::t("Mikrofon atau speaker tidak bisa dipakai. Cek izin mikrofon di pengaturan Windows.")
-            } else {
-                crate::lang::t("Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara sistem.")
-            });
+            self.error(here(
+                t("Mikrofon atau speaker tidak bisa dipakai. Cek izin mikrofon di pengaturan Windows."),
+                t("Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara sistem."),
+            ));
             return Ok(None);
         };
         self.talks += 1;
@@ -417,15 +416,14 @@ impl Engine<'_> {
             return Some((coded, screen));
         }
         let failed = move || {
-            let why = t(if cfg!(windows) {
-                crate::lang::t(
+            let why = here(
+                t(
                     "Kamera tidak bisa dipakai. Cek kabelnya, lalu izinkan aplikasi desktop di Pengaturan Windows, Privasi, Kamera.",
-                )
-            } else {
-                crate::lang::t(
+                ),
+                t(
                     "Kamera tidak bisa dipakai. Cek kabelnya, dan pastikan akunmu boleh memakai kamera.",
-                )
-            });
+                ),
+            );
             let _ = inbox.send(From::CallBlind(number, why));
         };
         let webcam = talk.devices[2];

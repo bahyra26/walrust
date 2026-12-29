@@ -305,7 +305,7 @@ impl State {
             b.set_story_open(false);
             b.set_viewer_image(Image::default());
         });
-        // The files stay until Walrust starts again, so that looking twice is quick.
+        self.send(Command::ForgetStatusFiles);
         self.focus_back();
     }
 

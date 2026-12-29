@@ -508,8 +508,8 @@ msgstr "Next chat"
 msgid "Chat di PC ini terkunci untuk akun Windows lain, atau kuncinya hilang. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP."
 msgstr "The chats on this PC are locked for another Windows account, or their key is gone. To start again, delete the folder {folder} and link again from your phone."
 
-msgid "Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari Walrust menghapus semuanya."
-msgstr "Chats are kept only on this PC, in the folder AppData\\Local\\Walrust. Logging out of Walrust deletes everything."
+msgid "Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari akun menghapus chat akun itu."
+msgstr "Chats are kept only on this PC, in the folder AppData\\Local\\Walrust. Logging out of an account deletes its chats."
 
 msgid "Chat hanya disimpan di PC ini. Walrust adalah aplikasi tidak resmi dan tidak berafiliasi dengan WhatsApp."
 msgstr "Chats are kept only on this PC. Walrust is an unofficial app and is not affiliated with WhatsApp."
@@ -1483,8 +1483,8 @@ msgstr "Menu"
 msgid "Menunggu pesan ini. Cek WhatsApp di HP."
 msgstr "Waiting for this message. Check WhatsApp on your phone."
 
-msgid "Menutup jendela tidak mengeluarkanmu. Keluar dari akun menghapus semua chat di PC ini."
-msgstr "Closing the window does not log you out. Logging out deletes all chats on this PC."
+msgid "Menutup jendela tidak mengeluarkanmu. Keluar dari akun menghapus chat akun ini dari PC."
+msgstr "Closing the window does not log you out. Logging out deletes the chats of this account from this PC."
 
 msgid "Menyalakan kamera…"
 msgstr "Starting the camera…"
@@ -1729,8 +1729,8 @@ msgstr "Announcements"
 msgid "Perangkat ini dikeluarkan lewat HP atau oleh WhatsApp, jadi datanya di PC ini dihapus."
 msgstr "This device was logged out on the phone or by WhatsApp, so its data on this PC was deleted."
 
-msgid "Perangkat ini dilepas dari WhatsApp, dan semua chat yang tersimpan di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi."
-msgstr "This device is unlinked from WhatsApp, and all chats stored on this PC are deleted. The chats on your phone stay, but you will have to scan the QR code again."
+msgid "Perangkat ini dilepas dari WhatsApp, dan semua chat akun ini di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi."
+msgstr "This device is unlinked from WhatsApp, and all chats of this account on this PC are deleted. The chats on your phone stay, but you will have to scan the QR code again."
 
 msgid "Perbarui sekarang"
 msgstr "Update now"
@@ -2665,6 +2665,9 @@ msgstr "{name} is empty or larger than 2 GB."
 msgid "{name} mengetik…"
 msgstr "{name} is typing…"
 
+msgid "mengetik…"
+msgstr "typing…"
+
 msgid "{name} tidak bisa dijadikan stiker."
 msgstr "{name} cannot become a sticker."
 
@@ -2812,8 +2815,8 @@ msgstr "Copy image"
 msgid "Gambar tidak bisa disalin: {e}"
 msgstr "The picture could not be copied: {e}"
 
-msgid "Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari Walrust menghapus semuanya."
-msgstr "Chats are kept only on this PC, in the folder ~/.local/share/Walrust. Signing out of Walrust deletes all of them."
+msgid "Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari akun menghapus chat akun itu."
+msgstr "Chats are kept only on this PC, in the folder ~/.local/share/Walrust. Logging out of an account deletes its chats."
 
 msgid "Hanya akun yang dipakai yang menerima pesan dan notifikasi. Berganti akun memulai ulang Walrust."
 msgstr "Only the account in use receives messages and notifications. Switching restarts Walrust."
@@ -2823,6 +2826,9 @@ msgstr "Not linked yet"
 
 msgid "Sedang dipakai"
 msgstr "In use"
+
+msgid "Akun {number}"
+msgstr "Account {number}"
 
 msgid "Tambah akun"
 msgstr "Add account"

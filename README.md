@@ -50,7 +50,7 @@ The two RAM figures come from different PCs, systems and ways of counting, so th
 
 ## What is new in 0.7.2
 
-These are in the code already, but **not in the download yet**. To try them, [build Walrust yourself](#build).
+These are in the code already, but **not in the download yet**. To try them, [build Walrust yourself](#build-on-windows).
 
 - Link your phone with its number and a code, if scanning the QR code does not work
 - Finds its way back sooner after a long time offline or a broken network, and says why there is no connection
@@ -62,6 +62,11 @@ These are in the code already, but **not in the download yet**. To try them, [bu
 - Sound waves while you record, with a warning if the microphone hears nothing
 - Slide from one photo to the next, by dragging or on the touchpad
 - A page while your chats are loading, with the progress of the history from your phone
+- Several accounts, one at a time: change between them from your picture at the bottom left. Only the one in use gets messages
+- The groups of a community are folded under it in the chat list
+- Find a status by name and react to one with an emoji; photos, videos and voice in channels
+- Type `:smile` for an emoji, copy a picture, and hear a short sound for new messages (it can be turned off)
+- A first [version for Linux](#linux-debian-ubuntu), to build yourself
 
 ## What works
 
@@ -104,7 +109,7 @@ Most of these were tested with made-up chats only. Messages, history and sign-in
 
 The new things in 0.7.2 were tested with made-up chats only as well, and so were reconnecting and locked chats on the phone side.
 
-**Not supported:** group calls (being worked on), several accounts at once, live locations, pictures in channels, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
+**Not supported:** group calls (being worked on), several accounts connected at the same time, live locations, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
 
 ## Privacy
 
@@ -223,7 +228,7 @@ Walrust is open so that anybody can read it, fix it and make it better. **You do
 
 | You can | A good first step |
 |---|---|
-| Write Rust or Slint | Pick something from the [list of things to do](CONTRIBUTING.md#what-you-can-help-with), such as Linux, several accounts or messages with buttons |
+| Write Rust or Slint | Pick something from the [list of things to do](CONTRIBUTING.md#what-you-can-help-with), such as messages with buttons or trying the Linux port |
 | Speak another language | [Translate one text file](CONTRIBUTING.md#add-a-language) |
 | Use Windows 7, 8 or 10 | [Tell us](https://github.com/bahyra26/walrust/issues/new/choose) how Walrust runs on it |
 | Design | [Add a colour](CONTRIBUTING.md#add-a-colour), which is one line of code, or draw a chat background |

@@ -453,12 +453,14 @@ export component Bubble inherits Rectangle {
     property <length> answer-h: m.answer != "" ? answer.preferred-height + 34px : 0px;
     property <float> zoom: Bridge.settings.text-size > 0 ? Bridge.settings.text-size / 100 : 1;
 
-    // Whether this far down there is a photo, a player, a file or a poll to click.
+    // Whether this far down there is a photo, a player, a file or a poll to click, or words, of
+    // which a double click selects one.
     public pure function busy(y: length) -> bool {
         return (m.has-quote && y >= root.top + root.author-h + 1px && y < root.top + root.author-h + 45px)
             || (m.in-group && m.author != "" && y < root.top + root.name-h)
             || (m.media != 0 && y >= root.media-y && y < root.media-y + root.media-h)
             || (m.media == 2 && y >= root.height - root.foot)
+            || (m.has-text && y >= body.y && y < body.y + body.height)
             || (m.poll && y >= body.y + body.height && y < body.y + body.height + root.poll-h);
     }
 

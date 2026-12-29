@@ -41,6 +41,17 @@ jobs:
         with:
           cache-directories: target/older
       - run: ./scripts/build.ps1 -Older -Test
+  # The port for Debian and Ubuntu.
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # As `make deps`, for tests that play and draw something.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg poppler-utils fonts-noto-color-emoji
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
   # Only for version tags, or by hand to try the packages before there is one. Zips and installer are attached to the run; publishing a release stays a manual step.
   build:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'

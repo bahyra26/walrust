@@ -1,28 +1,93 @@
 //! Several accounts, one at a time. Each has a folder of its own with its session, chats and
 //! settings; the first is the folder Walrust always had. Changing starts Walrust again.
+use crate::ai::sealed;
+use crate::say;
+use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// Where the number of the account in use is written.
 const CHOSEN: &str = "account";
-/// The name of an account, to tell them apart. Gone when it is signed out.
-pub const NAME: &str = "account.name";
-/// The phone number of an account, as it is shown. Gone when it is signed out.
-pub const PHONE: &str = "account.phone";
-/// The photo of an account, small. Gone when it is signed out.
-pub const PHOTO: &str = "account.photo";
+/// The [`Card`] of an account. Gone when it is signed out.
+pub const CARD: &str = "account.card";
 const FOLDER: &str = "account-";
 
 /// Unset in the demo and the tests, which have no accounts.
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
+/// Those read or written so far, by folder: opening one can mean asking the keyring.
+static CARDS: Mutex<BTreeMap<PathBuf, Card>> = Mutex::new(BTreeMap::new());
+
+/// Whose account it is, so that it can be chosen without opening its chats. On disk it is
+/// encrypted as their key is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Card {
+    pub name: String,
+    /// The phone number, as it is shown.
+    pub number: String,
+    /// A small JPEG; empty without one.
+    pub photo: Vec<u8>,
+}
+
+impl Card {
+    fn read(folder: &Path) -> Option<Self> {
+        let plain = sealed::open(&std::fs::read(folder.join(CARD)).ok()?).ok()?;
+        let mut parts = plain.splitn(3, |b| *b == b'\n');
+        let name = String::from_utf8(parts.next()?.to_vec()).ok()?;
+        let number = String::from_utf8(parts.next()?.to_vec()).ok()?;
+        let photo = parts.next()?.to_vec();
+        Some(Self {
+            name,
+            number,
+            photo,
+        })
+    }
+
+    fn write(&self, folder: &Path) -> io::Result<()> {
+        // People choose their name freely; here it is one line.
+        let name = self.name.replace('\n', " ");
+        let words = format!("{name}\n{}\n", self.number);
+        let plain = [words.as_bytes(), &self.photo].concat();
+        let sealed = sealed::seal(&plain).map_err(io::Error::other)?;
+        std::fs::write(folder.join(CARD), sealed)
+    }
+}
+
+/// Changes the card in this folder, and writes it if something is new.
+pub fn remember(folder: &Path, change: impl FnOnce(&mut Card)) {
+    let mut cards = CARDS.lock().unwrap_or_else(PoisonError::into_inner);
+    let old = card_of(&mut cards, folder);
+    let mut new = old.clone();
+    change(&mut new);
+    if new != old || !is_linked(folder) {
+        // Only to tell the accounts apart; nothing depends on it.
+        let _ = new.write(folder);
+        cards.insert(folder.to_owned(), new);
+    }
+}
+
+/// For an account that was signed out. The file goes with the rest of its data.
+pub fn forget(folder: &Path) {
+    let mut cards = CARDS.lock().unwrap_or_else(PoisonError::into_inner);
+    cards.remove(folder);
+}
+
+fn card_of(cards: &mut BTreeMap<PathBuf, Card>, folder: &Path) -> Card {
+    let known = cards.entry(folder.to_owned());
+    let card = known.or_insert_with(|| Card::read(folder).unwrap_or_default());
+    card.clone()
+}
+
+fn is_linked(folder: &Path) -> bool {
+    folder.join(CARD).exists()
+}
 
 pub struct Account {
     pub id: u32,
-    /// Empty while it is not linked.
+    /// Empty only for the one in use, while it is not linked.
     pub name: String,
-    /// Empty until the account was used once.
     pub number: String,
-    /// A JPEG; empty without one, or until the account was used once.
+    /// A JPEG; empty without one.
     pub photo: Vec<u8>,
     pub current: bool,
 }
@@ -30,47 +95,7 @@ pub struct Account {
 /// Takes the folder of Walrust and returns that of the account in use.
 pub fn start(root: PathBuf) -> PathBuf {
     let root = ROOT.get_or_init(|| root);
-    repair(root);
-    bring_back_names(root);
     folder(root, current(root))
-}
-
-/// An earlier build kept the session in the file that is meant for the name. Moves it back,
-/// so that nobody has to link again.
-fn repair(root: &Path) {
-    for id in std::iter::once(0).chain(others(root)) {
-        let folder = folder(root, id);
-        let wrong = folder.join(NAME);
-        // A name is a few letters; a database is pages of them.
-        let database = std::fs::metadata(&wrong).is_ok_and(|m| m.len() >= 4096);
-        let session = folder.join("session.db");
-        if !database || session.exists() || std::fs::rename(&wrong, &session).is_err() {
-            continue;
-        }
-        for end in ["-wal", "-shm"] {
-            let _ = std::fs::rename(
-                folder.join(format!("{NAME}{end}")),
-                folder.join(format!("session.db{end}")),
-            );
-        }
-        // The first account was linked before there were several. Without a name it could
-        // not be chosen; the real one is written as soon as it is used.
-        if id == 0 {
-            let _ = std::fs::write(&wrong, "Akun 1");
-        }
-    }
-}
-
-/// An earlier build wrote the name and number among the photos, where the menu of the
-/// accounts does not look.
-fn bring_back_names(root: &Path) {
-    for id in std::iter::once(0).chain(others(root)) {
-        let folder = folder(root, id);
-        for file in [NAME, PHONE] {
-            // Fails where there is nothing to move.
-            let _ = std::fs::rename(folder.join("media").join(file), folder.join(file));
-        }
-    }
 }
 
 fn folder(root: &Path, id: u32) -> PathBuf {
@@ -91,58 +116,51 @@ fn current(root: &Path) -> u32 {
     }
 }
 
-fn name(root: &Path, id: u32) -> String {
-    written(root, id, NAME)
-}
-
-fn written(root: &Path, id: u32, file: &str) -> String {
-    let name = std::fs::read_to_string(folder(root, id).join(file));
-    name.map(|n| n.trim().to_string()).unwrap_or_default()
-}
-
-fn others(root: &Path) -> Vec<u32> {
+/// The first, and all that have a folder.
+fn places(root: &Path) -> Vec<u32> {
     let entries = std::fs::read_dir(root).into_iter().flatten().flatten();
-    let mut ids: Vec<u32> = entries
-        .filter_map(|e| e.file_name().to_str()?.strip_prefix(FOLDER)?.parse().ok())
-        .collect();
+    let numbered =
+        entries.filter_map(|e| e.file_name().to_str()?.strip_prefix(FOLDER)?.parse().ok());
+    let mut ids: Vec<u32> = numbered.chain([0]).collect();
     ids.sort_unstable();
+    ids.dedup();
     ids
 }
 
 /// The accounts that are linked, and the one in use.
 pub fn list() -> Vec<Account> {
-    let Some(root) = ROOT.get() else {
-        return vec![];
-    };
-    let used = current(root);
-    let all = std::iter::once(0).chain(others(root));
-    let account = |id| Account {
-        id,
-        name: name(root, id),
-        number: written(root, id, PHONE),
-        photo: std::fs::read(folder(root, id).join(PHOTO)).unwrap_or_default(),
-        current: id == used,
-    };
-    all.map(account)
-        .filter(|a| a.current || !a.name.is_empty())
-        .collect()
+    ROOT.get().map_or(vec![], |root| listed(root))
 }
 
-/// The folder and number of each account that is not in use and has no photo kept yet.
-pub fn without_photo() -> Vec<(PathBuf, String)> {
-    let Some(root) = ROOT.get() else {
-        return vec![];
-    };
+fn listed(root: &Path) -> Vec<Account> {
     let used = current(root);
-    let all = std::iter::once(0).chain(others(root));
-    all.filter(|&id| id != used && !folder(root, id).join(PHOTO).exists())
-        .map(|id| (folder(root, id), written(root, id, PHONE)))
-        .filter(|(_, number)| !number.is_empty())
-        .collect()
+    let mut cards = CARDS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut accounts = vec![];
+    for id in places(root) {
+        let (folder, current) = (folder(root, id), id == used);
+        if !current && !is_linked(&folder) {
+            continue;
+        }
+        let card = card_of(&mut cards, &folder);
+        // One whose card cannot be read must not be lost from sight.
+        let name = match card.name {
+            name if current || !name.is_empty() => name,
+            _ if !card.number.is_empty() => card.number.clone(),
+            _ => say!("Akun {number}", number = id + 1),
+        };
+        accounts.push(Account {
+            id,
+            name,
+            number: card.number,
+            photo: card.photo,
+            current,
+        });
+    }
+    accounts
 }
 
 /// The account that is used from the next start on.
-pub fn choose(id: u32) -> std::io::Result<()> {
+pub fn choose(id: u32) -> io::Result<()> {
     let Some(root) = ROOT.get() else {
         return Ok(());
     };
@@ -151,48 +169,72 @@ pub fn choose(id: u32) -> std::io::Result<()> {
 }
 
 /// Chooses a place without an account, to link one there.
-pub fn add() -> std::io::Result<()> {
-    let Some(root) = ROOT.get() else {
-        return Ok(());
-    };
-    // One that was never linked is used again.
-    let taken = others(root);
-    let unused = std::iter::once(0).chain(taken.iter().copied());
-    let free = unused
-        .filter(|&id| id != current(root))
-        .find(|&id| name(root, id).is_empty());
-    let next = taken.last().map_or(1, |n| n + 1);
-    choose(free.unwrap_or(next))
+pub fn add() -> io::Result<()> {
+    ROOT.get().map_or(Ok(()), |root| choose(free(root)))
+}
+
+/// One that was never linked, or was signed out, is used again.
+fn free(root: &Path) -> u32 {
+    let (places, used) = (places(root), current(root));
+    let unused = |id: &&u32| **id != used && !is_linked(&folder(root, **id));
+    let next = places.last().map_or(1, |last| last + 1);
+    places.iter().find(unused).copied().unwrap_or(next)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn root(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("walrust-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
     #[test]
-    fn a_name_among_the_photos_is_brought_back() {
-        let root = std::env::temp_dir().join(format!("walrust-names-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("media")).unwrap();
-        std::fs::write(root.join(NAME), "Akun 1").unwrap();
-        std::fs::write(root.join("media").join(NAME), "Rani").unwrap();
-        bring_back_names(&root);
-        assert_eq!(name(&root, 0), "Rani");
+    fn a_card_comes_back_and_says_nothing_on_disk() {
+        let root = root("card");
+        let photo = b"\xff\xd8 a photo\nwith lines\n".to_vec();
+        remember(&root, |card| {
+            card.name = "Rani\nAyu".into();
+            card.number = "+62 812-3456-7890".into();
+        });
+        remember(&root, |card| card.photo = photo.clone());
+        let card = Card::read(&root).unwrap();
+        assert_eq!(card.name, "Rani Ayu");
+        assert_eq!(card.number, "+62 812-3456-7890");
+        assert_eq!(card.photo, photo);
+        let file = std::fs::read(root.join(CARD)).unwrap();
+        for word in ["Rani", "812", "photo"] {
+            assert!(!file.windows(word.len()).any(|w| w == word.as_bytes()));
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
-    fn a_session_in_the_place_of_the_name_is_moved_back() {
-        let root = std::env::temp_dir().join(format!("walrust-repair-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join(NAME), [7; 8192]).unwrap();
-        std::fs::write(root.join("account.name-wal"), "wal").unwrap();
-        repair(&root);
-        assert_eq!(std::fs::read(root.join("session.db")).unwrap(), [7; 8192]);
-        assert_eq!(std::fs::read(root.join("session.db-wal")).unwrap(), b"wal");
-        assert_eq!(name(&root, 0), "Akun 1");
-        // A real name stays where it is.
-        repair(&root);
-        assert_eq!(name(&root, 0), "Akun 1");
+    fn linked_accounts_are_listed_and_free_places_used_again() {
+        let root = root("accounts");
+        let names = |root: &Path| -> Vec<_> {
+            let all = listed(root).into_iter();
+            all.map(|a| (a.id, a.name, a.current)).collect()
+        };
+        // Not linked yet, and still the one in use.
+        assert_eq!(names(&root), [(0, String::new(), true)]);
+        remember(&root, |card| card.name = "Rani".into());
+        assert_eq!(free(&root), 1);
+        for id in [1, 2] {
+            std::fs::create_dir(folder(&root, id)).unwrap();
+        }
+        // Damaged, but there may be an account.
+        std::fs::write(folder(&root, 2).join(CARD), "?").unwrap();
+        std::fs::write(root.join(CHOSEN), "2").unwrap();
+        assert_eq!(free(&root), 1);
+        std::fs::write(root.join(CHOSEN), "0").unwrap();
+        let (first, last) = ((0, "Rani".into(), true), (2, "Akun 3".into(), false));
+        assert_eq!(names(&root), [first, last]);
+        // Its folder is gone.
+        std::fs::write(root.join(CHOSEN), "7").unwrap();
+        assert_eq!(current(&root), 0);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

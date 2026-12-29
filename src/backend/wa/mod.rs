@@ -131,13 +131,6 @@ fn adopt_old_data(folder: &Path) -> Result<(), String> {
     })
 }
 
-/// How the phone lists this PC under linked devices. It is told when linking.
-const DEVICE_NAME: &str = if cfg!(windows) {
-    "Walrust Desktop (Unofficial) for Windows"
-} else {
-    "Walrust Desktop (Unofficial) for Linux"
-};
-
 /// Only one process may use a session, or WhatsApp keeps disconnecting both.
 #[cfg(windows)]
 fn lock(folder: &Path) -> std::io::Result<std::fs::File> {
@@ -169,13 +162,11 @@ const EMOJI_FONT: &str = "emoji.ttf";
 /// The login session with WhatsApp.
 const SESSION: &str = "session.db";
 /// Next to the history, which is emptied, and the media folder.
-const PERSONAL: [&str; 8] = [
+const PERSONAL: [&str; 6] = [
     SESSION,
     "session.db-wal",
     "session.db-shm",
-    crate::accounts::NAME,
-    crate::accounts::PHONE,
-    crate::accounts::PHOTO,
+    crate::accounts::CARD,
     "ai.key",
     transfers::WALLPAPER,
 ];
@@ -186,6 +177,7 @@ fn media_folder(folder: &Path) -> PathBuf {
 
 /// Deletes the login session, the API key and all photos and documents. The session's database may need a moment to close.
 async fn delete_session(folder: &Path) -> std::io::Result<()> {
+    crate::accounts::forget(folder);
     let mut tries = 0;
     loop {
         let failed = PERSONAL
@@ -295,10 +287,6 @@ async fn run(folder: &Path, commands: &mut Orders, updates: &Updates) -> Result<
         let _ = std::fs::remove_file(&marker);
     }
     files::delete_unfinished(&media_folder(folder));
-    for (other, number) in crate::accounts::without_photo() {
-        // The menu draws a person instead if this fails.
-        let _ = photo_of(&other, &number);
-    }
     let mut past = Past::default();
     loop {
         let end = session(folder, &mut store, commands, updates, &mut past).await?;
@@ -324,21 +312,6 @@ async fn run(folder: &Path, commands: &mut Orders, updates: &Updates) -> Result<
             }
         }
     }
-}
-
-/// Takes the photo of another account out of its own history, so that it is shown without
-/// having to change to that account first.
-fn photo_of(folder: &Path, number: &str) -> Option<()> {
-    let _lock = lock(folder).ok()?;
-    crate::vault::unlock(folder).ok()?;
-    let store = Store::open(&folder.join("messages.db")).ok()?;
-    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
-    let own = store.canonical(&format!("{digits}@s.whatsapp.net")).ok()?;
-    let jpeg = store.avatar(&own).ok()??.jpeg;
-    if !jpeg.is_empty() {
-        std::fs::write(folder.join(crate::accounts::PHOTO), jpeg).ok()?;
-    }
-    Some(())
 }
 
 #[derive(Debug, PartialEq)]
@@ -585,7 +558,11 @@ async fn session(
         // Appearing online all day would silence the phone's notifications.
         .with_presence_policy(whatsapp_rust::PresencePolicy::Manual)
         // The name in the list of linked devices on the phone.
-        .with_device_props(DevicePropsOverride::new().with_os(DEVICE_NAME));
+        .with_device_props(DevicePropsOverride::new().with_os(if cfg!(windows) {
+            "Windows"
+        } else {
+            "Linux"
+        }));
     if past.outdated
         && let Some(version) = net::newest_version(folder.to_owned()).await
     {
@@ -2230,28 +2207,22 @@ impl<'a> Engine<'a> {
             Some(name) => name,
             None => self.store.person_name(&id)?,
         };
-        if !name.is_empty() {
-            // Only to tell the accounts apart; nothing depends on it.
-            let _ = std::fs::write(self.home.join(crate::accounts::NAME), &name);
-        }
-        let number = crate::view::number(&id);
-        let _ = std::fs::write(self.home.join(crate::accounts::PHONE), number);
+        crate::accounts::remember(&self.home, |card| {
+            card.name.clone_from(&name);
+            card.number = crate::view::number(&id);
+        });
         (self.updates)(UiUpdate::Me { id, name });
         Ok(())
     }
 
-    /// Beside the name of the account, for the menu of the accounts: it cannot look into the
-    /// history of one that is not in use.
+    /// For the menu of the accounts, which cannot look into the history of one that is not
+    /// in use.
     fn keep_own_photo(&self, id: &str, jpeg: &[u8]) -> Result<()> {
         let Some(own) = self.network.as_ref().and_then(|n| n.client.pn()) else {
             return Ok(());
         };
         if self.store.canonical(&ingest::id(&own))? == id {
-            let file = self.home.join(crate::accounts::PHOTO);
-            let _ = match jpeg.is_empty() {
-                true => std::fs::remove_file(file),
-                false => std::fs::write(file, jpeg),
-            };
+            crate::accounts::remember(&self.home, |card| card.photo = jpeg.to_vec());
         }
         Ok(())
     }
@@ -2634,6 +2605,7 @@ impl<'a> Engine<'a> {
             Command::Ask { row, wish } => self.ask_ai(row, wish)?,
             Command::Digest { chat, span } => self.digest(chat, span)?,
             Command::FetchFile { row } => self.with_file(row, Then::Keep)?,
+            Command::ForgetStatusFiles => self.forget_status_files()?,
             // Asked too early it could only fail, so it waits for the connection.
             Command::LoadPrivacy if !self.online => self.wants_account = true,
             Command::LoadPrivacy => self.load_account(),

@@ -941,7 +941,7 @@ export component SettingsPage inherits Rectangle {
                                     }
                                 }
                                 Divider { }
-                                Note { font-size: 12.5px; text: Bridge.linux ? @tr("Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari Walrust menghapus semuanya.") : @tr("Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari Walrust menghapus semuanya."); }
+                                Note { font-size: 12.5px; text: Bridge.linux ? @tr("Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari akun menghapus chat akun itu.") : @tr("Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari akun menghapus chat akun itu."); }
                                 HorizontalLayout { alignment: start; TextButton { label: @tr("Kode sumber"); clicked => { Bridge.open-link("https://github.com/bahyra26/walrust"); } } }
                             }
                             Card {
@@ -1014,7 +1014,7 @@ export component SettingsPage inherits Rectangle {
                                 HorizontalLayout { alignment: start; TextButton { label: @tr("Tambah akun"); clicked => { Bridge.add-account(); } } }
                             }
                             Card {
-                                Note { font-size: 12.5px; text: @tr("Menutup jendela tidak mengeluarkanmu. Keluar dari akun menghapus semua chat di PC ini."); }
+                                Note { font-size: 12.5px; text: @tr("Menutup jendela tidak mengeluarkanmu. Keluar dari akun menghapus chat akun ini dari PC."); }
                                 HorizontalLayout { alignment: start; TextButton { label: @tr("Keluar dari akun…"); fill: Theme.danger.with-alpha(0.14); ink: Theme.danger; clicked => { root.ask-log-out(); } } }
                             }
                         }

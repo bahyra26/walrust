@@ -284,7 +284,7 @@ pub fn typing_text(names: &[String], is_group: bool) -> String {
     match names {
         [] => String::new(),
         [name] if is_group => say!("{name} mengetik…", name),
-        [_] => "mengetik…".into(),
+        [_] => t("mengetik…").into(),
         many => say!("{count} orang mengetik…", count = many.len()),
     }
 }
@@ -685,12 +685,17 @@ pub fn nest<Tz: TimeZone>(
         true => row.id.clone(),
         false => row.parent_id.clone(),
     };
+    // Looked up for every row, and there can be thousands of chats.
+    let roofs: HashMap<&str, &Chat> = chats
+        .iter()
+        .filter(|c| c.community == Community::Itself)
+        .map(|c| (c.id.as_str(), c))
+        .collect();
     let mut done = HashSet::new();
     let mut nested = Vec::with_capacity(rows.len());
     for row in &rows {
         let id = under(row);
-        let roof = chats.iter().find(|c| c.id.as_str() == id.as_str());
-        let Some(roof) = roof.filter(|c| c.community == Community::Itself) else {
+        let Some(&roof) = roofs.get(id.as_str()) else {
             nested.push(row.clone());
             continue;
         };
@@ -738,26 +743,28 @@ pub fn nest<Tz: TimeZone>(
     nested
 }
 
-/// Selected messages as they are copied, each on its own line with date, time and name:
-/// `[12/28, 5:54 AM] Adi: Pagi`.
-pub fn transcript<'a>(messages: impl Iterator<Item = &'a Message>, me: &str) -> Vec<String> {
+/// Selected messages as they are copied: the words alone if it is one, otherwise each on a
+/// line of its own with day, time and name, as in `[28/12/2026 05.54] Adi: Pagi`.
+pub fn transcript<Tz: TimeZone>(messages: &[&Message], me: &str, now: &DateTime<Tz>) -> String {
     let text = |m: &Message| {
         let name = m.media.as_ref().map_or("", |f| &f.name);
         caption(&m.body, name).to_string()
     };
-    let line = |m: &Message| {
-        let at = chrono::DateTime::from_timestamp(m.cursor.timestamp, 0).unwrap_or_default();
-        let at = at
-            .with_timezone(&chrono::Local)
-            .format("%-m/%-d, %-I:%M %p");
+    if let [only] = messages {
+        return text(only);
+    }
+    let line = |m: &&Message| {
+        let at = local(m.cursor.timestamp, now);
+        let day = format!("{}/{}/{}", at.day(), at.month(), at.year());
         let who = if m.key.from_me() { me } else { &m.sender_name };
         let said = match text(m) {
             said if said.is_empty() => one_line(m.kind, &m.body),
             said => said,
         };
-        format!("[{at}] {who}: {said}")
+        format!("[{day} {}] {who}: {said}", clock(&at))
     };
-    messages.map(line).collect()
+    let lines: Vec<_> = messages.iter().map(line).collect();
+    lines.join("\n")
 }
 
 pub fn community_name<'a>(chats: &'a [Chat], id: &str) -> &'a str {
@@ -1473,27 +1480,19 @@ mod tests {
     }
 
     #[test]
-    fn selected_messages_are_copied_with_date_time_and_name() {
-        // 1767200400 is Thursday 2026-01-01 00:00 in Jakarta; here the zone of this PC counts.
-        let at = chrono::DateTime::from_timestamp(1_767_200_400, 0).unwrap();
-        let at = at
-            .with_timezone(&chrono::Local)
-            .format("%-m/%-d, %-I:%M %p");
+    fn selected_messages_are_copied_with_day_time_and_name() {
+        let jakarta = chrono::FixedOffset::east_opt(7 * 3600).unwrap();
+        let now = jakarta.timestamp_opt(1_767_300_000, 0).unwrap();
+        // Thursday 2026-01-01 00:00 in Jakarta.
         let mut theirs = message("1@lid", 1_767_200_400, "Pagi\nPak");
         theirs.sender_name = "Adi".into();
-        let ours = message("", 1_767_200_400, "Pagi, Mas.");
-        let both = transcript([&theirs, &ours].into_iter(), "Klien");
+        let ours = message("", 1_767_200_460, "Pagi, Mas.");
         assert_eq!(
-            both,
-            [
-                format!("[{at}] Adi: Pagi\nPak"),
-                format!("[{at}] Klien: Pagi, Mas.")
-            ]
+            transcript(&[&theirs, &ours], "Klien", &now),
+            "[1/1/2026 00.00] Adi: Pagi\nPak\n[1/1/2026 00.01] Klien: Pagi, Mas."
         );
-        assert_eq!(
-            transcript([&ours].into_iter(), "Klien"),
-            [format!("[{at}] Klien: Pagi, Mas.")]
-        );
+        // One is wanted for its words, such as a code or an address.
+        assert_eq!(transcript(&[&theirs], "Klien", &now), "Pagi\nPak");
     }
 
     #[test]

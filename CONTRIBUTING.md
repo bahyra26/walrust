@@ -35,12 +35,11 @@ Small pull requests are read sooner. If a check fails or you are stuck, open it 
 | Using it with a screen reader or only the keyboard | `accessible-*` in `ui/` | small to medium |
 | `whatsapp:` links that open the right chat | `src/single.rs`, `src/main.rs` | medium |
 | Answering messages with buttons and lists from businesses | `src/backend/wa/ingest.rs`, `ui/conversation.slint` | medium |
-| Pictures in channels | `src/backend/wa/status.rs` | medium |
 | Echo cancellation in calls | `Line` in `src/voice.rs` | large |
-| Linux | `src/voice.rs`, `src/camera.rs`, `src/toast.rs` and `src/vault.rs` use Windows directly | large |
-| Several accounts at once ([#1](https://github.com/bahyra26/walrust/issues/1)) | `src/backend/wa/mod.rs`, one data folder for each account | large |
+| Trying the Linux port on Debian, Ubuntu and others | `make demo`, `src/linux/` | small |
+| Several accounts connected at once; now it is one at a time ([#1](https://github.com/bahyra26/walrust/issues/1)) | `src/accounts.rs`, `src/backend/wa/mod.rs` | large |
 
-Somebody has offered to work on Linux and several accounts, and group calls are being made for 0.8.0. For these three, and for everything large, please open an issue first so that the work is not done twice.
+Group calls are being made for 0.8.0. For these, and for everything large, please open an issue first so that the work is not done twice.
 
 ## Add a colour
 
@@ -74,6 +73,8 @@ Copy `lang/en/LC_MESSAGES/walrust.po` to a folder named after the language code 
 | `src/older.rs`, `src/plain.rs`, `scripts/build.ps1` | The program for Windows 7 to 8.1 and 32-bit PCs, and what it does without newer Windows |
 | `src/sticker.rs`, `src/camera.rs`, `src/place.rs` | Stickers, photos from the camera, places |
 | `src/voice.rs`, `src/faces.rs`, `src/devices.rs` | Sound and picture of calls, and the devices to choose from |
+| `src/accounts.rs` | The folder of each account, and who it belongs to |
+| `src/linux/`, `packaging/`, `Makefile` | What Linux does in its own way, and its packages |
 
 A new feature usually needs a `Command` and a `UiUpdate` in `src/model.rs`, both backends, and a test.
 
