@@ -9,6 +9,14 @@ MAINTAINER ?= Walrust contributors <noreply@github.com>
 CARGO ?= cargo
 TARGET_DIR ?= target
 BINARY := $(TARGET_DIR)/release/walrust
+
+# For a build to try, not to give away: make deb FAST=1. Thin LTO and split code generation
+# share the last step between cores, here half of them. The program gets larger.
+ifdef FAST
+export CARGO_BUILD_JOBS ?= $(shell expr $$(nproc) / 2)
+export CARGO_PROFILE_RELEASE_LTO := thin
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS := 16
+endif
 DIST := dist
 PACK := $(TARGET_DIR)/package
 TOOLS := $(TARGET_DIR)/tools
