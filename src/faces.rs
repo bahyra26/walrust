@@ -67,7 +67,9 @@ impl Eye {
             let (mine, tell, without) = (mine.clone(), tell.clone(), without.clone());
             Camera::for_call(webcam, move |seen| match seen {
                 Some(mut picture) => {
-                    mirror(&mut picture);
+                    if webcam != crate::camera::SCREEN {
+                        mirror(&mut picture);
+                    }
                     if mine.put(picture) {
                         tell();
                     }

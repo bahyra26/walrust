@@ -47,7 +47,7 @@ export struct GroupRules { locked: bool, quiet: bool, approval: bool, open: bool
 export struct PersonRow { id: string, name: string, number: string, initials: string, tint: int }
 // A line of three photos and videos, or the name of a month.
 // stage: 0 rings here, 1 calling, 2 rings there, 3 connecting, 4 talking
-export struct CallView { chat: string, name: string, initials: string, tint: int, what: string, stage: int, can-answer: bool, muted: bool, video: bool, camera: bool, sees: bool, asks: bool }
+export struct CallView { chat: string, name: string, initials: string, tint: int, what: string, stage: int, can-answer: bool, muted: bool, video: bool, camera: bool, sharing: bool, sees: bool, asks: bool }
 export struct ShelfItem { id: int, index: int, length: string }
 export struct ShelfRow { month: string, items: [ShelfItem] }
 export struct SharedItem { name: string, detail: string, index: int }
@@ -630,6 +630,7 @@ export global Bridge {
     callback mute-call(on: bool);
     // Our camera in the call.
     callback film(on: bool);
+    callback share(on: bool);
     // They ask for video: 0 no, 1 only look, 2 with our own camera
     callback answer-video(how: int);
     in property <image> call-mine;

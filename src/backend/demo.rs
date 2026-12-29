@@ -871,6 +871,16 @@ impl DemoBackend {
                 if let Some(call) = &mut self.call {
                     call.camera = on;
                     call.video |= on;
+                    call.sharing &= on;
+                }
+                updates(UiUpdate::Call(self.call.clone()));
+                return Ok(());
+            }
+            Command::Share(on) => {
+                if let Some(call) = &mut self.call {
+                    call.sharing = on;
+                    call.camera = on;
+                    call.video |= on;
                 }
                 updates(UiUpdate::Call(self.call.clone()));
                 return Ok(());

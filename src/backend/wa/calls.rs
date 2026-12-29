@@ -64,6 +64,18 @@ pub struct Talk {
     line: Line,
     /// What was chosen for it: microphone, speaker and camera.
     devices: [i32; 3],
+    /// The camera was on before the screen was shared.
+    filmed: bool,
+}
+
+impl Talk {
+    /// What the other side gets to see.
+    fn source(&self) -> i32 {
+        match self.shown.sharing {
+            true => crate::camera::SCREEN,
+            false => self.devices[2],
+        }
+    }
 }
 
 fn devices(s: &Settings) -> [i32; 3] {
@@ -360,6 +372,7 @@ impl Engine<'_> {
             sight: Sight::default(),
             line,
             devices,
+            filmed: false,
         });
         self.tell_call();
         Ok(Some((self.talks, ends)))
@@ -373,7 +386,10 @@ impl Engine<'_> {
         let heard = new[0] == old[0] || talk.line.hear_with(new[0]);
         let spoken = new[1] == old[1] || talk.line.speak_with(new[1]);
         if let (true, Some(eye)) = (new[2] != old[2], &talk.sight.eye) {
-            eye.see_with(new[2]);
+            // Not while the screen is shown.
+            if !talk.shown.sharing {
+                eye.see_with(new[2]);
+            }
         }
         if !heard || !spoken {
             self.error(&crate::say!(
@@ -392,6 +408,7 @@ impl Engine<'_> {
     fn look(&mut self, camera: bool) -> Option<Sights> {
         let inbox = self.network.as_ref()?.inbox.clone();
         let talk = self.talk.as_mut()?;
+        let webcam = talk.source();
         let (number, sight) = (talk.number, &mut talk.sight);
         let updates = self.updates.clone();
         let tell = move || updates(UiUpdate::Seen);
@@ -416,7 +433,13 @@ impl Engine<'_> {
         if !camera {
             return Some((coded, screen));
         }
+        let sharing = talk.shown.sharing;
         let failed = move || {
+            if sharing {
+                let why = t("Layar tidak bisa dibagikan. Coba lagi.");
+                drop(inbox.send(From::CallBlind(number, why)));
+                return;
+            }
             let why = here(
                 t(
                     "Kamera tidak bisa dipakai. Cek kabelnya, lalu izinkan aplikasi desktop di Pengaturan Windows, Privasi, Kamera.",
@@ -427,7 +450,6 @@ impl Engine<'_> {
             );
             let _ = inbox.send(From::CallBlind(number, why));
         };
-        let webcam = talk.devices[2];
         let (eye, coded) = Eye::open(webcam, sight.faces.mine.clone(), tell, failed);
         (sight.eye, sight.dark) = (Some(eye), None);
         Some((coded, screen))
@@ -551,6 +573,27 @@ impl Engine<'_> {
         }
     }
 
+    /// Sends the screen in place of the camera, or stops that.
+    pub fn share(&mut self, on: bool) {
+        let talk = self.talk.as_mut();
+        let Some(talk) = talk.filter(|t| t.shown.sharing != on && t.handle.is_some()) else {
+            return;
+        };
+        talk.shown.sharing = on;
+        if on {
+            talk.filmed = talk.shown.camera;
+        }
+        let source = talk.source();
+        match &talk.sight.eye {
+            // The picture goes on, from somewhere else.
+            Some(eye) if on || talk.filmed => {
+                eye.see_with(source);
+                self.tell_call();
+            }
+            _ => self.film(on),
+        }
+    }
+
     /// Turns our camera on or off.
     pub fn film(&mut self, on: bool) {
         let Some(talk) = self.talk.as_mut().filter(|t| t.shown.camera != on) else {
@@ -561,6 +604,7 @@ impl Engine<'_> {
             // The light goes out at once, whatever happens to the message about it. Before
             // WhatsApp took the call on, `call_up` sends that message.
             (talk.sight.eye, talk.shown.camera) = (None, false);
+            talk.shown.sharing = false;
             self.tell_call();
             if let Some(handle) = handle {
                 tokio::spawn(async move { handle.stop_video().await });
@@ -677,6 +721,7 @@ impl Engine<'_> {
             return;
         };
         (talk.sight.eye, talk.shown.camera) = (None, false);
+        talk.shown.sharing = false;
         if let Some(handle) = talk.handle.clone() {
             tokio::spawn(async move { handle.stop_video().await });
         }

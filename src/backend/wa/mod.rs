@@ -2437,6 +2437,7 @@ impl<'a> Engine<'a> {
             Command::SaveSettings(new) => self.use_devices(&new),
             Command::MuteCall(on) => self.mute_call(on),
             Command::Film(on) => self.film(on),
+            Command::Share(on) => self.share(on),
             Command::AnswerVideo(how) => self.answer_video(how),
             Command::PostStatus { text, paper } => self.post_status(text, paper)?,
             Command::SeeStatus { target } => self.see_status(target)?,

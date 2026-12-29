@@ -3108,3 +3108,12 @@ msgstr "Drop, then choose the chat"
 
 msgid "Klik untuk menelepon balik"
 msgstr "Click to call back"
+
+msgid "Layar tidak bisa dibagikan. Coba lagi."
+msgstr "Screen could not be shared. Try again."
+
+msgid "Berhenti membagikan layar"
+msgstr "Stop sharing screen"
+
+msgid "Bagikan layar"
+msgstr "Share screen"

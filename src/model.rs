@@ -713,6 +713,8 @@ pub struct Call {
     pub video: bool,
     /// The other side gets the picture of our camera.
     pub camera: bool,
+    /// Our screen is sent in place of the camera.
+    pub sharing: bool,
     /// We get theirs.
     pub sees: bool,
     /// They turned their camera on and ask whether we want to see it.
@@ -1140,6 +1142,8 @@ pub enum Command {
     MuteCall(bool),
     /// Turns our camera on or off in the call that goes on.
     Film(bool),
+    /// Shows our screen in the call that goes on, or stops that.
+    Share(bool),
     /// They ask for video: look at it with or without our own camera, or `None` for neither.
     AnswerVideo(Option<bool>),
     /// Opens the chat with Meta AI.

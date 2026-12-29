@@ -715,6 +715,7 @@ impl State {
             muted: c.muted,
             video: c.video,
             camera: c.camera,
+            sharing: c.sharing,
             sees: c.sees,
             asks: c.asks,
         });

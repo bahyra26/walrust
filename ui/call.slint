@@ -44,6 +44,13 @@ component Film inherits Round {
     clicked => { Bridge.film(!root.on); }
 }
 
+component Share inherits Round {
+    property <bool> on: Bridge.call.sharing;
+    label: root.on ? @tr("Berhenti membagikan layar") : @tr("Bagikan layar");
+    icon: "M 3 5 H 21 V 17 H 3 Z M 8 21 H 16 M 12 14 V 8 M 9 11 L 12 8 L 15 11";
+    clicked => { Bridge.share(!root.on); }
+}
+
 component HangUp inherits Round {
     label: Bridge.call.stage == 0 ? @tr("Tolak") : @tr("Akhiri panggilan");
     fill: #c4314b;
@@ -203,6 +210,7 @@ export component CallPage inherits Rectangle {
         spacing: 14px;
         Mute { width: 50px; height: 50px; border-radius: 25px; fill: root.call.muted ? white : #3a4046; ink: root.call.muted ? #101214 : white; }
         Film { width: 50px; height: 50px; border-radius: 25px; fill: root.call.camera ? #3a4046 : white; ink: root.call.camera ? white : #101214; }
+        if root.call.stage == 4: Share { width: 50px; height: 50px; border-radius: 25px; fill: root.call.sharing ? white : #3a4046; ink: root.call.sharing ? #101214 : white; }
         HangUp { width: 50px; height: 50px; border-radius: 25px; }
     }
 }

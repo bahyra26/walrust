@@ -556,6 +556,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             s.with_permission(Ask::Answer(call, camera));
         }
     });
+    on!(on_share, |s, on| s.send(Command::Share(on)));
     on!(on_film, |s, on| match on {
         true => s.with_permission(Ask::Film(false)),
         false => s.send(Command::Film(false)),
