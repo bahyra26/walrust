@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="112" alt="Walrust logo: a cartoon walrus"></p>
 <h1 align="center">Walrust</h1>
-<p align="center">A small, native WhatsApp client for Windows, written in Rust.</p>
+<p align="center">A small, native WhatsApp client for Windows and Linux, written in Rust.</p>
 <p align="center"><a href="https://bahyra26.github.io/walrust/">Website</a> · <a href="https://github.com/bahyra26/walrust/releases/latest">Download</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="SECURITY.md">Security</a></p>
 
 ![Walrust in light mode, showing made-up chats](docs/light.png)
@@ -64,7 +64,7 @@ The two RAM figures come from different PCs, systems and ways of counting, so th
 - The groups of a community are folded under it in the chat list
 - Find a status by name and react to one with an emoji; photos, videos and voice in channels
 - Type `:smile` for an emoji, copy a picture, and hear a short sound for new messages (it can be turned off)
-- A first [version for Linux](#linux-debian-ubuntu), to build yourself
+- A first [version for Linux](#linux-debian-ubuntu), for Debian, Ubuntu and their derivatives
 
 ## What works
 
@@ -170,7 +170,23 @@ If your antivirus names a specific threat, do not run the file, and please [tell
 
 ## Linux (Debian, Ubuntu)
 
-The Linux port is new and has had far less use than the Windows version.
+The Linux port is new and has had far less use than the Windows version. It was ported and tried on **Ubuntu 26.10**. It is made for Debian, Ubuntu and their derivatives on 64-bit Intel or AMD.
+
+### Download
+
+The releases do not carry Linux files yet. GitHub Actions builds them from the code: open the [latest build of `main`](https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain), sign in to GitHub, and take **walrust-linux-x86_64** under Artifacts. Unzip it, then:
+
+```bash
+sudo apt install ./walrust_*.deb
+```
+
+| System | How it is checked |
+|---|---|
+| Ubuntu 26.10 | Ported and tried on it; every build installs it and starts the demo |
+| Debian 13, Debian 12, Ubuntu 22.04, 24.04, 26.04 | Every build installs it and starts the demo |
+| Derivatives, such as Linux Mint, LMDE, Pop!_OS, MX Linux | Not tried. They should work if based on one of the releases above |
+
+### Build it yourself
 
 ```bash
 make deps       # build tools, ffmpeg and poppler (uses sudo apt)
@@ -179,7 +195,7 @@ make package    # dist/*.deb and dist/*.AppImage
 sudo apt install ./dist/walrust_*.deb
 ```
 
-Needs [Rust](https://rustup.rs) 1.95 or newer. A package starts only on systems whose C library is at least as new as that of the machine that built it, so build on the oldest release you want to support.
+Building needs [Rust](https://rustup.rs) 1.95 or newer. A package starts only on systems whose C library is at least as new as that of the machine that built it, so build on the oldest release you want to support.
 
 | Needed for | Program or service | In the .deb |
 |---|---|---|

@@ -179,8 +179,8 @@ header.still *{animation-play-state:paused}
   <div class="hero">
     <div>
       <h1 data-t="h1">Chat jalan terus, laptop tetap enteng</h1>
-      <p data-t="sub">Walrust adalah aplikasi WhatsApp tidak resmi untuk Windows. Ukurannya kecil, hemat memori, gratis, dan kodenya terbuka.</p>
-      <span class="go"><a class="btn" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a><a class="btn ghost" href="https://github.com/bahyra26/walrust" data-t="code">Lihat kodenya</a></span>
+      <p data-t="sub">Walrust adalah aplikasi WhatsApp tidak resmi untuk Windows dan Linux. Ukurannya kecil, hemat memori, gratis, dan kodenya terbuka.</p>
+      <span class="go"><a class="btn" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a><a class="btn ghost" href="#linux" data-t="getl">Untuk Linux</a><a class="btn ghost" href="https://github.com/bahyra26/walrust" data-t="code">Lihat kodenya</a></span>
       <p class="small" data-t="req">Satu installer untuk Windows 10 dan 11, juga percobaan untuk Windows 7 dan 8. 29,7 MB, tidak butuh admin. Lebih suka tanpa dipasang? Ambil zip untuk <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 dan 11</a> atau <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, dan 32-bit</a>.</p>
     </div>
     <div class="walrus" id="walrus"><canvas aria-hidden="true"></canvas>
@@ -261,7 +261,7 @@ header.still *{animation-play-state:paused}
     <div><h3 data-t="s5">Pilih mikrofon dan kamera</h3><p data-t="s5p">Ganti di tengah telepon. Video call tetap terlihat di jendela kecil.</p></div>
     <div><h3 data-t="s6">Rekaman yang kelihatan</h3><p data-t="s6p">Ada gelombang suara saat kamu merekam, dan foto bisa digeser seperti di HP.</p></div>
     <div><h3 data-t="s7">Beberapa akun</h3><p data-t="s7p">Pindah akun dari foto profilmu, dan jendelanya tetap di tempat. Satu akun aktif setiap kali.</p></div>
-    <div><h3 data-t="s8">Versi Linux pertama</h3><p data-t="s8p">Untuk Debian, Ubuntu, dan sejenisnya. Untuk sekarang masih <a href="https://github.com/bahyra26/walrust#linux-debian-ubuntu">dibangun sendiri</a> dari kodenya.</p></div>
+    <div><h3 data-t="s8">Versi Linux pertama</h3><p data-t="s8p">Untuk Debian, Ubuntu, dan sejenisnya. Lihat <a href="#linux">cara mengunduh dan memasangnya</a>.</p></div>
     <div><h3 data-t="s9">Menautkan HP lebih jelas</h3><p data-t="s9p">Kamu bisa lihat berapa chat yang sudah masuk sebelum semuanya terbuka.</p></div>
   </div>
   <p class="no" data-p="-70" data-t="no"><b>Masih percobaan:</b> stiker bersuara, buat komunitas dan acara, kamera, kirim lokasi, preview di link yang kamu kirim, telepon dan video call, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> panggilan grup.</p>
@@ -328,7 +328,19 @@ cargo run --profile quick -- --demo</code></pre></div>
   </div>
   <p class="warn" data-t="bw"><b>Jangan matikan antivirus.</b> Kalau antivirusmu menyebut nama virus tertentu, jangan buka file-nya dan <a href="https://github.com/bahyra26/walrust/security">laporkan ke kami</a>. Kalau yang memblokir Smart App Control, fitur itu tidak bisa mengecualikan satu aplikasi: pakai PC lain, atau bangun sendiri dari kodenya.</p>
 </div></section>
-<section class="band ice" id="ikut"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-220" style="--x:3%;--y:22%;--s:48px;--w:48px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-340" style="--x:56%;--y:10%;--s:88px;--w:88px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-200" style="--x:88%;--y:76%;--s:104px;--w:104px;--o:0.17"><g class="swim"><use href="#f"/></g></svg></div><div class="in">
+<section class="band ice" id="linux"><div class="in">
+  <h2 data-t="l">Unduh untuk Linux</h2>
+  <p class="lead" data-t="lp">Untuk Debian 13 dan turunannya, serta Ubuntu 26.10, di PC 64-bit Intel atau AMD. Versi Linux masih baru, jadi belum seteruji versi Windows.</p>
+  <div class="list soon">
+    <div><h3>Debian 13</h3><p data-t="ld">Juga turunannya, seperti LMDE 7 dan MX Linux 25. Pemasangan di Debian 13 diperiksa otomatis; turunannya belum dicoba.</p></div>
+    <div><h3>Ubuntu 26.10</h3><p data-t="lu">Versi Linux dikerjakan dan dicoba di sini.</p></div>
+    <div><h3 data-t="lo">Rilis lainnya</h3><p data-t="lop">Debian 12 serta Ubuntu 22.04, 24.04, dan 26.04 ikut diperiksa otomatis.</p></div>
+  </div>
+  <p class="lead" style="margin-top:30px" data-t="lg">File Linux belum ada di halaman rilis. Buka <a href="https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain">build terbaru</a>, masuk ke GitHub, unduh <b>walrust-linux-x86_64</b> di bagian Artifacts, lalu ekstrak dan pasang:</p>
+  <pre><code>sudo apt install ./walrust_*.deb</code></pre>
+  <p class="go" style="margin-top:20px"><a class="btn solid" href="https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain" data-t="lb">Ambil paket .deb</a></p>
+</div></section>
+<section class="band" id="ikut"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-220" style="--x:3%;--y:22%;--s:48px;--w:48px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-340" style="--x:56%;--y:10%;--s:88px;--w:88px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-200" style="--x:88%;--y:76%;--s:104px;--w:104px;--o:0.17"><g class="swim"><use href="#f"/></g></svg></div><div class="in">
   <h2 data-t="i">Ayo bangun Walrust bareng</h2>
   <p class="lead" data-t="ip">Kodenya terbuka, dan siapa saja boleh ikut. Caranya cuma empat langkah.</p>
   <div class="safe steps">
@@ -358,8 +370,9 @@ const until=(c,to,from,n)=>{for(let i=0;i<=20;i++){const m=mix(to,c,i/20);if(con
 const id={light:'Terang',dark:'Gelap',copied:'Tersalin',press:'Tekan Ctrl+C',day:'Mode terang'};
 const en={
 nav1:'Features',nav4:'Peek',nav2:'Themes',nav3:'Privacy',night:'Dark mode',day:'Light mode',light:'Light',dark:'Dark',copy:'Copy code',copied:'Copied',press:'Press Ctrl+C',
-h1:'Keep chatting, keep your laptop light',sub:'Walrust is an unofficial WhatsApp app for Windows. It is small, easy on memory, free, and open source.',
-get:'Download for Windows',code:'See the code',req:'One installer for Windows 10 and 11, and as a trial for Windows 7 and 8. 29.7 MB, no administrator needed. Rather not install it? Take the zip for <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 and 11</a> or <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, and 32-bit</a>.',
+h1:'Keep chatting, keep your laptop light',sub:'Walrust is an unofficial WhatsApp app for Windows and Linux. It is small, easy on memory, free, and open source.',
+get:'Download for Windows',getl:'For Linux',
+l:'Download for Linux',lp:'For Debian 13 and its derivatives, and Ubuntu 26.10, on 64-bit Intel or AMD PCs. The Linux version is new, so it is less tried than the Windows one.',ld:'Also its derivatives, such as LMDE 7 and MX Linux 25. Installing on Debian 13 is checked automatically; the derivatives are not tried.',lu:'The Linux version was made and tried on it.',lo:'Other releases',lop:'Debian 12 and Ubuntu 22.04, 24.04, and 26.04 are checked automatically too.',lg:'The releases do not carry Linux files yet. Open the <a href="https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain">latest build</a>, sign in to GitHub, take <b>walrust-linux-x86_64</b> under Artifacts, then unzip it and install:',lb:'Get the .deb package',code:'See the code',req:'One installer for Windows 10 and 11, and as a trial for Windows 7 and 8. 29.7 MB, no administrator needed. Rather not install it? Take the zip for <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 and 11</a> or <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, and 32-bit</a>.',
 shot:'The chats in this picture are made up. Want to look around without an account? Run <code>walrust.exe --demo</code>.',
 mem:'Leave the RAM for everything else',times:'About 13 times lighter. Keep the rest for your tabs, games, or work.',how:'Memory while open and idle, on the same PC and with the same account of about 100,000 messages. Measured on December 27, 2026. <a href="https://github.com/bahyra26/walrust#memory">How it was measured</a>.',
 vs:'Compared with ZapFast',vsp:'<a href="https://github.com/crmne/zapfast">ZapFast</a> is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose ZapFast if you need group calls or several numbers. Choose Walrust if you use Windows and want it as light as possible.',vsn:'The two RAM figures come from different PCs, systems and methods, so this is not a direct contest. What is said about ZapFast comes from its own <a href="https://zapfast.rocks/benchmarks/">measurements</a> and <a href="https://zapfast.rocks/what-is-zapfast/">list of features</a>, read on December 27, 2026.',
@@ -399,7 +412,7 @@ s4:'Group permissions for admins',s4p:'Decide who may write and change the info,
 s5:'Choose microphone and camera',s5p:'Switch in the middle of a call. Video calls stay in sight in a small window.',
 s6:'Recordings you can see',s6p:'Sound waves while you record, and photos that slide like on your phone.',
 s7:'Several accounts',s7p:'Change accounts from your picture, and the window stays where it is. One account is active at a time.',
-s8:'A first Linux version',s8p:'For Debian, Ubuntu and the like. For now you <a href="https://github.com/bahyra26/walrust#linux-debian-ubuntu">build it yourself</a> from the source.',
+s8:'A first Linux version',s8p:'For Debian, Ubuntu and the like. See <a href="#linux">how to download and install it</a>.',
 s9:'See your phone being linked',s9p:'You can see how many chats have arrived before everything opens.',
 j1:'Fork it on GitHub',j1p:'Copy the code to your account, then to your PC.',
 j2:'Change the code',j2p:'Try it with made-up chats, without a WhatsApp account.',
