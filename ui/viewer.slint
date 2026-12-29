@@ -125,6 +125,19 @@ export component Viewer inherits Rectangle {
                     accessible-label: Bridge.viewer-caption == "" ? @tr("Foto") : Bridge.viewer-caption;
                 }
                 if Bridge.viewer-loading: Rectangle { width: 66px; height: 66px; border-radius: 33px; background: #00000070; Spinner { } }
+                // What a right click on the photo offers.
+                context := ActionMenu {
+                    x: 0px;
+                    y: 0px;
+                    rows: [
+                        { label: @tr("Salin gambar"), action: "copy", icon: Glyphs.copy },
+                        { label: @tr("Simpan ke Unduhan"), action: "keep-file", icon: Glyphs.save },
+                        { label: @tr("Simpan sebagai…"), action: "save-as", icon: Glyphs.save },
+                        { label: @tr("Teruskan"), action: "forward", icon: Glyphs.forward },
+                        { label: @tr("Edit"), action: "edit", icon: Glyphs.edit, hidden: !root.usable || !Bridge.viewer-editable },
+                    ];
+                    picked(action) => { root.do(action); }
+                }
                 // Drags a photo that is larger than the window; beside it, a click closes.
                 touch := TouchArea {
                     property <length> from-x;
@@ -133,6 +146,7 @@ export component Viewer inherits Rectangle {
                     property <bool> dragged;
                     mouse-cursor: root.zoom > 1 ? grab : default;
                     pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && root.message { context.show-at(self.mouse-x, self.mouse-y); }
                         if e.kind == PointerEventKind.down { self.from-x = root.pan-x; self.from-y = root.pan-y; self.dragged = false; }
                         if e.kind == PointerEventKind.up && root.held {
                             if abs(root.slide / 1px) > 70 { root.turn(root.slide < 0px); } else { root.held = false; root.slide = 0px; }

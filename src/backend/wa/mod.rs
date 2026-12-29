@@ -3137,12 +3137,19 @@ impl<'a> Engine<'a> {
         if target.chat == STATUS && change == Change::Revoke {
             return self.revoke_status(&m);
         }
+        let captioned =
+            matches!(change, Change::Edit { .. }) && matches!(m.kind, Kind::Image | Kind::Video);
+        let media = match captioned {
+            true => self.store.media(m.cursor.row)?.map(Box::new),
+            false => None,
+        };
         if let Ok(chat) = target.chat.parse() {
             self.job(Job::Change {
                 chat,
                 author: m.address.parse().ok().filter(|_| !target.from_me()),
                 target,
                 change,
+                media,
             });
         }
         Ok(())

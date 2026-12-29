@@ -1216,7 +1216,10 @@ pub fn message_rows<Tz: TimeZone>(
             .into(),
             // About as many letters fit into one line.
             file_lines: media.map_or(1, |f| 1 + i32::from(f.name.chars().count() > 31)),
-            can_edit: mine && m.kind == Kind::Text && !placeholder && m.status >= Status::Sent,
+            can_edit: mine
+                && matches!(m.kind, Kind::Text | Kind::Image | Kind::Video)
+                && !placeholder
+                && m.status >= Status::Sent,
             can_forward: !placeholder && !matches!(m.kind, Kind::Poll | Kind::Call),
             actionable: !m.revoked && !matches!(m.kind, Kind::Waiting | Kind::Call),
             forwarded: m.forwarded && !m.revoked,

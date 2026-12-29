@@ -49,6 +49,9 @@ pub enum Job {
         author: Option<Jid>,
         target: MessageKey,
         change: Change,
+        /// Of a photo or video whose caption is edited: it is sent along again, or the
+        /// message would turn into text.
+        media: Option<Box<Media>>,
     },
     Read {
         chat: String,
@@ -188,6 +191,7 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
             author,
             target,
             change,
+            media,
         } => {
             let id = MessageId::new(&target.id).map_err(|_| None)?;
             let to = MessageRef::new(&chat, id, author.as_ref(), author.is_none())
@@ -198,7 +202,13 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
                     t("Reaksi gagal dikirim. Coba lagi."),
                 ),
                 Change::Edit { body, mentions } => {
-                    let new = text_message(body.clone(), mentions.clone(), None, None);
+                    let new = match media {
+                        Some(m) => {
+                            let context = context(mentions.clone(), None, None);
+                            files::message(&m, body.clone(), context).ok_or(None)?
+                        }
+                        None => text_message(body.clone(), mentions.clone(), None, None),
+                    };
                     (
                         client.edit_message(EditRequest::new(to, new)).await.is_ok(),
                         t(

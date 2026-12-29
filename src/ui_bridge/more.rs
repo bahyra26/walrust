@@ -516,6 +516,8 @@ impl State {
             b.set_viewer_starred(m.starred);
             b.set_viewer_pinned(pinned);
             b.set_viewer_mine(m.key.from_me());
+            let sent = m.status >= crate::model::Status::Sent;
+            b.set_viewer_editable(m.key.from_me() && sent && !m.revoked);
             b.set_viewer_from(match m.key.from_me() {
                 true => t("Kamu").into(),
                 false => m.sender_name.as_str().into(),
@@ -544,6 +546,8 @@ impl State {
         }
         match action {
             "copy" => self.send(Command::CopyImage { row: m.cursor.row }),
+            "keep-file" => self.keep_files(std::slice::from_ref(&m)),
+            "save-as" => self.save_as(&m),
             "star" => {
                 self.send(Command::Star {
                     target,
@@ -569,7 +573,7 @@ impl State {
                 self.close_viewer();
                 self.start_forward(vec![target]);
             }
-            // The last two lead into the chat.
+            // The rest lead into the chat.
             _ => {
                 self.close_viewer();
                 self.bridge(|b| {
@@ -581,6 +585,8 @@ impl State {
                 }
                 if action == "reply" {
                     self.reply_to(&m);
+                } else if action == "edit" {
+                    self.edit(&m);
                 }
             }
         }
