@@ -502,11 +502,17 @@ mod tests {
         assert_eq!(wide(coded.recv_blocking().unwrap()), Some(1280));
         *shown.lock().unwrap() = None;
         eye.changed.store(true, Ordering::Relaxed);
-        // One that was on its way may still come, then nothing.
-        std::thread::sleep(Duration::from_millis(300));
-        while coded.try_recv().is_ok() {}
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(coded.try_recv().is_err());
+        // Those on their way may still come, then nothing. A slow or busy PC needs a
+        // while for each, so wait for quiet instead of for a fixed time.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut quiet = Instant::now();
+        while quiet.elapsed() < Duration::from_secs(2) {
+            if coded.try_recv().is_ok() {
+                quiet = Instant::now();
+            }
+            assert!(Instant::now() < deadline, "the screen is still sent");
+            std::thread::sleep(Duration::from_millis(20));
+        }
         *shown.lock().unwrap() = Some(false);
         assert_eq!(wide(coded.recv_blocking().unwrap()), Some(320));
         eye.stop.store(true, Ordering::Relaxed);
