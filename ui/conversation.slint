@@ -709,6 +709,47 @@ export component Bubble inherits Rectangle {
     }
 }
 
+// A bubble for each who is writing, under the last message and scrolling with it.
+component Typing inherits VerticalLayout {
+    for who in Bridge.typists: HorizontalLayout {
+        padding-left: 16px;
+        padding-bottom: 6px;
+        spacing: 8px;
+        alignment: start;
+        accessible-role: text;
+        accessible-label: who.name + " " + typed.text;
+        VerticalLayout { alignment: end; Avatar { width: 30px; height: 30px; chat: who.id; initials: who.initials; tint: who.tint; } }
+        Rectangle {
+            border-radius: 14px;
+            background: Theme.theirs;
+            width: inside.preferred-width;
+            height: inside.preferred-height;
+            inside := VerticalLayout {
+                padding: 8px;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 2px;
+                if who.name != "": Text { text: who.name; color: Theme.name-color(who.tint); font-size: 12.5px; font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    typed := Text { text: @tr("Sedang mengetik…"); color: Theme.muted; font-size: 13.5px; font-italic: true; vertical-alignment: center; }
+                    // Three dots, one after another.
+                    for n in 3: VerticalLayout {
+                        alignment: center;
+                        width: 5px;
+                        Rectangle {
+                            height: 5px;
+                            border-radius: 2.5px;
+                            background: Theme.muted;
+                            opacity: 0.3 + 0.7 * abs(sin((animation-tick() / 1200ms - n * 0.16) * 360deg));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 component MessageItem inherits Rectangle {
     in property <MessageRow> m;
     in property <int> row-index;
@@ -1170,54 +1211,25 @@ export component Conversation inherits Rectangle {
             changed visible-height => {
                 if root.following && Bridge.rows.length > 0 { root.scroll-to-end(); }
             }
-            for m[i] in Bridge.rows: MessageItem {
-                width: list.visible-width;
-                m: m;
-                row-index: i;
-                last: i == Bridge.rows.length - 1;
-                top: list.absolute-position.y;
-                bottom: list.absolute-position.y + list.height;
-                covered: root.covered;
-                ask-revoke(r) => { root.ask-revoke(r); }
-                copy-text(t) => { root.copy-text(t); }
+            // Someone beginning to write makes the list longer: stay at its end.
+            property <int> writing: Bridge.typists.length;
+            changed writing => {
+                if root.following && Bridge.rows.length > 0 { root.scroll-to-end(); }
             }
-        }
-        // A bubble for each who is writing, under the last message.
-        for who in Bridge.typists: HorizontalLayout {
-            padding-left: 16px;
-            padding-bottom: 6px;
-            spacing: 8px;
-            alignment: start;
-            accessible-role: text;
-            accessible-label: who.name + " " + typed.text;
-            VerticalLayout { alignment: end; Avatar { width: 30px; height: 30px; chat: who.id; initials: who.initials; tint: who.tint; } }
-            Rectangle {
-                border-radius: 14px;
-                background: Theme.theirs;
-                width: inside.preferred-width;
-                height: inside.preferred-height;
-                inside := VerticalLayout {
-                    padding: 8px;
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 2px;
-                    if who.name != "": Text { text: who.name; color: Theme.name-color(who.tint); font-size: 12.5px; font-weight: 600; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        typed := Text { text: @tr("Sedang mengetik…"); color: Theme.muted; font-size: 13.5px; font-italic: true; vertical-alignment: center; }
-                        // Three dots, one after another.
-                        for n in 3: VerticalLayout {
-                            alignment: center;
-                            width: 5px;
-                            Rectangle {
-                                height: 5px;
-                                border-radius: 2.5px;
-                                background: Theme.muted;
-                                opacity: 0.3 + 0.7 * abs(sin((animation-tick() / 1200ms - n * 0.16) * 360deg));
-                            }
-                        }
-                    }
+            for m[i] in Bridge.rows: VerticalLayout {
+                width: list.visible-width;
+                MessageItem {
+                    width: list.visible-width;
+                    m: m;
+                    row-index: i;
+                    last: i == Bridge.rows.length - 1;
+                    top: list.absolute-position.y;
+                    bottom: list.absolute-position.y + list.height;
+                    covered: root.covered;
+                    ask-revoke(r) => { root.ask-revoke(r); }
+                    copy-text(t) => { root.copy-text(t); }
                 }
+                if i == Bridge.rows.length - 1 && Bridge.typists.length > 0: Typing { }
             }
         }
         composer := Composer { visible: !root.closed; max-height: root.closed ? 0px : 1000px; }
