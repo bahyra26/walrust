@@ -18,7 +18,7 @@ WhatsApp Desktop runs the WhatsApp website inside a browser engine. Walrust draw
 
 Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, counting every child process. The account has about 100,000 messages, and Walrust had been opened 11 minutes before, used, and then left alone for a few minutes. Your numbers will differ.
 
-With the sample chats of `--demo`, 0.7.2 uses 12.1 MB, about the same as 0.7.1 with 12.0 MB (median of 3 starts, 28 December 2026).
+With the sample chats of `--demo`, 0.7.2 uses 13.4 MB, about the same as 0.7.1 with 13.2 MB (private memory, median of 3 starts side by side, 29 December 2026).
 
 **In use it takes more:** 108 to 138 MB (committed) with the same account while chats, photos and stickers were being opened. Pictures are kept for a while so that scrolling stays smooth. One minute after you leave the window most of that goes back to Windows: in this test it fell from 122 to 39 MB.
 
@@ -50,8 +50,6 @@ The two RAM figures come from different PCs, systems and ways of counting, so th
 
 ## What is new in 0.7.2
 
-These are in the code already, but **not in the download yet**. To try them, [build Walrust yourself](#build-on-windows).
-
 - Link your phone with its number and a code, if scanning the QR code does not work
 - Finds its way back sooner after a long time offline or a broken network, and says why there is no connection
 - Mention everyone with `@all`, see who mentioned you in the chat list, and jump to those messages
@@ -61,8 +59,8 @@ These are in the code already, but **not in the download yet**. To try them, [bu
 - A video call stays in sight in a small window above other apps
 - Sound waves while you record, with a warning if the microphone hears nothing
 - Slide from one photo to the next, by dragging or on the touchpad
-- A page while your chats are loading, with the progress of the history from your phone
-- Several accounts, one at a time: change between them from your picture at the bottom left. Only the one in use gets messages
+- After linking your phone you see how many chats have arrived, until all of them are there
+- Several accounts, one at a time: change between them from your picture at the bottom left, and the window stays where it is. Only the one in use gets messages
 - The groups of a community are folded under it in the chat list
 - Find a status by name and react to one with an emoji; photos, videos and voice in channels
 - Type `:smile` for an emoji, copy a picture, and hear a short sound for new messages (it can be turned off)
