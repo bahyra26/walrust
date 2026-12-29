@@ -104,18 +104,19 @@ const WALLS: [[u8; 3]; 5] = [
 
 /// A call with so many others. Some have no camera, and the last two are not there.
 fn crowd(count: usize, video: bool) -> Call {
+    let presence = |i: usize| match i {
+        _ if count > 3 && i + 1 == count => Presence::Away,
+        _ if count > 3 && i + 2 == count => Presence::Ringing,
+        _ => Presence::Here,
+    };
     let one = |i: usize| Caller {
         id: format!("{i}@lid"),
         person: format!("{i}@lid"),
         name: NAMES[i].into(),
-        presence: match i {
-            _ if count > 3 && i + 1 == count => Presence::Away,
-            _ if count > 3 && i + 2 == count => Presence::Ringing,
-            _ => Presence::Here,
-        },
-        muted: i % 4 == 1,
+        presence: presence(i),
+        muted: i % 4 == 3,
         hand: i == 2,
-        sees: video && i % 5 != 3,
+        sees: video && i % 5 != 3 && matches!(presence(i), Presence::Here),
         reaction: if i == 0 { "👍".into() } else { String::new() },
         volume: 100,
         ..Caller::default()
