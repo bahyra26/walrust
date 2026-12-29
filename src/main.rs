@@ -12,10 +12,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let demo = std::env::args().any(|a| a == "--demo");
     let hidden = std::env::args().any(|a| a == walrust::autostart::HIDDEN);
     let updated = std::env::args().any(|a| a == UPDATED);
-    if !demo && !updated && single::show_running() {
+    // Opens another account, in the place of the Walrust before.
+    let moved = ui_bridge::Move::told(std::env::args().skip(1)).filter(|_| !demo);
+    if !demo && !updated && moved.is_none() && single::show_running() {
         return Ok(());
     }
-    if !demo {
+    if !demo && moved.is_none() {
         update::tidy();
         // Left behind if the last run did not end by itself.
         media::forget_pasted();
@@ -23,10 +25,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let backend: Box<dyn Backend> = if demo {
         Box::new(DemoBackend::new(700)?)
     } else {
-        let data = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?;
-        Box::new(WaBackend::new(PathBuf::from(data).join("Walrust")))
+        let folder = walrust::accounts::start(data_folder()?.join("Walrust"));
+        let look = moved.and_then(|m| m.first_look());
+        Box::new(WaBackend::new(folder).looking_like(look))
     };
     let app = ui_bridge::start(backend, true)?;
+    if let Some(moved) = moved {
+        app.arrive_like(moved);
+    }
     if !demo {
         single::listen(app.shower());
     }
@@ -45,4 +51,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .spawn()?;
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn data_folder() -> Result<PathBuf, &'static str> {
+    let data = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?;
+    Ok(data.into())
+}
+
+#[cfg(target_os = "linux")]
+fn data_folder() -> Result<PathBuf, &'static str> {
+    let set = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+    set.filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
+        .ok_or("HOME is not set")
 }

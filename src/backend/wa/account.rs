@@ -1,8 +1,8 @@
 //! Our own profile, who may see it, and the people we blocked.
 use super::{Engine, From, Result, ingest};
 use crate::model::{Audience, Mention, PrivacyItem, UiUpdate};
-use whatsapp_rust::Jid;
 use whatsapp_rust::wacore::iq::privacy::{PrivacyCategory, PrivacyValue};
+use whatsapp_rust::{Jid, PushNameOutcome};
 
 const FAILED: &str = "WhatsApp belum menerima perubahan ini. Coba lagi.";
 
@@ -65,6 +65,26 @@ impl Engine<'_> {
         });
     }
 
+    /// Our about and username. Neither is told by itself when the connection begins.
+    pub fn load_profile(&self) {
+        self.ask(|client| async move {
+            let own = client.pn()?.to_non_ad();
+            let (contacts, mex) = (client.contacts(), client.mex());
+            let (people, username) = tokio::join!(
+                contacts.get_user_info(std::slice::from_ref(&own)),
+                mex.get_username(),
+            );
+            let me = people.ok().and_then(|all| all.into_values().next());
+            Some(From::Profile {
+                about: me.map(|me| me.status.unwrap_or_default()),
+                // Empty when there is none; unknown when it could not be asked.
+                username: username
+                    .ok()
+                    .map(|u| u.and_then(|u| u.username).unwrap_or_default()),
+            })
+        });
+    }
+
     pub fn show_account(&self, a: Account) -> Result<()> {
         let blocked = a.blocked.iter().map(|jid| {
             let address = self.store.canonical(&ingest::id(jid))?;
@@ -102,7 +122,14 @@ impl Engine<'_> {
         if self.connected_or_error() {
             self.ask(|client| async move {
                 Some(match client.profile().set_push_name(&name).await {
-                    Ok(_) => From::Named(name),
+                    Ok(outcome) => {
+                        // The phone learns of it on another way, which may not be ready yet.
+                        if matches!(outcome, PushNameOutcome::SyncPending { .. }) {
+                            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                            let _ = client.profile().sync_push_name(&name).await;
+                        }
+                        From::Named(name)
+                    }
                     Err(_) => From::Problem(FAILED.into()),
                 })
             });

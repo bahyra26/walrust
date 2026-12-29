@@ -532,6 +532,10 @@ impl Ingest<'_> {
                     expires_at,
                     media,
                 })?;
+                if context.is_some_and(to_status) {
+                    self.store
+                        .mark_status_reply(&key(from.sender.clone(), message_id))?;
+                }
                 if new && !from.sender.is_empty() && kind != Kind::Waiting {
                     let key = key(from.sender.clone(), message_id);
                     self.effects.arrived.push(key);
@@ -762,6 +766,9 @@ impl Ingest<'_> {
                 .filter(|m| !m.is_view_once())
                 .and_then(|m| files::describe(m.get_base_message())),
         })?;
+        if context.is_some_and(to_status) {
+            self.store.mark_status_reply(&key)?;
+        }
         if m.message_stub_type == Some(StubType::REVOKE) {
             self.store.revoke_message(&key)?;
         }
@@ -863,4 +870,8 @@ impl Ingest<'_> {
         }
         Ok(())
     }
+}
+/// Whether a message answers a status.
+fn to_status(context: &wa::ContextInfo) -> bool {
+    context.remote_jid.as_deref() == Some(crate::model::STATUS)
 }

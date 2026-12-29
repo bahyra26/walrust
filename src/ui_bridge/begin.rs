@@ -1,25 +1,34 @@
 //! What is shown before the chats: opening the data, linking a phone, and its history.
 use super::*;
 use crate::lang::t;
-use crate::model::Trouble;
+use crate::model::{HistoryPart, Trouble};
 use std::time::{Duration, Instant};
 
 /// The first screen stays at least this long, or it would only flash.
 const SHOWN: Duration = Duration::from_millis(1000);
-/// The phone sends its history in parts. Nothing for this long means that was the last.
-const QUIET: Duration = Duration::from_secs(20);
+/// The phone sends its history in parts. Nothing for this long means that was the last;
+/// if another one comes after all, it is stored while the chats are shown already.
+const QUIET: Duration = Duration::from_secs(12);
 /// It may take a while to put the first part together.
 const FIRST: Duration = Duration::from_secs(90);
 /// After this the user may go on without the rest.
 const LONG: Duration = Duration::from_secs(6);
+/// Enough for the bar to become full, and to be seen like that for half a second.
+const FULL: Duration = Duration::from_millis(900);
 
 /// How the history of a phone that was just linked comes along.
 #[derive(Clone, Copy, Debug)]
 struct Sync {
     began: Instant,
-    /// When the last part came.
+    /// When something last came.
     last: Option<Instant>,
+    /// Those that are stored.
+    chats: u32,
+    /// 0 while the phone does not say.
     percent: u32,
+    complete: bool,
+    /// Since when the bar is full.
+    full: Option<Instant>,
 }
 
 impl Sync {
@@ -27,18 +36,23 @@ impl Sync {
         Self {
             began: now,
             last: None,
+            chats: 0,
             percent: 0,
+            complete: false,
+            full: None,
         }
     }
 
     /// The parts are not always in order, and the bar does not go back.
-    fn part(&mut self, now: Instant, percent: Option<u32>) {
+    fn part(&mut self, now: Instant, part: HistoryPart) {
         self.last = Some(now);
-        self.percent = self.percent.max(percent.unwrap_or(0).min(100));
+        self.chats = self.chats.max(part.chats);
+        self.percent = self.percent.max(part.percent.unwrap_or(0).min(100));
+        self.complete |= part.last;
     }
 
     fn is_over(&self, now: Instant) -> bool {
-        self.percent >= 100
+        self.complete
             || match self.last {
                 Some(last) => now - last >= QUIET,
                 None => now - self.began >= FIRST,
@@ -48,6 +62,8 @@ impl Sync {
 
 pub(super) struct Begin {
     since: Instant,
+    /// How long this screen stays at least.
+    shown: Duration,
     /// The chats are there to be shown.
     chats: bool,
     over: bool,
@@ -59,11 +75,17 @@ impl Begin {
     pub(super) fn new() -> Self {
         Self {
             since: Instant::now(),
+            shown: SHOWN,
             chats: false,
             over: false,
             sync: None,
             timer: slint::Timer::default(),
         }
+    }
+
+    /// Nobody sees it, so it does not have to stay.
+    pub(super) fn at_once(&mut self) {
+        self.shown = Duration::ZERO;
     }
 }
 
@@ -101,7 +123,7 @@ impl State {
         if !std::mem::replace(&mut self.begin.chats, true) {
             self.bridge(|b| b.set_not_started("".into()));
             let queue = self.queue.clone();
-            let left = SHOWN.saturating_sub(self.begin.since.elapsed());
+            let left = self.begin.shown.saturating_sub(self.begin.since.elapsed());
             slint::Timer::single_shot(left, move || queue.send(UiUpdate::Tick));
         }
     }
@@ -112,14 +134,27 @@ impl State {
             return;
         }
         let now = Instant::now();
-        match self.begin.sync {
-            Some(sync) if !sync.is_over(now) => self.bridge(|b| {
-                b.set_sync_percent(sync.percent as i32);
-                b.set_sync_long(now - sync.began >= LONG);
-            }),
-            None if now - self.begin.since < SHOWN => {}
-            _ => self.now_ready(),
+        let Some(sync) = &mut self.begin.sync else {
+            if now - self.begin.since >= self.begin.shown {
+                self.now_ready();
+            }
+            return;
+        };
+        if sync.full.is_none() && sync.is_over(now) {
+            sync.full = Some(now);
+            let queue = self.queue.clone();
+            slint::Timer::single_shot(FULL, move || queue.send(UiUpdate::Tick));
         }
+        let sync = *sync;
+        if sync.full.is_some_and(|since| now - since >= FULL) {
+            return self.now_ready();
+        }
+        self.bridge(|b| {
+            b.set_sync_chats(sync.chats as i32);
+            b.set_sync_percent(sync.percent as i32);
+            b.set_sync_full(sync.full.is_some());
+            b.set_sync_long(now - sync.began >= LONG);
+        });
     }
 
     pub(super) fn now_ready(&mut self) {
@@ -133,20 +168,30 @@ impl State {
         if !self.guard.locked {
             self.focus_back();
         }
+        // The first code for the phone is awaited too, instead of showing that there is none.
+        if !self.logged_out {
+            self.arrive();
+        }
     }
 
     pub(super) fn not_started(&mut self, why: &str) {
         match self.begin.chats {
             true => self.error(why),
-            false => self.bridge(|b| b.set_not_started(why.into())),
+            false => {
+                self.bridge(|b| b.set_not_started(why.into()));
+                self.arrive();
+            }
         }
     }
 
-    pub(super) fn no_code(&self, why: Option<Trouble>) {
+    pub(super) fn no_code(&mut self, why: Option<Trouble>) {
         self.bridge(|b| {
             b.set_has_qr(false);
             b.set_qr_trouble(why.map(trouble).unwrap_or_default().into());
         });
+        if why.is_some() {
+            self.arrive();
+        }
     }
 
     pub(super) fn link_number(&self, number: &str) {
@@ -180,10 +225,13 @@ impl State {
     /// The phone accepted this PC: its history comes before the chats are shown.
     pub(super) fn linked(&mut self) {
         self.link_code_failed("");
+        self.logged_out = false;
         self.begin.over = false;
         self.begin.sync = Some(Sync::new(Instant::now()));
         self.bridge(|b| {
+            b.set_sync_chats(0);
             b.set_sync_percent(0);
+            b.set_sync_full(false);
             b.set_sync_long(false);
             b.set_syncing(true);
             b.set_ready(false);
@@ -195,9 +243,9 @@ impl State {
         timer.start(slint::TimerMode::Repeated, every, ask);
     }
 
-    pub(super) fn history_told(&mut self, percent: Option<u32>) {
+    pub(super) fn history_told(&mut self, part: HistoryPart) {
         if let Some(sync) = &mut self.begin.sync {
-            sync.part(Instant::now(), percent);
+            sync.part(Instant::now(), part);
             self.look_ready();
         }
     }
@@ -217,14 +265,19 @@ mod tests {
     fn the_history_is_over_when_all_is_there_or_nothing_more_comes() {
         let start = Instant::now();
         let after = |s: u64| start + Duration::from_secs(s);
+        let part = |chats, percent, last| HistoryPart {
+            chats,
+            percent,
+            last,
+        };
         let mut sync = Sync::new(start);
         assert!(!sync.is_over(after(60)) && sync.is_over(after(90)));
-        sync.part(after(70), Some(40));
-        sync.part(after(80), None);
-        sync.part(after(85), Some(12));
-        assert_eq!(sync.percent, 40, "it does not go back");
-        assert!(!sync.is_over(after(100)) && sync.is_over(after(105)));
-        sync.part(after(100), Some(100));
-        assert!(sync.is_over(after(100)));
+        sync.part(after(70), part(3, Some(40), false));
+        sync.part(after(80), part(9, None, false));
+        sync.part(after(85), part(8, Some(12), false));
+        assert_eq!((sync.percent, sync.chats), (40, 9), "it does not go back");
+        assert!(!sync.is_over(after(96)) && sync.is_over(after(97)));
+        sync.part(after(96), part(9, Some(100), true));
+        assert!(sync.is_over(after(96)));
     }
 }

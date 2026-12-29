@@ -80,8 +80,16 @@ impl Engine<'_> {
         }
         let source = media.source.clone();
         if on {
+            let file = media::duplicate(&self.folder, &media).unwrap_or_default();
+            // What a channel holds has no key to send it by; the copy here is uploaded.
+            let from = self.store.message_at(row)?;
+            let open = from.is_some_and(|m| m.key.chat.ends_with("@newsletter"));
             let own = Media {
-                file: media::duplicate(&self.folder, &media).unwrap_or_default(),
+                source: match open && !file.is_empty() {
+                    true => vec![],
+                    false => media.source.clone(),
+                },
+                file,
                 sticker: Sticker {
                     sound: self.copy_sound(&media),
                     ..media.sticker.clone()
@@ -171,7 +179,8 @@ impl Engine<'_> {
         else {
             return Ok(());
         };
-        let old = self.server_now() - from.cursor.timestamp > FILE_KEPT;
+        let old = self.server_now() - from.cursor.timestamp > FILE_KEPT
+            || from.key.chat.ends_with("@newsletter");
         let mut media = Media {
             file: String::new(),
             ..sticker.clone()

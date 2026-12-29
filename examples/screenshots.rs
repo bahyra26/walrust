@@ -6,7 +6,8 @@ use slint::{
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use walrust::{backend::demo::DemoBackend, model::UiUpdate, ui_bridge, ui_bridge::ui::*};
+use walrust::{backend::demo::DemoBackend, model::HistoryPart, model::UiUpdate};
+use walrust::{ui_bridge, ui_bridge::ui::*};
 
 fn save(w: &AppWindow, path: PathBuf) {
     save_picture(&w.window().take_snapshot().expect("snapshot"), path);
@@ -70,6 +71,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .nth(1)
             .ok_or("usage: screenshots <folder>")?,
     );
+    // Two accounts, one of them without a photo. The demo itself has none.
+    let accounts = walrust::accounts::start(dir.join("accounts"));
+    for (folder, name, number) in [
+        (accounts.clone(), "Kamu", "+62 812-0000-0000"),
+        (accounts.join("account-1"), "Toko Kue", "+62 813-0000-0000"),
+    ] {
+        std::fs::create_dir_all(&folder)?;
+        walrust::accounts::remember(&folder, |card| {
+            (card.name, card.number) = (name.into(), number.into());
+        });
+    }
     let app = ui_bridge::start(Box::new(DemoBackend::new(700)?), false)?;
     let make_sticker = app.sticker_for_test();
     let rest = app.rest_for_test();
@@ -245,8 +257,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 assert!(!b.get_forwarding(), "the button forwards");
             }
             14 => {
-                // Below the pinned one.
-                b.invoke_open_chat(b.get_chats().row_data(1).unwrap().id);
+                // Below the pinned one. A community only folds its groups in and out.
+                let chats = b.get_chats();
+                let second = chats.iter().filter(|c| !c.roof).nth(1).unwrap();
+                b.invoke_open_chat(second.id);
             }
             15 => {
                 assert!(last(&b).contains("Hai @Dina siap?"));
@@ -952,7 +966,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             157 => {
                 let first = b.get_chats().row_data(0).unwrap();
-                assert!(first.roof && b.get_chats().row_count() == 3);
+                assert!(first.roof && first.folded && b.get_chats().row_count() == 1);
+                b.invoke_toggle_community(first.id.clone());
+                assert_eq!(b.get_chats().row_count(), 3, "its groups are under it");
+                save(&w, dir.join("60-community-tree.ppm"));
                 b.invoke_open_community(first.id);
             }
             158 => {
@@ -1284,11 +1301,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 assert!(b.get_peek_open());
                 b.invoke_hover_chat("demo-3".into(), false, 0.);
                 assert!(!b.get_peek_open());
-                // Alt and a click on a chat in the list.
+                // Alt and a click on a chat in the list, below the community.
                 let alt: slint::SharedString = slint::platform::Key::Alt.into();
                 let press = WindowEvent::KeyPressed { text: alt.clone() };
                 w.window().dispatch_event(press);
-                click(&w, 250., 420.);
+                click(&w, 250., 470.);
                 w.window()
                     .dispatch_event(WindowEvent::KeyReleased { text: alt });
                 assert!(b.get_peek_pinned(), "opened to stay");
@@ -1615,7 +1632,112 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 assert!(mini().is_none(), "the large window is back");
                 b.invoke_end_call();
             }
-            424 | 425 | 427 | 432 | 436 | 438 => {}
+            440 => {
+                let height = w.window().size().height as f32 / w.window().scale_factor();
+                click(&w, 32., height - 30.);
+            }
+            441 => {
+                let rows = b.get_account_menu();
+                let offered: Vec<_> = rows.iter().map(|r| r.action).collect();
+                assert_eq!(offered, ["profile", "", "switch:1", "add"]);
+                save(&w, dir.join("430-accounts.ppm"));
+                type_text(&w, "\u{1b}");
+                b.invoke_open_settings();
+                b.set_settings_page(0);
+            }
+            442 => {
+                save(&w, dir.join("431-profile.ppm"));
+                b.set_settings_page(8);
+            }
+            443 => {
+                save(&w, dir.join("432-about.ppm"));
+                b.set_settings_page(4);
+            }
+            444 => {
+                save(&w, dir.join("433-notifications.ppm"));
+                b.invoke_close_settings();
+                b.invoke_open_chat("demo-1".into());
+            }
+            445 => {
+                // Over the whole height: next to a bubble it replies, on its words it does not.
+                let size = w.window().size().to_logical(w.window().scale_factor());
+                let replies = |x: f32| {
+                    let mut found = 0;
+                    for y in (100..size.height as i32 - 90).step_by(6) {
+                        ui_bridge::double_click(&b, LogicalPosition::new(x, y as f32));
+                        slint::platform::update_timers_and_animations();
+                        found += i32::from(b.get_mode() == ComposerMode::Reply);
+                        b.invoke_cancel_mode();
+                    }
+                    found
+                };
+                println!(
+                    "double click: {} beside, {} on the left",
+                    replies(size.width - 8.),
+                    replies(430.)
+                );
+            }
+            446 => b.set_connection(walrust::ui_bridge::ui::Connection::LoggedOut),
+            447 => {
+                save(&w, dir.join("434-login-accounts.ppm"));
+                tell(UiUpdate::Linked);
+                b.set_connection(walrust::ui_bridge::ui::Connection::Connecting);
+            }
+            448 => {
+                assert!(b.get_syncing() && !b.get_ready());
+                save(&w, dir.join("435-history-waits.ppm"));
+                tell(UiUpdate::History(HistoryPart {
+                    chats: 48,
+                    ..Default::default()
+                }));
+            }
+            449 => {
+                save(&w, dir.join("436-history-chats.ppm"));
+                tell(UiUpdate::History(HistoryPart {
+                    chats: 120,
+                    percent: Some(62),
+                    last: false,
+                }));
+            }
+            451 => {
+                save(&w, dir.join("437-history-percent.ppm"));
+                w.global::<Palette>().set_color_scheme(ColorScheme::Light);
+                tell(UiUpdate::History(HistoryPart {
+                    chats: 163,
+                    percent: Some(100),
+                    last: true,
+                }));
+                // It is full for less than a step.
+                let (w, dir) = (w.as_weak(), dir.clone());
+                Timer::single_shot(Duration::from_millis(600), move || {
+                    save(&w.unwrap(), dir.join("438-history-full.ppm"));
+                });
+            }
+            454 => {
+                assert!(b.get_ready() && !b.get_syncing(), "all is there");
+                b.set_moving_name("Toko Kue Bu Sri".into());
+                b.set_moving_photo(b.get_accounts().iter().next().expect("account").photo);
+                b.set_moving(true);
+            }
+            455 => {
+                save(&w, dir.join("439-moving.ppm"));
+                w.global::<Palette>().set_color_scheme(ColorScheme::Dark);
+                w.window().set_size(LogicalSize::new(400., 640.));
+                b.set_moving_name("".into());
+                b.set_moving_photo(Default::default());
+            }
+            456 => {
+                save(&w, dir.join("440-moving-new.ppm"));
+                slint::select_bundled_translation("en").expect("English");
+            }
+            457 => {
+                save(&w, dir.join("441-moving-english.ppm"));
+                slint::select_bundled_translation("es").expect("Spanish");
+                b.set_moving(false);
+                tell(UiUpdate::Linked);
+            }
+            459 => save(&w, dir.join("442-history-spanish.ppm")),
+            424 | 425 | 427 | 432 | 436 | 438 | 450 | 452 | 453 | 458 => {}
             _ => slint::quit_event_loop().expect("event loop is running"),
         }
         if began.elapsed() > Duration::from_millis(900) {

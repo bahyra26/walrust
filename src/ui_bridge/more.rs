@@ -3,7 +3,7 @@
 use super::connect::person_row;
 use super::updates::replace;
 use super::*;
-use crate::lang::t;
+use crate::lang::{here, t};
 use crate::model::{Kind, Meeting, Outcome, PastCall, Place, Spot};
 use crate::say;
 use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
@@ -102,7 +102,10 @@ impl State {
         self.player = None;
         self.recorder = Recorder::start(self.settings.mic);
         if self.recorder.is_none() {
-            self.error("Mikrofon tidak bisa dipakai. Cek izin mikrofon di Pengaturan Windows.");
+            self.error(here(
+                t("Mikrofon tidak bisa dipakai. Cek izin mikrofon di Pengaturan Windows."),
+                t("Mikrofon tidak bisa dipakai. Cek pengaturan suara sistem."),
+            ));
         }
         self.show_playing();
     }
@@ -522,6 +525,7 @@ impl State {
             });
         }
         match action {
+            "copy" => self.send(Command::CopyImage { row: m.cursor.row }),
             "star" => {
                 self.send(Command::Star {
                     target,

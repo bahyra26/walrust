@@ -39,6 +39,14 @@ fn is_newer(found: &str, than: &str) -> bool {
 
 /// The newest version, or `None` if this is it. Waits for the answer.
 pub fn look() -> Result<Option<Release>, String> {
+    // The releases hold the program for Windows only, and a package is the business of
+    // apt. Nothing is asked.
+    if cfg!(target_os = "linux") {
+        return Err(t(
+            "Versi Linux diperbarui dengan memasang paket .deb atau AppImage yang baru.",
+        )
+        .into());
+    }
     let offline = || t("GitHub tidak bisa dihubungi. Cek internetmu, lalu coba lagi.").to_string();
     let mut answer = agent(0, Duration::from_secs(20))
         .get(LATEST)

@@ -1,11 +1,12 @@
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Theme, Icon, IconButton, TextButton, Avatar, Spinner, Fine } from "theme.slint";
-import { EmojiPanel } from "emoji.slint";
+import { Theme, Icon, IconButton, TextButton, Avatar, Spinner, Fine, Field } from "theme.slint";
+import { EmojiPanel, CodeBar } from "emoji.slint";
 import { Bridge, StoryRow, PictureView } from "bridge.slint";
 import { ActionMenu, Glyphs } from "menu.slint";
 
 global Shapes {
     out property <string> close: "M 6 6 L 18 18 M 18 6 L 6 18";
+    out property <string> heart: "M 12 20 C 6.5 15.8 3 12.8 3 9 A 4.6 4.6 0 0 1 12 6.8 A 4.6 4.6 0 0 1 21 9 C 21 12.8 17.5 15.8 12 20 Z";
     out property <string> pencil: "M 4.5 19.5 L 5.3 15.6 L 15.8 5.1 A 1.8 1.8 0 0 1 18.9 8.2 L 8.4 18.7 Z M 13.8 7.1 L 16.9 10.2";
     out property <string> camera: "M 4 8 H 7.5 L 9 5.5 H 15 L 16.5 8 H 20 V 18.5 H 4 Z M 12 9.8 A 3.3 3.3 0 1 0 12 16.4 A 3.3 3.3 0 1 0 12 9.8";
     out property <string> send: "M 5 12 L 4 5 L 20.5 12 L 4 19 L 5 12 L 12 12";
@@ -60,6 +61,51 @@ component Round inherits Rectangle {
     touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
     if root.icon != "": Icon { width: 22px; height: 22px; commands: root.icon; stroke: root.ink; }
     @children
+}
+
+// The heart of an update: filled once given, and it jumps when it changes.
+component Like inherits Rectangle {
+    in property <bool> on;
+    // Another reaction than the heart is shown as itself.
+    in property <string> other;
+    callback toggled();
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    background: touch.has-hover ? #00000080 : #000000a0;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: white;
+    accessible-role: button;
+    accessible-label: @tr("Suka status");
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.toggled(); }
+    forward-focus: focus;
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.toggled(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+    if root.other != "": Text { text: root.other; font-size: 26px; accessible-role: none; }
+    if root.other == "": Path {
+        property <length> size: touch.pressed ? 20px : root.on ? 28px : 24px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: self.size;
+        height: self.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.on ? #ff3b5c : transparent;
+        stroke: root.on ? #ff3b5c : white;
+        stroke-width: 1.8px;
+        commands: Shapes.heart;
+        accessible-role: none;
+        animate size { duration: 260ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate fill, stroke { duration: 180ms; }
+    }
 }
 
 // A photo with a ring that has a part for every update.
@@ -128,6 +174,8 @@ export component StatusList inherits Rectangle {
     background: Theme.panel;
     property <int> fresh: Bridge.stories-new.length;
     property <int> old: Bridge.stories-seen.length;
+    // Whose status is looked for. A heading goes while searching finds nobody under it.
+    property <string> query;
     TouchArea { }
     VerticalLayout {
         HorizontalLayout {
@@ -170,6 +218,12 @@ export component StatusList inherits Rectangle {
                 }
             }
         }
+        if root.fresh + root.old > 0: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 6px;
+            Field { hint: @tr("Cari status"); text <=> root.query; }
+        }
         if root.fresh + root.old == 0: Text {
             vertical-stretch: 1;
             text: @tr("Belum ada status dari kontakmu.\nStatus baru muncul di sini selama 24 jam.");
@@ -183,10 +237,14 @@ export component StatusList inherits Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
                 alignment: start;
-                if root.fresh > 0: Rectangle { height: 40px; Title { x: 20px; text: @tr("Terbaru"); } }
-                for p in Bridge.stories-new: Person { of: p; opened => { Bridge.open-story(p.id); } }
-                if root.old > 0: Rectangle { height: 40px; Title { x: 20px; text: @tr("Dilihat"); } }
-                for p in Bridge.stories-seen: Person { of: p; opened => { Bridge.open-story(p.id); } }
+                if root.fresh > 0 && root.query == "": Rectangle { height: 40px; Title { x: 20px; text: @tr("Terbaru"); } }
+                for p in Bridge.stories-new: VerticalLayout {
+                    if Bridge.story-matches(p.name, root.query): Person { of: p; opened => { Bridge.open-story(p.id); } }
+                }
+                if root.old > 0 && root.query == "": Rectangle { height: 40px; Title { x: 20px; text: @tr("Dilihat"); } }
+                for p in Bridge.stories-seen: VerticalLayout {
+                    if Bridge.story-matches(p.name, root.query): Person { of: p; opened => { Bridge.open-story(p.id); } }
+                }
             }
         }
     }
@@ -376,13 +434,24 @@ export component StatusViewer inherits Rectangle {
     property <bool> show-views;
     property <float> done;
     // Nothing runs on while it loads, or while someone is writing.
-    property <bool> waits: root.held || root.show-views || reply-text != "" || Bridge.error != "" || (root.has-picture && root.small.state == 0);
+    property <bool> waits: root.choosing || root.held || root.show-views || reply-text != "" || Bridge.error != "" || (root.has-picture && root.small.state == 0);
     in-out property <string> reply-text;
+    property <int> reply-text-cursor;
     property <bool> writing;
+    property <bool> burst;
+    property <string> burst-emoji;
+    // The reactions were asked for with their button.
+    property <bool> choosing;
+    property <[string]> codes;
+    function react(emoji: string) {
+        if Bridge.story.reaction != emoji { root.burst-emoji = emoji; root.burst = true; }
+        root.choosing = false;
+        Bridge.story-react(emoji);
+    }
     property <duration> lasts: Bridge.story.kind == 0 ? 6s : 8s;
     // It takes as long as it is itself.
     property <bool> plays: Bridge.story.kind == 3 || Bridge.story.kind == 4;
-    property <bool> stands: root.held || root.show-views || reply-text != "" || Bridge.error != "";
+    property <bool> stands: root.choosing || root.held || root.show-views || reply-text != "" || Bridge.error != "";
     changed stands => { Bridge.story-hold(root.stands); }
     // An upright card in the middle, as on a phone; a narrow window is one itself.
     property <bool> carded: root.width >= 620px;
@@ -391,7 +460,7 @@ export component StatusViewer inherits Rectangle {
     background: #0e0f10;
     accessible-role: groupbox;
     accessible-label: @tr("Status ") + Bridge.story.name;
-    function step(delta: int) { root.done = 0; root.show-views = false; Bridge.story-step(delta); }
+    function step(delta: int) { root.done = 0; root.show-views = false; root.choosing = false; Bridge.story-step(delta); }
     property <int> shown: Bridge.story.media-id;
     changed shown => { root.done = 0; }
     init => { keys.focus(); Bridge.story-hold(false); }
@@ -541,24 +610,42 @@ export component StatusViewer inherits Rectangle {
             if Bridge.story.state == -1: TextButton { label: @tr("Coba lagi"); clicked => { Bridge.story-retry(); } }
             if Bridge.story.state != 0: Round { label: @tr("Hapus status"); icon: Shapes.bin; fill: #00000050; clicked => { Bridge.story-delete(); } }
         }
-        // Quick answers, once somebody wants to answer.
-        if !Bridge.story.mine && root.writing && root.reply-text == "": Rectangle {
+        // Reactions, asked for or while somebody is about to answer.
+        if !Bridge.story.mine && (root.choosing || (root.writing && root.reply-text == "")): Rectangle {
             y: parent.height - 130px;
-            width: 6 * 46px + 16px;
+            width: min(8 * 44px + 16px, parent.width - 16px);
             height: 52px;
             border-radius: 26px;
             background: #000000c0;
-            for e[i] in ["❤️", "😂", "😮", "😢", "🙏", "👍"]: Rectangle {
-                x: 8px + i * 46px;
-                width: 46px;
+            for e[i] in ["❤️", "😂", "😮", "😢", "🙏", "👍", "🔥", "🎉"]: Rectangle {
+                x: 8px + i * self.width;
+                width: (parent.width - 16px) / 8;
                 height: 46px;
                 border-radius: 23px;
-                background: over.has-hover ? #ffffff30 : transparent;
+                background: Bridge.story.reaction == e ? #ffffff50 : over.has-hover ? #ffffff30 : transparent;
                 accessible-role: button;
-                accessible-label: @tr("Balas dengan ") + e;
-                accessible-action-default => { Bridge.story-reply(e); }
-                over := TouchArea { mouse-cursor: pointer; clicked => { Bridge.story-reply(e); keys.focus(); } }
-                Text { text: e; font-size: 24px; accessible-role: none; }
+                accessible-label: @tr("Reaksi {}", e);
+                accessible-checkable: true;
+                accessible-checked: Bridge.story.reaction == e;
+                accessible-action-default => { root.react(e); }
+                over := TouchArea { mouse-cursor: pointer; clicked => { root.react(e); keys.focus(); } }
+                Text { text: e; font-size: over.has-hover ? 30px : 24px; accessible-role: none; animate font-size { duration: 120ms; } }
+            }
+        }
+        if !Bridge.story.mine && root.codes.length > 0: Rectangle {
+            x: max(16px, (parent.width - 720px) / 2);
+            y: parent.height - 124px;
+            width: min(8 * 42px + 8px, parent.width - 32px);
+            height: 48px;
+            border-radius: 14px;
+            background: Theme.panel;
+            CodeBar {
+                found: root.codes;
+                at: 0;
+                picked(e) => {
+                    root.reply-text = Bridge.code-put(root.reply-text, root.reply-text-cursor, e);
+                    root.codes = [];
+                }
             }
         }
         if !Bridge.story.mine: HorizontalLayout {
@@ -585,15 +672,60 @@ export component StatusViewer inherits Rectangle {
                     font-size: 15px;
                     text <=> root.reply-text;
                     accessible-label: @tr("Balas status");
+                    edited => {
+                        root.reply-text-cursor = self.cursor-position-byte-offset;
+                        let closed = Bridge.code-closed(self.text, root.reply-text-cursor);
+                        if closed != "" {
+                            let after = Bridge.code-cursor(self.text, root.reply-text-cursor, closed);
+                            self.text = Bridge.code-put(self.text, root.reply-text-cursor, closed);
+                            self.set-selection-offsets(after, after);
+                            root.codes = [];
+                        } else {
+                            root.codes = Bridge.code-offers(self.text, root.reply-text-cursor);
+                        }
+                    }
+                    key-pressed(e) => {
+                        if root.codes.length > 0 && e.text == Key.Tab {
+                            let after = Bridge.code-cursor(self.text, root.reply-text-cursor, root.codes[0]);
+                            self.text = Bridge.code-put(self.text, root.reply-text-cursor, root.codes[0]);
+                            self.set-selection-offsets(after, after);
+                            root.codes = [];
+                            return accept;
+                        }
+                        return reject;
+                    }
                     accepted => {
-                        if self.text != "" { Bridge.story-reply(self.text); self.text = ""; keys.focus(); }
+                        if self.text != "" { Bridge.story-reply(self.text); self.text = ""; root.codes = []; keys.focus(); }
                     }
                 }
             }
-            if root.reply-text == "": Round { size: 48px; label: @tr("Balas dengan ") + "❤️"; icon: "M 12 19.5 C 7 15.5 4 12.500 4 9 A 4.2 4.2 0 0 1 12 7.2 A 4.2 4.2 0 0 1 20 9 C 20 12.500 17 15.5 12 19.5"; fill: #000000a0; clicked => { Bridge.story-reply("❤️"); } }
+            if root.reply-text == "": Round { size: 48px; label: @tr("Pilih reaksi"); icon: Shapes.smile; fill: root.choosing ? #000000d0 : #000000a0; clicked => { root.choosing = !root.choosing; } }
+            if root.reply-text == "": Like {
+                on: Bridge.story.reaction == "❤️";
+                other: Bridge.story.reaction == "❤️" ? "" : Bridge.story.reaction;
+                toggled => {
+                    root.react(Bridge.story.reaction != "" ? Bridge.story.reaction : "❤️");
+                    keys.focus();
+                }
+            }
             if root.reply-text != "": Round { size: 48px; label: @tr("Kirim balasan"); icon: Shapes.send; fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.story-reply(root.reply-text); root.reply-text = ""; keys.focus(); } }
         }
 
+        // The reaction, large, rising and fading, to say it arrived.
+        Text {
+            x: 0px;
+            width: parent.width;
+            y: root.burst ? parent.height * 0.38 : parent.height - 180px;
+            text: root.burst-emoji;
+            font-size: root.burst ? 110px : 30px;
+            horizontal-alignment: center;
+            opacity: root.burst ? 1 : 0;
+            visible: self.opacity > 0;
+            accessible-role: none;
+            animate y, font-size { duration: 420ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+            animate opacity { duration: 220ms; }
+        }
+        Timer { interval: 700ms; running: root.burst; triggered => { root.burst = false; } }
         if root.show-views: Rectangle {
             background: #00000080;
             TouchArea { clicked => { root.show-views = false; } }

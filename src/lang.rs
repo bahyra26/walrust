@@ -77,6 +77,11 @@ pub fn t(text: &str) -> &str {
     words.get(text).map_or(text, String::as_str)
 }
 
+/// Some things have another name on Linux, or are found elsewhere. Takes translated texts.
+pub fn here<'a>(windows: &'a str, linux: &'a str) -> &'a str {
+    if cfg!(windows) { windows } else { linux }
+}
+
 /// Like `format!` in the chosen language: `say!("Dari {name}", name = who)`.
 #[macro_export]
 macro_rules! say {

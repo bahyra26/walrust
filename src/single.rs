@@ -1,6 +1,11 @@
 //! Starting Walrust again brings the running one to the front.
 use std::io::Write;
+use std::time::Duration;
 use tokio::net::windows::named_pipe::ServerOptions;
+
+/// How often the name is tried while another Walrust still has it, and how long after.
+const TRIES: u32 = 60;
+const BETWEEN: Duration = Duration::from_millis(500);
 
 /// Pipes are shared by everyone signed in to this PC, so the name includes the user.
 fn pipe() -> String {
@@ -20,24 +25,86 @@ pub fn show_running() -> bool {
         .write(true)
         .security_qos_flags(SECURITY_IDENTIFICATION)
         .open(pipe())
-        .is_ok_and(|mut p| p.write_all(b"show").is_ok())
+        .is_ok_and(|mut p| ours(&p) && p.write_all(b"show").is_ok())
+}
+
+/// Whether the other end of the pipe runs as this user. Someone else on the PC could have
+/// taken the name first, and Walrust would then never start.
+fn ours(pipe: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{
+        EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    };
+    use windows::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    /// Room for a `TOKEN_USER` and the id it points to, aligned for both.
+    fn user(process: HANDLE) -> Option<[u64; 32]> {
+        let mut token = HANDLE::default();
+        let mut found = [0u64; 32];
+        let mut length = 0;
+        // SAFETY: the buffer is as large as said, and the token is closed again.
+        unsafe {
+            OpenProcessToken(process, TOKEN_QUERY, &mut token).ok()?;
+            let read = GetTokenInformation(
+                token,
+                TokenUser,
+                Some(found.as_mut_ptr().cast()),
+                size_of_val(&found) as u32,
+                &mut length,
+            );
+            let _ = CloseHandle(token);
+            read.ok()?;
+        }
+        Some(found)
+    }
+
+    let mut id = 0;
+    // SAFETY: the pipe is open, and both handles are only used while they are.
+    unsafe {
+        if GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &mut id).is_err() {
+            return false;
+        }
+        let Ok(server) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id) else {
+            return false;
+        };
+        let theirs = user(server);
+        let _ = CloseHandle(server);
+        let (Some(theirs), Some(own)) = (theirs, user(GetCurrentProcess())) else {
+            return false;
+        };
+        let sid = |found: &[u64; 32]| (*found.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+        EqualSid(sid(&theirs), sid(&own)).is_ok()
+    }
 }
 
 /// Calls `show` whenever Walrust is started again.
 pub fn listen(show: impl Fn() + Send + 'static) {
     let serve = async move {
-        // Fails if another program took the name; starting twice then only shows an error.
-        let mut first = true;
-        while let Ok(server) = ServerOptions::new()
-            .access_outbound(false)
-            .first_pipe_instance(first)
-            .create(pipe())
-        {
-            if server.connect().await.is_ok() {
-                show();
+        let (mut first, mut tries) = (true, 0);
+        loop {
+            let server = ServerOptions::new()
+                .access_outbound(false)
+                .first_pipe_instance(first)
+                .create(pipe());
+            match server {
+                Ok(server) => {
+                    if server.connect().await.is_ok() {
+                        show();
+                    }
+                    first = false;
+                }
+                // The Walrust with the account before is just ending.
+                Err(_) if first && tries < TRIES => {
+                    tries += 1;
+                    std::thread::sleep(BETWEEN);
+                }
+                // Another program took the name; starting twice then only shows an error.
+                Err(_) => break,
             }
-            drop(server);
-            first = false;
         }
     };
     let _ = std::thread::Builder::new()
@@ -56,7 +123,7 @@ pub fn listen(show: impl Fn() + Send + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{sync::mpsc, time::Duration};
+    use std::sync::mpsc;
 
     #[test]
     fn a_second_start_reaches_the_first_every_time() {

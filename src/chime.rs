@@ -1,0 +1,64 @@
+//! Walrust's own sound for a new message, made by `assets/notify.py`.
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+static SOUND: &[u8] = include_bytes!("../assets/notify.wav");
+
+/// Messages that come in together are told of once.
+const APART: Duration = Duration::from_millis(1500);
+
+/// Plays it without waiting for it.
+pub fn play() {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.is_some_and(|at| at.elapsed() < APART) {
+        return;
+    }
+    *last = Some(Instant::now());
+    start();
+}
+
+#[cfg(windows)]
+fn start() {
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+    use windows::core::PCWSTR;
+
+    // SAFETY: with SND_MEMORY the pointer is to the bytes of a sound file, and these are
+    // there for as long as the program runs.
+    unsafe {
+        let sound = PCWSTR(SOUND.as_ptr().cast());
+        let _ = PlaySoundW(sound, None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn start() {
+    let _ = std::thread::Builder::new().name("chime".into()).spawn(|| {
+        // Without ffmpeg or a sound server there is only the notification.
+        let _ = through_ffmpeg();
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn through_ffmpeg() -> std::io::Result<()> {
+    use std::io::Write;
+
+    // Do not disturb keeps this quiet too. Only GNOME can be asked.
+    let mut ask = crate::tool::quiet("gsettings");
+    ask.args(["get", "org.gnome.desktop.notifications", "show-banners"]);
+    if crate::tool::output(ask).is_ok_and(|b| b.starts_with(b"false")) {
+        return Ok(());
+    }
+    let mut command = crate::tool::ffmpeg();
+    command
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null());
+    command.args(["-f", "wav", "-i", "pipe:0", "-f", "pulse"]);
+    command.args(["-name", "Walrust", "Walrust"]);
+    let mut child = command.spawn()?;
+    if let Some(mut input) = child.stdin.take() {
+        input.write_all(SOUND)?;
+    }
+    child.wait()?;
+    Ok(())
+}

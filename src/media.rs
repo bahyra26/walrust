@@ -15,7 +15,7 @@ pub const QUALITIES: [(u32, u8); 3] = [(1024, 68), (1600, 82), (3200, 90)];
 const THUMBNAIL_SIDE: u32 = 72;
 
 /// Photos of up to about 40 megapixels.
-fn limits() -> Limits {
+pub(crate) fn limits() -> Limits {
     let mut limits = Limits::default();
     limits.max_image_width = Some(16_000);
     limits.max_image_height = Some(16_000);
@@ -27,6 +27,12 @@ pub fn decode(source: impl BufRead + Seek) -> image::ImageResult<DynamicImage> {
     let mut reader = ImageReader::new(source).with_guessed_format()?;
     reader.limits(limits());
     let mut decoder = reader.into_decoder()?;
+    // `from_decoder` checks the sides but not this: a small file can ask for gigabytes.
+    if decoder.total_bytes() > limits().max_alloc.unwrap_or(u64::MAX) {
+        let kind = image::error::LimitErrorKind::InsufficientMemory;
+        let error = image::error::LimitError::from_kind(kind);
+        return Err(image::ImageError::Limits(error));
+    }
     let orientation = decoder.orientation()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
@@ -78,8 +84,29 @@ pub fn load(row: i64, path: &Path, side: u32) -> Option<Picture> {
 }
 
 /// Pictures from the clipboard and the camera wait here, as files, until they are sent.
+#[cfg(windows)]
 fn pasted() -> PathBuf {
     std::env::temp_dir().join("walrust-tempel")
+}
+
+/// Not `/tmp`, which everyone on the PC shares.
+#[cfg(not(windows))]
+fn pasted() -> PathBuf {
+    let set = |name| std::env::var_os(name).map(PathBuf::from);
+    let own = set("XDG_RUNTIME_DIR")
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(set("HOME")?.join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    own.join("walrust-tempel")
+}
+
+/// Makes the folder above, for nobody but the user.
+fn make_pasted(folder: &Path) -> io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)
 }
 
 /// Nothing pasted should outlive the app.
@@ -107,10 +134,32 @@ pub fn paste() -> Option<Vec<PathBuf>> {
     Some(vec![path])
 }
 
+/// Linux serves the clipboard from the program that filled it, so it has to stay.
+static CLIPBOARD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
+
+/// Puts the picture in this file on the clipboard.
+pub fn copy_image(path: &Path) -> Result<(), String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    // Upright, and within the limits for files of strangers.
+    let image = decode(io::BufReader::new(file)).map_err(|e| e.to_string())?;
+    let image = image.into_rgba8();
+    let data = arboard::ImageData {
+        width: image.width() as usize,
+        height: image.height() as usize,
+        bytes: image.into_raw().into(),
+    };
+    let mut kept = CLIPBOARD.lock().unwrap_or_else(|e| e.into_inner());
+    if kept.is_none() {
+        *kept = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+    }
+    let clipboard = kept.as_mut().ok_or("no clipboard")?;
+    clipboard.set_image(data).map_err(|e| e.to_string())
+}
+
 /// A new name in the folder of what waits to be sent.
 fn unused(name: &str, extension: &str) -> Option<PathBuf> {
     let folder = pasted();
-    std::fs::create_dir_all(&folder).ok()?;
+    make_pasted(&folder).ok()?;
     (1..)
         .map(|n| folder.join(format!("{name} {n}.{extension}")))
         .find(|path| !path.exists())
@@ -427,6 +476,7 @@ pub fn extension(name: &str) -> String {
 }
 
 /// The user's folder for downloads, wherever they moved it to.
+#[cfg(windows)]
 pub fn downloads() -> Option<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
@@ -438,6 +488,22 @@ pub fn downloads() -> Option<PathBuf> {
         PathBuf::from(folder.ok()?)
     };
     folder.is_dir().then_some(folder)
+}
+
+#[cfg(target_os = "linux")]
+pub use crate::files::downloads;
+
+/// Linux has no mark for this; received files are never made executable.
+#[cfg(target_os = "linux")]
+pub fn mark_untrusted(_: &Path) {}
+
+/// Opens a received file, or its folder if opening it could run something.
+#[cfg(target_os = "linux")]
+pub fn open(path: &Path) -> io::Result<()> {
+    if opens_directly(&file_name(path)) {
+        return open::that_detached(path);
+    }
+    crate::files::reveal(path)
 }
 
 /// A name in `folder` that nothing has yet, also none of `taken`, which it joins.
@@ -460,23 +526,27 @@ pub fn free_name(folder: &Path, name: &str, taken: &mut HashSet<PathBuf>) -> Pat
 /// Whether a received file may be opened with a click. Programs, scripts, shortcuts and
 /// documents with macros are only shown in their folder.
 pub fn opens_directly(name: &str) -> bool {
-    const SAFE: [&str; 30] = [
-        "pdf", "txt", "log", "md", "csv", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
-        "odt", "ods", "odp", "epub", "jpg", "jpeg", "png", "gif", "webp", "heic", "mp3", "ogg",
-        "wav", "mp4", "mov", "m4a", "3gp", "webm",
+    const SAFE: [&str; 27] = [
+        "pdf", "txt", "log", "md", "csv", "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp",
+        "epub", "jpg", "jpeg", "png", "gif", "webp", "heic", "mp3", "ogg", "wav", "mp4", "mov",
+        "m4a", "3gp", "webm",
     ];
     SAFE.contains(&extension(name).as_str())
 }
 
-/// A name Windows accepts, that cannot leave its folder or disguise its type.
-pub fn safe_name(name: &str) -> String {
+/// Without what cannot be seen, or turns the reading around to disguise the type.
+pub fn visible(name: &str) -> String {
     let hidden = |c: char| {
         c.is_control()
             || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
     };
-    let clean: String = name
+    name.chars().filter(|&c| !hidden(c)).collect()
+}
+
+/// A name Windows accepts, that cannot leave its folder or disguise its type.
+pub fn safe_name(name: &str) -> String {
+    let clean: String = visible(name)
         .chars()
-        .filter(|&c| !hidden(c))
         .map(|c| if r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
         .collect();
     let clean = clean.trim_matches([' ', '.']);
@@ -484,15 +554,21 @@ pub fn safe_name(name: &str) -> String {
         Some((stem, end)) if end.chars().count() <= 10 => (stem, Some(end)),
         _ => (clean, None),
     };
-    let mut stem: String = stem.chars().take(80).collect();
+    let stem: String = stem.chars().take(80).collect();
+    // Windows drops these at the end, which could leave another type than was shown.
+    let mut stem = stem.trim_end_matches([' ', '.']).to_owned();
     let device = stem
         .split('.')
         .next()
         .unwrap_or_default()
         .trim()
         .to_uppercase();
-    let numbered = device.len() == 4 && (device.starts_with("COM") || device.starts_with("LPT"));
-    if stem.is_empty() || numbered || ["CON", "PRN", "AUX", "NUL"].contains(&device.as_str()) {
+    let numbered =
+        device.chars().count() == 4 && (device.starts_with("COM") || device.starts_with("LPT"));
+    if stem.is_empty()
+        || numbered
+        || ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&device.as_str())
+    {
         stem.insert(0, '_');
     }
     match end {
@@ -553,6 +629,7 @@ pub fn delete(folder: &Path, file: &str) -> bool {
 }
 
 /// Marks a file as coming from the internet, so Windows and Office are careful with it.
+#[cfg(windows)]
 pub fn mark_untrusted(path: &Path) {
     let mut stream = path.as_os_str().to_owned();
     stream.push(":Zone.Identifier");
@@ -561,6 +638,7 @@ pub fn mark_untrusted(path: &Path) {
 }
 
 /// Opens a received file, or its folder if opening it could run something.
+#[cfg(windows)]
 pub fn open(path: &Path) -> io::Result<()> {
     use std::os::windows::process::CommandExt;
     if opens_directly(&file_name(path)) {
@@ -571,7 +649,9 @@ pub fn open(path: &Path) -> io::Result<()> {
         "/select,\"{}\"",
         path.display().to_string().replace('/', "\\")
     );
-    std::process::Command::new("explorer")
+    // In full: a file called explorer.exe next to the program must not run instead.
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    std::process::Command::new(Path::new(&windows).join("explorer.exe"))
         .raw_arg(select)
         .spawn()
         .map(drop)

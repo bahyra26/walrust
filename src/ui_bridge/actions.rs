@@ -1,7 +1,7 @@
 //! What the user does in the window.
 use super::updates::replace;
 use super::*;
-use crate::lang::t;
+use crate::lang::{here, t};
 use crate::say;
 
 /// So long after the window was left.
@@ -347,6 +347,10 @@ impl State {
             tray.set_shown(self.settings.tray);
         }
         self.fit_zoom();
+        // Colours and words change all over the window: draw it, without waiting for the mouse.
+        if let Some(w) = self.window.upgrade() {
+            w.window().request_redraw();
+        }
     }
 
     /// Makes everything as large as chosen. Windows' own scale stays the base of it, so this
@@ -391,9 +395,10 @@ impl State {
     pub(super) fn show_playing(&mut self) {
         if self.player.as_ref().is_some_and(|(_, p)| p.failed()) {
             self.player = None;
-            self.error(
-                "Windows tidak bisa memutar suara ini. Simpan dulu, lalu buka di aplikasi lain.",
-            );
+            self.error(here(
+                t("Windows tidak bisa memutar suara ini. Simpan dulu, lalu buka di aplikasi lain."),
+                t("Suara ini tidak bisa diputar. Simpan dulu, lalu buka di aplikasi lain."),
+            ));
         }
         if self.player.as_ref().is_some_and(|(_, p)| p.ended()) {
             self.player = None;
@@ -537,6 +542,11 @@ impl State {
         if self.settings.blink {
             self.call_attention(false);
         }
+        // Do not disturb of Windows is asked here; on Linux it is where the sound is made.
+        let hushed = cfg!(windows) && self.toasts.as_ref().and_then(Toasts::silence).is_some();
+        if self.settings.sound && !hushed {
+            crate::chime::play();
+        }
         let locked = (self.guard.locked, self.is_locked(chat));
         let (title, body) = may_tell(locked, title, body);
         let Some(toasts) = &self.toasts else {
@@ -560,7 +570,13 @@ impl State {
         // Not in tests, which have no tray either.
         if self.tray.is_some() {
             self.call_attention(urgent);
-            crate::plain::chime();
+            // A message has had Walrust's own sound by now.
+            if urgent {
+                #[cfg(windows)]
+                crate::plain::chime();
+                #[cfg(target_os = "linux")]
+                crate::chime::play();
+            }
         }
     }
 
@@ -698,6 +714,10 @@ impl State {
         };
         if toasts.ring(&call, name, &body, clicked).is_ok() {
             self.ringing.insert(call);
+        } else {
+            // On Linux there may be a session bus and nothing that shows notifications.
+            #[cfg(target_os = "linux")]
+            crate::chime::play();
         }
     }
 
@@ -725,12 +745,18 @@ impl State {
 
     pub(super) fn try_notification(&self) {
         self.check_silence();
+        if self.settings.sound {
+            crate::chime::play();
+        }
         let shown = self.toasts.as_ref().map(|toasts| {
             let body = t("Kalau ini muncul di layar, notifikasi Walrust sudah jalan.");
             toasts.show("tes", t("Tes notifikasi"), body, || {})
         });
         if !matches!(shown, Some(Ok(()))) {
-            self.error("Windows menolak notifikasi dari Walrust.");
+            self.error(here(
+                t("Windows menolak notifikasi dari Walrust."),
+                t("Notifikasi tidak bisa ditampilkan."),
+            ));
         }
     }
 
@@ -909,6 +935,7 @@ impl State {
         // Bundled with the window, so it is always there.
         let _ = slint::select_bundled_translation(code);
         self.name_choices();
+        self.show_accounts();
         self.show_chats();
         self.show_messages();
         self.show_subtitle();
@@ -961,6 +988,7 @@ impl State {
             location: s.location,
             microphone: s.microphone,
             peek: s.peek,
+            sound: s.sound,
             mic: s.mic,
             speaker: s.speaker,
             webcam: s.webcam,
@@ -1138,10 +1166,15 @@ impl State {
         let Some(w) = self.window.upgrade() else {
             return;
         };
-        let name = Self::file_name(m);
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_parent(&w.window().window_handle())
-            .set_file_name(name);
+        let mut name = Self::file_name(m);
+        let mut dialog = rfd::AsyncFileDialog::new().set_parent(&w.window().window_handle());
+        // A name that nothing in the folder for downloads has yet.
+        if let Some(folder) = media::downloads() {
+            let free = media::free_name(&folder, &name, &mut HashSet::new());
+            name = media::file_name(&free);
+            dialog = dialog.set_directory(folder);
+        }
+        let dialog = dialog.set_file_name(name);
         let (commands, row) = (self.commands.clone(), m.cursor.row);
         let _ = slint::spawn_local(async move {
             if let Some(to) = dialog.save_file().await {
@@ -1156,8 +1189,9 @@ impl State {
         let Some(folder) = media::downloads() else {
             return self.error("Folder Unduhan tidak ditemukan.");
         };
-        // Photos of an album were often sent in the same second.
-        let mut taken = HashSet::new();
+        // Photos of an album were often sent in the same second, and one may still be on
+        // its way to the folder when the next is asked for.
+        let mut taken = self.kept_names.borrow_mut();
         for m in messages.iter().filter(|m| m.media.is_some()) {
             let to = media::free_name(&folder, &Self::file_name(m), &mut taken);
             let row = m.cursor.row;
@@ -1175,9 +1209,16 @@ impl State {
                     model::Kind::Video => "mp4",
                     model::Kind::Audio => "ogg",
                     model::Kind::Sticker => "webp",
-                    _ => "jpg",
+                    _ => "jpeg",
                 };
-                format!("Walrust {}.{end}", time.format("%Y-%m-%d %H.%M.%S"))
+                let what = match m.kind {
+                    model::Kind::Video => "Video",
+                    model::Kind::Audio => "Audio",
+                    model::Kind::Sticker => "Sticker",
+                    _ => "Image",
+                };
+                let time = time.format("%Y-%m-%d at %H.%M.%S");
+                format!("WhatsApp {what} {time}.{end}")
             }
         }
     }
@@ -1227,7 +1268,9 @@ impl State {
 
     /// Marks the open chat read, but only while someone can actually see it.
     pub(super) fn mark_seen(&self) {
-        if self.focused && self.chat().is_some_and(|c| c.unread > 0) {
+        // Locked, nobody has read anything.
+        let seen = self.focused && !self.guard.locked;
+        if seen && self.chat().is_some_and(|c| c.unread > 0) {
             self.send(Command::MarkRead {
                 chat: self.current.clone(),
             });

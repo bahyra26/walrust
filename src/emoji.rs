@@ -33,6 +33,56 @@ fn words(emoji: &Emoji) -> &'static str {
     found.map_or("", |w| w.1)
 }
 
+/// A `:code` that ends at `cursor`, from its colon on; `true` if a second colon closes it.
+pub fn code_at(text: &str, cursor: usize) -> Option<(std::ops::Range<usize>, bool)> {
+    let before = text.get(..cursor)?;
+    let (word, closed) = match before.strip_suffix(':') {
+        Some(word) => (word, true),
+        None => (before, false),
+    };
+    let colon = word.rfind(':')?;
+    let code = &word[colon + 1..];
+    let named = |c: char| c.is_ascii_alphanumeric() || "_+-".contains(c);
+    // Not in the middle of a word, as in "jam 10:30".
+    let alone = word[..colon]
+        .chars()
+        .next_back()
+        .is_none_or(char::is_whitespace);
+    (alone && code.len() >= 2 && code.chars().all(named)).then_some((colon..cursor, closed))
+}
+
+/// The emoji to offer for a code: that of this name first.
+pub fn for_code(code: &str) -> Vec<&'static str> {
+    let code = code.to_ascii_lowercase();
+    let exact = emojis::get_by_shortcode(&code).filter(|e| is_known(e));
+    let begins = emojis::iter()
+        .filter(|e| is_known(e) && e.shortcodes().any(|name| name.starts_with(&code)));
+    let mut found: Vec<&'static str> = vec![];
+    let words = search(&code.replace('_', " "));
+    for emoji in exact
+        .into_iter()
+        .chain(begins)
+        .map(Emoji::as_str)
+        .chain(words)
+    {
+        if !found.contains(&emoji) {
+            found.push(emoji);
+        }
+        if found.len() == 8 {
+            break;
+        }
+    }
+    found
+}
+
+/// What stands for a code that was just closed with its second colon.
+pub fn closed_code(text: &str, cursor: usize) -> Option<&'static str> {
+    let (range, closed) = code_at(text, cursor)?;
+    let name = text.get(range)?.trim_matches(':').to_ascii_lowercase();
+    let emoji = closed.then(|| emojis::get_by_shortcode(&name))??;
+    is_known(emoji).then(|| emoji.as_str())
+}
+
 /// Those with a word that starts with each word of `query`.
 fn search(query: &str) -> Vec<&'static str> {
     let query = query.trim().to_lowercase();
@@ -115,6 +165,7 @@ fn draws_emoji(font: memmap2::Mmap) -> bool {
 
 /// Apple's emoji font, if the user has it among the fonts or downloads of this PC. Apple
 /// does not let others hand it out, so Walrust cannot bring it.
+#[cfg(windows)]
 pub fn apple_font() -> Option<PathBuf> {
     let place = |name: &str, below: &str| std::env::var_os(name).map(|v| Path::new(&v).join(below));
     let places = [
@@ -124,6 +175,24 @@ pub fn apple_font() -> Option<PathBuf> {
     ];
     places.iter().flatten().find_map(|p| apple_font_in(p))
 }
+
+#[cfg(target_os = "linux")]
+pub fn apple_font() -> Option<PathBuf> {
+    let home = crate::tool::home()?;
+    let places = [
+        crate::tool::base("XDG_DATA_HOME", ".local/share").map(|d| d.join("fonts")),
+        Some(home.join(".fonts")),
+        crate::media::downloads(),
+    ];
+    places.iter().flatten().find_map(|p| apple_font_in(p))
+}
+
+/// The emoji of the system.
+const OWN_EMOJI: &str = if cfg!(windows) {
+    "Segoe UI Emoji"
+} else {
+    "Noto Color Emoji"
+};
 
 fn apple_font_in(folder: &Path) -> Option<PathBuf> {
     let files = std::fs::read_dir(folder).ok()?.flatten();
@@ -153,7 +222,19 @@ pub fn keep_font(from: &Path, kept: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Draws emoji with this font from now on, or with that of Windows again. Only on the
+/// Fonts for words come before the one for emoji, and some of them, such as DejaVu Sans,
+/// have black and white drawings of emoji. So it goes right after the first of them.
+fn before_other_fonts(fonts: &mut fontique::Collection, emoji: fontique::FamilyId) {
+    use fontique::GenericFamily::{SansSerif, SystemUi};
+    for generic in [SystemUi, SansSerif] {
+        let mut families: Vec<_> = fonts.generic_families(generic).collect();
+        families.retain(|f| *f != emoji);
+        families.insert(families.len().min(1), emoji);
+        fonts.set_generic_families(generic, families.into_iter());
+    }
+}
+
+/// Draws emoji with this font from now on, or with that of the system again. Only on the
 /// thread of the window.
 pub fn use_font(font: Option<&Path>) -> bool {
     let mut fonts = shared_collection();
@@ -162,10 +243,13 @@ pub fn use_font(font: Option<&Path>) -> bool {
             let found = fonts.register_fonts(fontique::Blob::new(Arc::new(font)), None);
             found.first().map(|f| f.0)
         }),
-        None => fonts.family_id("Segoe UI Emoji"),
+        None => fonts.family_id(OWN_EMOJI),
     };
     if let Some(family) = family {
         fonts.set_generic_families(fontique::GenericFamily::Emoji, [family].into_iter());
+        if cfg!(target_os = "linux") {
+            before_other_fonts(&mut fonts, family);
+        }
     }
     family.is_some()
 }
@@ -524,6 +608,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_code_is_found_and_replaced() {
+        assert_eq!(code_at("hai :smi", 8), Some((4..8, false)));
+        assert_eq!(code_at("jam 10:30", 9), None);
+        assert_eq!(code_at(":a", 2), None);
+        assert_eq!(closed_code(":smile:", 7), Some("😄"));
+        assert_eq!(for_code("joy").first(), Some(&"😂"));
+    }
+
+    #[test]
     fn emoji_are_found_by_words() {
         let find = |query| rows(query, 1, &[]).concat();
         assert_eq!(find("terima kas"), ["🙏"]);
@@ -551,6 +644,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_fonts_with_pictures_are_taken() {
         let name = format!("walrust-font-{}", std::process::id());

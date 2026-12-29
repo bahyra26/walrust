@@ -166,7 +166,17 @@ impl Engine<'_> {
 
     pub(super) fn no_file(&self, row: i64, then: Then) {
         match then {
-            Then::Show { .. } => return (self.updates)(UiUpdate::PictureFailed(row)),
+            Then::Show { side, .. } => {
+                // A sticker that WhatsApp no longer has can still have its small drawing.
+                // Offline it is better to wait, and fetch the real one later.
+                let media = self.store.media(row).ok().flatten().filter(|_| self.online);
+                let small = media.filter(|m| !m.sticker.hash.is_empty());
+                let drawn = small.and_then(|m| crate::sticker::show(&m.thumbnail, side));
+                return (self.updates)(match drawn {
+                    Some(moving) => UiUpdate::Sticker { row, side, moving },
+                    None => UiUpdate::PictureFailed(row),
+                });
+            }
             Then::Keep => return,
             Then::Hear => (self.updates)(UiUpdate::Answer { row, text: None }),
             Then::Play => {
@@ -250,6 +260,9 @@ impl Engine<'_> {
                     Some(From::Decoded(row, picture.map(|p| Picture { full, ..p })))
                 }
                 Then::Play | Then::Keep | Then::Hear => None,
+                Then::Copy => media::copy_image(&path)
+                    .err()
+                    .map(|e| From::Problem(say!("Gambar tidak bisa disalin: {e}", e))),
                 Then::Open => media::open(&path)
                     .err()
                     .map(|e| From::Problem(say!("File tidak bisa dibuka: {e}", e))),

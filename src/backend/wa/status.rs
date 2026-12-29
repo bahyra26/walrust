@@ -256,10 +256,15 @@ impl ingest::Ingest<'_> {
             sender: chat.into(),
             id: number.to_string(),
         };
+        let media = files::describe_channel(message.get_base_message());
         if self.store.message(&key)?.is_some() {
-            return Ok(false);
+            // Earlier versions kept only the words.
+            return match media {
+                Some(media) => self.store.add_media(&key, &media),
+                None => Ok(false),
+            };
         }
-        // Votes and files of channels are open on the phone only.
+        // Votes of channels are open on the phone only.
         let kind = if kind == Kind::Poll { Kind::Card } else { kind };
         self.store.insert_message(&NewMessage {
             key,
@@ -272,7 +277,7 @@ impl ingest::Ingest<'_> {
             mentions: vec![],
             forwarded: false,
             expires_at: None,
-            media: None,
+            media,
         })
     }
 }

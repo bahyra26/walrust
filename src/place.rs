@@ -51,6 +51,7 @@ pub fn read(text: &str) -> Option<Place> {
 
 /// Where Windows thinks this PC is, and within how many metres. Asks the user the first
 /// time, and waits.
+#[cfg(windows)]
 pub fn find() -> Option<(Place, u32)> {
     use windows::Devices::Geolocation::{GeolocationAccessStatus, Geolocator, PositionAccuracy};
     use windows::Foundation::TimeSpan;
@@ -72,6 +73,17 @@ pub fn find() -> Option<(Place, u32)> {
         windows::core::Result::Ok(Some((point.Latitude, point.Longitude, found.Accuracy()?)))
     };
     let (north, east, within) = locate().ok()??;
+    Some((at(north, east)?, within.clamp(0., 1e6) as u32))
+}
+
+#[cfg(target_os = "linux")]
+#[path = "linux/place.rs"]
+mod linux;
+
+/// Where GeoClue thinks this PC is, and within how many metres. Waits for the answer.
+#[cfg(target_os = "linux")]
+pub fn find() -> Option<(Place, u32)> {
+    let (north, east, within) = linux::locate().ok()??;
     Some((at(north, east)?, within.clamp(0., 1e6) as u32))
 }
 

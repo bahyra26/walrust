@@ -50,7 +50,7 @@ The two RAM figures come from different PCs, systems and ways of counting, so th
 
 ## What is new in 0.7.2
 
-These are in the code already, but **not in the download yet**. To try them, [build Walrust yourself](#build).
+These are in the code already, but **not in the download yet**. To try them, [build Walrust yourself](#build-on-windows).
 
 - Link your phone with its number and a code, if scanning the QR code does not work
 - Finds its way back sooner after a long time offline or a broken network, and says why there is no connection
@@ -62,6 +62,11 @@ These are in the code already, but **not in the download yet**. To try them, [bu
 - Sound waves while you record, with a warning if the microphone hears nothing
 - Slide from one photo to the next, by dragging or on the touchpad
 - A page while your chats are loading, with the progress of the history from your phone
+- Several accounts, one at a time: change between them from your picture at the bottom left. Only the one in use gets messages
+- The groups of a community are folded under it in the chat list
+- Find a status by name and react to one with an emoji; photos, videos and voice in channels
+- Type `:smile` for an emoji, copy a picture, and hear a short sound for new messages (it can be turned off)
+- A first [version for Linux](#linux-debian-ubuntu), to build yourself
 
 ## What works
 
@@ -102,9 +107,9 @@ Most of these were tested with made-up chats only. Messages, history and sign-in
 
 **Experimental, never tried with a real account yet:** stickers with sound (older WhatsApp versions may not show them), taking a photo with the camera, creating communities and events, sending places, previews on links you send, voice and video calls with one person (use headphones, there is no echo cancellation), Meta AI, and saving contacts to your phone. Group calls ring, but have to be answered on the phone.
 
-The new things in 0.7.2 were tested with made-up chats only as well, and so were reconnecting and locked chats on the phone side.
+Of the new things in 0.7.2, changing accounts has been tried with real ones. The rest was tested with made-up chats only, and so were reconnecting and locked chats on the phone side.
 
-**Not supported:** group calls (being worked on), several accounts at once, live locations, pictures in channels, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
+**Not supported:** group calls (being worked on), several accounts connected at the same time, live locations, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
 
 ## Privacy
 
@@ -165,7 +170,37 @@ Get-FileHash walrust-windows-x64.zip   # or walrust-setup.exe
 
 If your antivirus names a specific threat, do not run the file, and please [tell us](SECURITY.md).
 
-## Build
+## Linux (Debian, Ubuntu)
+
+The Linux port is new and has had far less use than the Windows version.
+
+```bash
+make deps       # build tools, ffmpeg and poppler (uses sudo apt)
+make demo       # made-up chats, no account or network
+make package    # dist/*.deb and dist/*.AppImage
+sudo apt install ./dist/walrust_*.deb
+```
+
+Needs [Rust](https://rustup.rs) 1.95 or newer. A package starts only on systems whose C library is at least as new as that of the machine that built it, so build on the oldest release you want to support.
+
+| Needed for | Program or service | In the .deb |
+|---|---|---|
+| Voice messages, video, camera, calls | `ffmpeg` with PulseAudio or PipeWire | required |
+| PDF files | `poppler-utils` | required |
+| Keeping the key of your chats | GNOME Keyring or KWallet | recommended |
+| "Use my location" | GeoClue | recommended |
+| File dialogs | xdg-desktop-portal | recommended |
+
+The AppImage does not carry these: install them yourself.
+
+What differs from Windows:
+
+- Chats are in `~/.local/share/Walrust`, readable only by you. Their key is in your keyring. Without a keyring it is in `~/.config/walrust/master.key`, so a copy of your whole home folder can then read the chats.
+- Walrust does not update itself: install the newer .deb or AppImage.
+- Video calls use [OpenH264](https://github.com/cisco/openh264), compiled from source. Cisco's patent licence covers only the binaries Cisco ships, which matters if you hand packages to others.
+- The tray icon on GNOME needs the AppIndicator extension, which Ubuntu has turned on.
+
+## Build on Windows
 
 Needs [Rust](https://rustup.rs) 1.95 or newer and the Visual Studio C++ build tools.
 
@@ -193,13 +228,22 @@ Walrust is open so that anybody can read it, fix it and make it better. **You do
 
 | You can | A good first step |
 |---|---|
-| Write Rust or Slint | Pick something from the [list of things to do](CONTRIBUTING.md#what-you-can-help-with), such as Linux, several accounts or messages with buttons |
+| Write Rust or Slint | Pick something from the [list of things to do](CONTRIBUTING.md#what-you-can-help-with), such as messages with buttons or trying the Linux port |
 | Speak another language | [Translate one text file](CONTRIBUTING.md#add-a-language) |
 | Use Windows 7, 8 or 10 | [Tell us](https://github.com/bahyra26/walrust/issues/new/choose) how Walrust runs on it |
 | Design | [Add a colour](CONTRIBUTING.md#add-a-colour), which is one line of code, or draw a chat background |
 | Spot things that bother you | [Report a bug or suggest something](https://github.com/bahyra26/walrust/issues/new/choose) |
 
 Fork the repository, change something, and open a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) shows how, step by step, in English; questions in Indonesian are just as welcome.
+
+### Contributors
+
+| Who | What |
+|---|---|
+| [bahyra26](https://github.com/bahyra26) | Started Walrust and looks after it |
+| [cakadi190](https://github.com/cakadi190) | The Linux port and its packages, several accounts, a new look for sign-in and settings, and security fixes ([#2](https://github.com/bahyra26/walrust/pull/2)) |
+
+Is your pull request merged? Then add yourself here.
 
 ## Licence
 

@@ -1,5 +1,5 @@
-"""Writes the licence texts of every library inside walrust.exe to the given file.
-Usage: licenses.py <file> [target]"""
+"""Writes the licence texts of every library inside Walrust to the given file.
+A second argument names the platform; without it, that of Windows."""
 import json, pathlib, subprocess, sys
 
 TARGET = sys.argv[2] if len(sys.argv) > 2 else "x86_64-pc-windows-msvc"

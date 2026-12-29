@@ -811,6 +811,10 @@ impl DemoBackend {
                     PrivacyItem::Photo => Audience::Except,
                     _ => Audience::Everyone,
                 };
+                updates(UiUpdate::Profile {
+                    about: None,
+                    username: Some("contoh.akun".into()),
+                });
                 updates(UiUpdate::Privacy {
                     about: "Sibuk, chat dulu ya".into(),
                     items: PrivacyItem::ALL.map(|i| (i, shown(i))).into(),
@@ -1125,7 +1129,10 @@ impl DemoBackend {
                 updates(UiUpdate::Play { row, path });
                 return Ok(());
             }
-            Command::PlayFile { .. } | Command::OpenFile { .. } | Command::SaveFile { .. } => {
+            Command::PlayFile { .. }
+            | Command::OpenFile { .. }
+            | Command::CopyImage { .. }
+            | Command::SaveFile { .. } => {
                 updates(UiUpdate::Error("File di mode demo cuma contoh.".into()));
                 return Ok(());
             }

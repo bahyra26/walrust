@@ -23,7 +23,8 @@ use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 use windows::Win32::System::Variant::VARIANT;
-use windows::core::{Error, GUID, HRESULT, Interface, PCSTR, Result, s, w};
+pub use windows::core::Result;
+use windows::core::{Error, GUID, HRESULT, Interface, PCSTR, s, w};
 
 /// Pictures per second, as the phones send them.
 pub const PACE: u32 = 15;

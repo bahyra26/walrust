@@ -1,5 +1,55 @@
 import { Theme, Logo, Icon, TextButton } from "theme.slint";
+import { Glyphs } from "menu.slint";
 import { Bridge } from "bridge.slint";
+
+// In a bar, for as long as nobody knows how much is left.
+component ToAndFro inherits Rectangle {
+    Rectangle {
+        x: (parent.width - self.width) * (0.5 - 0.5 * cos(360deg * mod(animation-tick() / 1ms, 2600) / 2600));
+        width: parent.width * 0.3;
+        height: 100%;
+        border-radius: 1.5px;
+        background: Theme.accent;
+    }
+}
+
+// Lies over this account until the window with the other one is there.
+export component Moving inherits Rectangle {
+    property <string> words: Bridge.moving-name == "" ? @tr("Menyiapkan akun baru…") : @tr("Membuka {}…", Bridge.moving-name);
+    opacity: 0;
+    animate opacity { duration: 180ms; easing: ease-out; }
+    init => { self.opacity = 1; keys.focus(); }
+    background: Theme.canvas;
+    accessible-role: groupbox;
+    accessible-label: root.words;
+    // Nothing reaches what lies behind.
+    keys := FocusScope {
+        key-pressed => { accept }
+        TouchArea { }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 16px;
+        padding: 24px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 92px;
+                height: 92px;
+                border-radius: 46px;
+                background: Bridge.moving-photo.width > 0 ? transparent : Theme.accent.with-alpha(0.2);
+                if Bridge.moving-photo.width > 0: Image { width: 100%; height: 100%; source: Bridge.moving-photo; accessible-role: none; }
+                if Bridge.moving-photo.width == 0: Icon { width: 46px; height: 46px; commands: Glyphs.person; stroke: Theme.ink; }
+            }
+        }
+        Text { text: root.words; color: Theme.ink; font-size: 17px; font-weight: 600; horizontal-alignment: center; overflow: elide; accessible-role: none; }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 6px;
+            Rectangle { width: min(200px, root.width - 80px); height: 3px; border-radius: 1.5px; background: Theme.line; ToAndFro { } }
+        }
+    }
+}
 
 // What there is before the chats: a moment at every start, and the history of the phone
 // right after linking. Also where it is said that the data cannot be opened.
@@ -10,8 +60,10 @@ export component Loading inherits Rectangle {
     property <float> dim: root.begun ? 1 : 0.25;
     animate dim { duration: 450ms; easing: ease-out; }
     // How far the bar is. Opening the chats of this PC takes about as long as this.
-    property <float> done: Bridge.syncing ? max(0.03, Bridge.sync-percent / 100) : root.begun ? 1 : 0;
-    animate done { duration: 900ms; easing: ease-in-out; }
+    property <float> done: Bridge.syncing ? (Bridge.sync-full ? 1 : Bridge.sync-percent / 100) : root.begun ? 1 : 0;
+    // Until the phone says how much there is, a piece of the bar goes to and fro.
+    property <bool> waits: Bridge.syncing && !Bridge.sync-full && Bridge.sync-percent == 0;
+    animate done { duration: Bridge.sync-full ? 400ms : 900ms; easing: ease-in-out; }
     init => { root.begun = true; }
     background: Theme.canvas;
     accessible-role: groupbox;
@@ -34,10 +86,19 @@ export component Loading inherits Rectangle {
                 background: Theme.line;
                 accessible-role: progress-indicator;
                 accessible-value: round(root.done * 100);
-                Rectangle { x: 0px; width: parent.width * clamp(root.done, 0, 1); height: 100%; border-radius: 1.5px; background: Theme.accent; }
+                if !root.waits: Rectangle { x: 0px; width: parent.width * clamp(root.done, 0, 1); height: 100%; border-radius: 1.5px; background: Theme.accent; }
+                if root.waits: ToAndFro { }
             }
         }
-        if Bridge.syncing && !root.stuck: Text { text: @tr("Mengambil chat dari HP") + "… " + Bridge.sync-percent + "%"; color: Theme.ink; font-size: 14px; horizontal-alignment: center; }
+        if Bridge.syncing && !root.stuck: Text {
+            text: Bridge.sync-full ? @tr("Selesai, membuka chat…")
+                : Bridge.sync-chats == 0 && Bridge.sync-percent == 0 ? @tr("Menunggu HP menyiapkan chat…")
+                : @tr("Mengambil chat dari HP") + "… " + (Bridge.sync-percent > 0 ? Bridge.sync-percent + "%" : "");
+            color: Theme.ink;
+            font-size: 14px;
+            horizontal-alignment: center;
+        }
+        if Bridge.syncing && !root.stuck && Bridge.sync-chats > 0: Text { text: @tr("{} chat tersimpan", Bridge.sync-chats); color: Theme.ink; font-size: 13px; horizontal-alignment: center; }
         if Bridge.syncing && !root.stuck: Text { text: @tr("Biarkan WhatsApp di HP terbuka dan tersambung ke internet."); color: Theme.muted; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
         if Bridge.syncing && Bridge.sync-long && !root.stuck: HorizontalLayout {
             alignment: center;

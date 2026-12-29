@@ -1,13 +1,25 @@
 //! Shows PDF files in the window. Windows itself reads them, one page at a time; here only
 //! what is looked at is drawn. Nothing in a file is run or followed.
 use crate::model::Picture;
+#[cfg(windows)]
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
+#[cfg(windows)]
 use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+#[cfg(windows)]
 use windows::Graphics::Imaging::BitmapEncoder;
+#[cfg(windows)]
 use windows::Storage::Streams::{DataReader, DataWriter, InMemoryRandomAccessStream};
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(target_os = "linux")]
+#[path = "linux/pdf.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::pages;
+#[cfg(target_os = "linux")]
+use linux::{draw, read, sizes};
 
 /// Larger files are for a program made for them.
 const MOST: u64 = 200 << 20;
@@ -86,6 +98,7 @@ fn work(path: PathBuf, asked: &Receiver<(u32, u32)>, tell: &impl Fn(Told)) {
     }
 }
 
+#[cfg(windows)]
 fn read(path: &Path) -> Option<PdfDocument> {
     if std::fs::metadata(path).ok()?.len() > MOST {
         return None;
@@ -104,10 +117,12 @@ fn read(path: &Path) -> Option<PdfDocument> {
 }
 
 /// How many pages a file has; 0 if it cannot be read.
+#[cfg(windows)]
 pub fn pages(path: &Path) -> u32 {
     read(path).and_then(|d| d.PageCount().ok()).unwrap_or(0)
 }
 
+#[cfg(windows)]
 fn sizes(document: &PdfDocument) -> Result<Vec<u32>> {
     let size = |i| {
         let size = document.GetPage(i)?.Size()?;
@@ -117,10 +132,12 @@ fn sizes(document: &PdfDocument) -> Result<Vec<u32>> {
 }
 
 /// A page as flat as a line would make the list endless or empty.
+#[cfg(windows)]
 fn shape(size: windows::Foundation::Size) -> f32 {
     (size.Height / size.Width.max(1.)).clamp(0.05, 20.)
 }
 
+#[cfg(windows)]
 fn draw(document: &PdfDocument, page: u32, width: u32) -> Option<Picture> {
     let paint = || -> Result<Vec<u8>> {
         let page = document.GetPage(page)?;

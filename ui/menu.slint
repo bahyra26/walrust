@@ -77,6 +77,9 @@ export component ActionMenu inherits Rectangle {
     property <length> at-x;
     property <length> at-y;
     public function show-at(x: length, y: length) { root.at-x = x; root.at-y = y; popup.show(); }
+    // A menu that was open when the app locked itself must not stay above the lock.
+    property <bool> locked: Bridge.locked;
+    changed locked => { popup.close(); }
     width: 0px;
     height: 0px;
     popup := PopupWindow {
@@ -89,7 +92,7 @@ export component ActionMenu inherits Rectangle {
             card := Rectangle {
                 property <int> current: -1;
                 function pick(i: int) {
-                    if i >= 0 { popup.close(); root.picked(root.rows[i].action); }
+                    if i >= 0 { root.picked(root.rows[i].action); popup.close(); }
                 }
                 x: 4px;
                 y: 4px;
@@ -127,22 +130,31 @@ export component ActionMenu inherits Rectangle {
                         background: over.has-hover ? Theme.selected : transparent;
                         accessible-role: button;
                         accessible-label: @tr("Reaksi {}", e);
-                        accessible-action-default => { popup.close(); root.reacted(e); }
+                        accessible-action-default => { root.reacted(e); popup.close(); }
                         Text { text: e; font-size: 21px; accessible-role: none; }
-                        over := TouchArea { mouse-cursor: pointer; clicked => { popup.close(); root.reacted(e); } }
+                        over := TouchArea { mouse-cursor: pointer; clicked => { root.reacted(e); popup.close(); } }
                     }
                 }
                 for row[i] in root.rows: Rectangle {
-                    height: row.hidden ? 0px : row.line ? 9px : 38px;
+                    height: row.hidden ? 0px : row.line ? 9px : row.detail != "" ? 50px : 38px;
                     visible: !row.hidden;
                     border-radius: 9px;
                     background: !row.line && (hit.has-hover || card.current == i) ? (row.danger ? Theme.danger.with-alpha(0.12) : Theme.hover) : transparent;
                     accessible-role: button;
-                    accessible-label: row.label;
+                    accessible-label: row.detail != "" ? row.label + ", " + row.detail : row.label;
                     accessible-action-default => { card.pick(i); }
                     if row.line && !row.hidden: Rectangle { height: 1px; width: parent.width - 8px; background: Theme.line; }
-                    if !row.line && !row.hidden: Icon { x: 10px; width: 19px; height: 19px; commands: row.icon; stroke: row.danger ? Theme.danger : row.tinted ? row.tint : Theme.muted; }
-                    if !row.line && !row.hidden: Text { x: 42px; width: parent.width - 50px; text: row.label; color: row.danger ? Theme.danger : Theme.ink; font-size: 14px; overflow: elide; accessible-role: none; }
+                    if !row.line && !row.hidden && row.photo.width > 0: Image { x: 6px; y: (parent.height - self.height) / 2; width: 30px; height: 30px; source: row.photo; accessible-role: none; }
+                    if !row.line && !row.hidden && row.photo.width == 0: Icon { x: 10px; y: (parent.height - self.height) / 2; width: 19px; height: 19px; commands: row.icon; stroke: row.danger ? Theme.danger : row.tinted ? row.tint : Theme.muted; }
+                    if !row.line && !row.hidden && row.detail == "": Text { x: 42px; width: parent.width - 50px; text: row.label; color: row.danger ? Theme.danger : Theme.ink; font-size: 14px; overflow: elide; accessible-role: none; }
+                    if !row.line && !row.hidden && row.detail != "": VerticalLayout {
+                        x: 42px;
+                        width: parent.width - 50px;
+                        alignment: center;
+                        spacing: 1px;
+                        Text { text: row.label; color: Theme.ink; font-size: 14px; font-weight: 600; overflow: elide; accessible-role: none; }
+                        Text { text: row.detail; color: Theme.muted; font-size: 12.5px; overflow: elide; accessible-role: none; }
+                    }
                     hit := TouchArea { enabled: !row.line && !row.hidden; mouse-cursor: pointer; clicked => { card.pick(i); } }
                 }
             }

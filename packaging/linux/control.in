@@ -1,0 +1,14 @@
+Package: walrust
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Section: net
+Priority: optional
+Homepage: https://github.com/bahyra26/walrust
+Depends: libc6 (>= @GLIBC@), libgcc-s1, libstdc++6, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, ffmpeg, poppler-utils
+Recommends: fonts-noto-color-emoji, gnome-keyring | kwalletd6 | kwalletd5, xdg-desktop-portal, xdg-user-dirs, geoclue-2.0
+Description: lightweight unofficial WhatsApp desktop client
+ Walrust links to your phone like WhatsApp Web, keeps its chats encrypted
+ on this computer and uses far less memory than a browser.
+ It is not made or endorsed by WhatsApp.

@@ -11,8 +11,9 @@ use windows::core::{HSTRING, Result};
 const APP: &str = "Walrust.Desktop";
 const GROUP: &str = "chat";
 
-const MESSAGE: &str =
-    "<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual></toast>";
+/// Silent, as Walrust has its own sound.
+const MESSAGE: &str = "<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual>\
+    <audio silent='true'/></toast>";
 /// Stays on screen and rings until it is closed or taken back. Windows can let calls
 /// through while it keeps other notifications quiet.
 const CALL: &str = "<toast scenario='incomingCall'><visual><binding template='ToastGeneric'><text/><text/></binding></visual>\

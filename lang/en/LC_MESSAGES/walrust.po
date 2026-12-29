@@ -190,9 +190,6 @@ msgstr "Reply"
 msgid "Balas "
 msgstr "Reply to "
 
-msgid "Balas dengan "
-msgstr "Reply with "
-
 msgid "Balas status"
 msgstr "Reply to status"
 
@@ -511,8 +508,8 @@ msgstr "Next chat"
 msgid "Chat di PC ini terkunci untuk akun Windows lain, atau kuncinya hilang. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP."
 msgstr "The chats on this PC are locked for another Windows account, or their key is gone. To start again, delete the folder {folder} and link again from your phone."
 
-msgid "Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari Walrust menghapus semuanya."
-msgstr "Chats are kept only on this PC, in the folder AppData\\Local\\Walrust. Logging out of Walrust deletes everything."
+msgid "Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari akun menghapus chat akun itu."
+msgstr "Chats are kept only on this PC, in the folder AppData\\Local\\Walrust. Logging out of an account deletes its chats."
 
 msgid "Chat hanya disimpan di PC ini. Walrust adalah aplikasi tidak resmi dan tidak berafiliasi dengan WhatsApp."
 msgstr "Chats are kept only on this PC. Walrust is an unofficial app and is not affiliated with WhatsApp."
@@ -1486,8 +1483,8 @@ msgstr "Menu"
 msgid "Menunggu pesan ini. Cek WhatsApp di HP."
 msgstr "Waiting for this message. Check WhatsApp on your phone."
 
-msgid "Menutup jendela tidak mengeluarkanmu. Keluar dari akun menghapus semua chat di PC ini."
-msgstr "Closing the window does not log you out. Logging out deletes all chats on this PC."
+msgid "Menutup jendela tidak mengeluarkanmu. Keluar dari akun menghapus chat akun ini dari PC."
+msgstr "Closing the window does not log you out. Logging out deletes the chats of this account from this PC."
 
 msgid "Menyalakan kamera…"
 msgstr "Starting the camera…"
@@ -1732,8 +1729,8 @@ msgstr "Announcements"
 msgid "Perangkat ini dikeluarkan lewat HP atau oleh WhatsApp, jadi datanya di PC ini dihapus."
 msgstr "This device was logged out on the phone or by WhatsApp, so its data on this PC was deleted."
 
-msgid "Perangkat ini dilepas dari WhatsApp, dan semua chat yang tersimpan di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi."
-msgstr "This device is unlinked from WhatsApp, and all chats stored on this PC are deleted. The chats on your phone stay, but you will have to scan the QR code again."
+msgid "Perangkat ini dilepas dari WhatsApp, dan semua chat akun ini di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi."
+msgstr "This device is unlinked from WhatsApp, and all chats of this account on this PC are deleted. The chats on your phone stay, but you will have to scan the QR code again."
 
 msgid "Perbarui sekarang"
 msgstr "Update now"
@@ -2668,6 +2665,9 @@ msgstr "{name} is empty or larger than 2 GB."
 msgid "{name} mengetik…"
 msgstr "{name} is typing…"
 
+msgid "mengetik…"
+msgstr "typing…"
+
 msgid "{name} tidak bisa dijadikan stiker."
 msgstr "{name} cannot become a sticker."
 
@@ -2749,6 +2749,96 @@ msgstr "The video could not be opened. Try again."
 msgid "Video tidak diterima. Panggilannya tetap jalan."
 msgstr "Video was not accepted. The call goes on."
 
+msgid "Versi Linux diperbarui dengan memasang paket .deb atau AppImage yang baru."
+msgstr "To update on Linux, install the new .deb package or AppImage."
+
+msgid "Kamera tidak bisa dipakai. Cek kabelnya, dan pastikan akunmu boleh memakai kamera."
+msgstr "The camera cannot be used. Check its cable, and make sure your account may use it."
+
+msgid "Lokasi tidak didapat. Nyalakan di pengaturan privasi sistem, atau cari tempatnya di atas."
+msgstr "No location was found. Turn it on in the privacy settings of your system, or search for the place above."
+
+msgid "Jalan di latar, buka saat masuk, zoom persen, ukuran tampilan"
+msgstr "Run in the background, start at sign-in, zoom percent, display size"
+
+msgid "Ikuti sistem"
+msgstr "Follow system"
+
+msgid "Bawaan sistem"
+msgstr "From the system"
+
+msgid "Emoji iPhone milik Apple, jadi tidak boleh ikut di Walrust. Kalau file font-nya (Apple Color Emoji) ada di folder Unduhan atau terpasang di sistem, Walrust langsung memakainya. Kalau tidak, pilih filenya. File itu hanya disalin di PC ini."
+msgstr "iPhone emoji belong to Apple, so Walrust may not include them. If the font file (Apple Color Emoji) is in your Downloads folder or installed on your system, Walrust uses it right away. If not, pick the file. It is only copied on this PC."
+
+msgid "Jangan Ganggu sedang menyala"
+msgstr "Do Not Disturb is on"
+
+msgid "Desktop ini tidak menampilkan notifikasi"
+msgstr "This desktop shows no notifications"
+
+msgid "Buka pengaturan sistem"
+msgstr "Open system settings"
+
+msgid "Key sudah tersimpan, terenkripsi untuk akun ini."
+msgstr "A key is saved, encrypted for this account."
+
+msgid "Buka saat masuk"
+msgstr "Start at sign-in"
+
+msgid "Suara ini tidak bisa diputar. Simpan dulu, lalu buka di aplikasi lain."
+msgstr "This sound cannot be played. Save it first, then open it in another app."
+
+msgid "Notifikasi tidak bisa ditampilkan."
+msgstr "The notification could not be shown."
+
+msgid "Mikrofon tidak bisa dipakai. Cek pengaturan suara sistem."
+msgstr "The microphone could not be used. Check the sound settings of your system."
+
+msgid "Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara sistem."
+msgstr "The microphone or speaker could not be used. Check the sound settings of your system."
+
+msgid "Pengaturan sistem tidak bisa dibuka."
+msgstr "System settings could not be opened."
+
+msgid "Autostart tidak bisa diubah: {e}"
+msgstr "Autostart could not be changed: {e}"
+
+msgid "Chat di PC ini terkunci untuk akun lain, atau kuncinya hilang atau keyring masih terkunci. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP."
+msgstr "The chats on this PC are locked for another account, their key is gone, or the keyring is still locked. To start again, delete the folder {folder} and link again from your phone."
+
+msgid "Sistem tidak memberi angka acak."
+msgstr "The system gave no random numbers."
+
+msgid "Salin gambar"
+msgstr "Copy image"
+
+msgid "Gambar tidak bisa disalin: {e}"
+msgstr "The picture could not be copied: {e}"
+
+msgid "Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari akun menghapus chat akun itu."
+msgstr "Chats are kept only on this PC, in the folder ~/.local/share/Walrust. Logging out of an account deletes its chats."
+
+msgid "Hanya akun yang dipakai yang menerima pesan dan notifikasi. Berganti akun memulai ulang Walrust."
+msgstr "Only the account in use receives messages and notifications. Switching restarts Walrust."
+
+msgid "Belum ditautkan"
+msgstr "Not linked yet"
+
+msgid "Sedang dipakai"
+msgstr "In use"
+
+msgid "Akun {number}"
+msgstr "Account {number}"
+
+msgid "Tambah akun"
+msgstr "Add account"
+
+msgid "Akun tidak bisa diganti: {e}"
+msgstr "The account could not be changed: {e}"
+
+msgid "Pakai {name}"
+msgstr "Use {name}"
+
 msgid "Berlaku sekitar 3 menit. Jangan berikan kode ini ke siapa pun."
 msgstr "Valid for about 3 minutes. Never give this code to anyone."
 
@@ -2796,6 +2886,45 @@ msgstr "WhatsApp does not know this number, or codes were asked for too often. C
 
 msgid "Pakai kode QR"
 msgstr "Use the QR code"
+
+msgid "Suara pesan masuk"
+msgstr "Message sound"
+
+msgid "Nada pendek khas Walrust."
+msgstr "A short chime of Walrust's own."
+
+msgid "Edit info"
+msgstr "Edit about"
+
+msgid "Hapus dari Favorit"
+msgstr "Remove from Favorites"
+
+msgid "Tambah ke Favorit"
+msgstr "Add to Favorites"
+
+msgid "Salin {}"
+msgstr "Copy {}"
+
+msgid "Suka status"
+msgstr "Like status"
+
+msgid "Tentang kamu"
+msgstr "About you"
+
+msgid "Saran emoji"
+msgstr "Emoji suggestions"
+
+msgid "Pilih reaksi"
+msgstr "Choose a reaction"
+
+msgid "Kembali ke akun lain"
+msgstr "Back to another account"
+
+msgid "Cari status"
+msgstr "Search statuses"
+
+msgid "Info komunitas"
+msgstr "Community info"
 
 msgid "Pakai nomor HP"
 msgstr "Use phone number"
@@ -2988,3 +3117,24 @@ msgstr "Done"
 
 msgid "Belum ada suara"
 msgstr "No sound yet"
+
+msgid "Tutup teleponnya dulu, lalu ganti akun."
+msgstr "End the call first, then change the account."
+
+msgid "Akun itu belum bisa dibuka. Coba lagi."
+msgstr "That account could not be opened yet. Try again."
+
+msgid "Menyiapkan akun baru…"
+msgstr "Preparing the new account…"
+
+msgid "Membuka {}…"
+msgstr "Opening {}…"
+
+msgid "Selesai, membuka chat…"
+msgstr "Done, opening the chats…"
+
+msgid "Menunggu HP menyiapkan chat…"
+msgstr "Waiting for the phone to prepare the chats…"
+
+msgid "{} chat tersimpan"
+msgstr "{} chats saved"

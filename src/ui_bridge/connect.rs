@@ -1,6 +1,7 @@
 //! What every click and key of the window does.
 use super::more::Ask;
 use super::*;
+use crate::lang::{here, t};
 use crate::say;
 
 pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -58,6 +59,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             location: new.location,
             microphone: new.microphone,
             peek: new.peek,
+            sound: new.sound,
             mic: new.mic,
             speaker: new.speaker,
             webcam: new.webcam,
@@ -141,6 +143,27 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_finish_maker, |s, send| s.finish_maker(send));
     on!(on_look_for_update, |s| s.look_for_update(true));
     on!(on_install_update, |s| s.install_update());
+    on!(on_switch_account, |s, id| {
+        let id = u32::try_from(id).unwrap_or(0);
+        s.change_account(Some(id));
+    });
+    on!(on_add_account, |s| s.change_account(None));
+    on!(on_account_picked, |s, action| {
+        if action == "add" {
+            s.change_account(None);
+        } else if let Some(id) = action.strip_prefix("switch:") {
+            s.change_account(Some(id.parse().unwrap_or(0)));
+        } else if let Some(w) = s.window.upgrade() {
+            let w = w.as_weak();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(w) = w.upgrade() {
+                    let b = w.global::<Bridge>();
+                    b.invoke_open_settings();
+                    b.set_settings_page(0);
+                }
+            });
+        }
+    });
     on!(on_restart, |s| {
         s.restart.set(true);
         let _ = slint::quit_event_loop();
@@ -193,6 +216,12 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_open_branch, |s| s.open_branch());
     on!(on_send_place, |s, name| s.send_place(&name));
     on!(on_open_community, |s, id| s.open_community(&id));
+    on!(on_toggle_community, |s, id| {
+        if !s.open_communities.remove(id.as_str()) {
+            s.open_communities.insert(id.into());
+        }
+        s.show_chats();
+    });
     on!(on_close_community, |s| {
         s.bridge(|b| b.set_community_open(false));
         s.focus_back();
@@ -226,14 +255,17 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.focus_back();
     });
     on!(on_copy_selected, |s| {
-        let texts = s.selected().map(|m| {
-            let name = m.media.as_ref().map_or("", |f| &f.name);
-            view::caption(&m.body, name).to_string()
-        });
-        let texts: Vec<_> = texts.filter(|t| !t.is_empty()).collect();
+        let name = s
+            .window
+            .upgrade()
+            .map(|w| w.global::<Bridge>().get_me_name());
+        let name = name.filter(|n| !n.is_empty());
+        let me = name.map_or_else(|| t("Kamu").into(), String::from);
+        let chosen: Vec<_> = s.selected().collect();
+        let text = view::transcript(&chosen, &me, &chrono::Local::now());
         s.stop_select();
         s.focus_back();
-        texts.join("\n").into()
+        text.into()
     });
     on!(on_forward_selected, |s| {
         let can = |m: &&Message| m.kind != model::Kind::Poll;
@@ -311,6 +343,35 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         }
         text.into()
     });
+    let at = |cursor: i32| usize::try_from(cursor).unwrap_or(0);
+    bridge.on_code_offers(move |text, cursor| {
+        let code = crate::emoji::code_at(&text, at(cursor)).filter(|c| !c.1);
+        let found = code.map_or(vec![], |(range, _)| {
+            crate::emoji::for_code(&text[range.start + 1..range.end])
+        });
+        let found: Vec<slint::SharedString> = found.into_iter().map(Into::into).collect();
+        ModelRc::new(VecModel::from(found))
+    });
+    bridge.on_story_matches(|name, query| {
+        let wanted = query.trim().to_lowercase();
+        name.to_lowercase().contains(&wanted)
+    });
+    bridge.on_code_closed(move |text, cursor| {
+        crate::emoji::closed_code(&text, at(cursor))
+            .unwrap_or_default()
+            .into()
+    });
+    bridge.on_code_put(move |text, cursor, emoji| {
+        let mut text = text.to_string();
+        if let Some((range, _)) = crate::emoji::code_at(&text, at(cursor)) {
+            text.replace_range(range, &emoji);
+        }
+        text.into()
+    });
+    bridge.on_code_cursor(move |text, cursor, emoji| {
+        let code = crate::emoji::code_at(&text, at(cursor));
+        code.map_or(cursor, |(range, _)| (range.start + emoji.len()) as i32)
+    });
     bridge.on_menu_step(|rows, from, delta| {
         let rows: Vec<_> = rows.iter().collect();
         let usable = |i: &i32| !rows[*i as usize].line && !rows[*i as usize].hidden;
@@ -326,15 +387,22 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_change_autostart, |s, on| {
         if let Err(e) = crate::autostart::set(on) {
-            s.error(&say!("Pengaturan Windows tidak bisa diubah: {e}", e));
+            s.error(&if cfg!(windows) {
+                say!("Pengaturan Windows tidak bisa diubah: {e}", e)
+            } else {
+                say!("Autostart tidak bisa diubah: {e}", e)
+            });
         }
         s.bridge(|b| b.set_autostart(crate::autostart::is_on()));
     });
     on!(on_check_silence, |s| s.check_silence());
     on!(on_try_notification, |s| s.try_notification());
     on!(on_open_notification_settings, |s| {
-        if open::that_detached("ms-settings:notifications").is_err() {
-            s.error("Pengaturan Windows tidak bisa dibuka.");
+        if open_notification_settings().is_err() {
+            s.error(here(
+                t("Pengaturan Windows tidak bisa dibuka."),
+                t("Pengaturan sistem tidak bisa dibuka."),
+            ));
         }
     });
     on!(on_view_avatar, |s| s.view_avatar());
@@ -440,6 +508,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_open_shared_media, |s, i, in_chat| s
         .open_shared_media(i as usize, in_chat));
     on!(on_open_person, |s, id, name| s.open_person(&id, &name));
+    on!(on_story_react, |s, emoji| s.react_story(&emoji));
     on!(on_info_back, |s| s.info_back());
     on!(on_toggle_favorite, |s, id| s.toggle_favorite(&id));
     on!(on_export_chat, |s, id| s.export_chat(id.into()));
@@ -581,6 +650,20 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let pinned = s.chat().and_then(|c| c.pinned_message.clone());
         if let Some(p) = pinned {
             s.open(&p.key.chat, Some(p.cursor));
+        }
+    });
+    on!(on_open_quote, |s, row| {
+        let found = s.at(row).and_then(|m| {
+            // A status is not among the messages of the chat.
+            let quote = m.quote.as_ref().filter(|q| q.row != 0 && !q.status)?;
+            let cursor = model::Cursor {
+                timestamp: quote.timestamp,
+                row: quote.row,
+            };
+            Some((m.key.chat.clone(), cursor))
+        });
+        if let Some((chat, cursor)) = found {
+            s.open(&chat, Some(cursor));
         }
     });
     on!(on_unpin, |s| {
@@ -880,6 +963,14 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let name = m.media.as_ref().map_or("", |f| &f.name);
         view::caption(&m.body, name).into()
     }));
+    on!(on_copy_image, |s, row| {
+        if let Some(m) = s.at(row) {
+            let row = m.cursor.row;
+            s.send(Command::CopyImage { row });
+        }
+    });
+    on!(on_copy_item, |s, id| s
+        .send(Command::CopyImage { row: i64::from(id) }));
     on!(on_reply, |s, row| {
         if let Some(m) = s.at(row).cloned() {
             s.reply_to(&m);
@@ -967,4 +1058,18 @@ pub(super) fn chat_action(name: &str) -> Option<model::ChatAction> {
         "clear" => A::Clear,
         _ => return None,
     })
+}
+
+#[cfg(windows)]
+fn open_notification_settings() -> std::io::Result<()> {
+    open::that_detached("ms-settings:notifications")
+}
+
+/// Only GNOME has a known way there.
+#[cfg(target_os = "linux")]
+fn open_notification_settings() -> std::io::Result<()> {
+    std::process::Command::new("gnome-control-center")
+        .arg("notifications")
+        .spawn()
+        .map(drop)
 }

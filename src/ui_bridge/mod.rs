@@ -2,6 +2,7 @@
 //! update callback, which only queues and wakes it.
 use crate::backend::Backend;
 use crate::model::{self, Chat, Command, Cursor, Mention, Message, MessageKey, UiUpdate};
+use crate::say;
 use crate::toast::Toasts;
 use crate::voice::{Player, Recorder};
 use crate::{media, view};
@@ -39,6 +40,8 @@ mod guard;
 mod mini;
 pub use mini::Shot;
 mod more;
+mod moving;
+pub use moving::Move;
 mod papers;
 mod peek;
 mod people;
@@ -173,10 +176,16 @@ struct State {
     updates_seen: Vec<Message>,
     /// The one being looked at.
     story: Option<stories::Story>,
+    /// Communities whose groups are listed below them.
+    open_communities: HashSet<String>,
     posting: stories::Posting,
     guard: guard::Guard,
     mini: mini::Mini,
     begin: begin::Begin,
+    /// Another account is being opened by a second Walrust.
+    leaving: Option<moving::Leaving>,
+    /// This one was started for that, and its window waits to be shown.
+    arriving: Option<Move>,
     /// Calls that ring, with their cards. The last one is shown.
     rings: Vec<(String, ui::CallView)>,
     /// A call we take part in goes on.
@@ -188,6 +197,8 @@ struct State {
     ai_ready: bool,
     /// Our own id.
     me: String,
+    /// Names in the folder for downloads that were given out already.
+    kept_names: RefCell<std::collections::HashSet<std::path::PathBuf>>,
     /// The next photo for behind the messages was just picked.
     new_wallpaper: bool,
     /// Files to send, and what as.
@@ -337,17 +348,29 @@ impl App {
         self.restart.clone()
     }
 
+    /// The window takes the place of another Walrust's, once there is something in it.
+    pub fn arrive_like(&self, told: Move) {
+        if let Some(state) = self.state.upgrade() {
+            state.borrow_mut().wait_to_arrive(told);
+        }
+    }
+
     /// Shows the window until the app is closed. The backend may still be saving then.
     /// `hidden` starts in the tray.
     pub fn run(self, hidden: bool) -> Result<JoinHandle<()>, slint::PlatformError> {
         if self.tray.is_some() {
             // The window can be hidden while the app goes on in the tray.
-            if !hidden {
-                self.window.show()?;
-            } else if let Some(state) = self.state.upgrade() {
+            let state = self.state.upgrade();
+            let waits = state
+                .as_ref()
+                .is_some_and(|s| s.borrow().arriving.is_some());
+            if let (true, Some(state)) = (hidden, state) {
                 state.borrow_mut().hidden = true;
+            } else if !waits {
+                self.window.show()?;
             }
             slint::run_event_loop_until_quit()?;
+            self.window.hide()?;
         } else {
             self.window.run()?;
         }
@@ -356,10 +379,87 @@ impl App {
     }
 }
 
+impl State {
+    /// Who is in use comes first in the menu of the picture, so that nobody has to guess.
+    fn show_accounts(&self) {
+        let accounts = crate::accounts::list();
+        let rows = accounts.iter().map(|a| ui::AccountRow {
+            id: a.id as i32,
+            name: a.name.as_str().into(),
+            number: a.number.as_str().into(),
+            current: a.current,
+            photo: face(&a.photo),
+        });
+        let rows: Vec<_> = rows.collect();
+        let row = |label: &str, detail: &str, action: String, icon: &str| ui::MenuRow {
+            label: label.into(),
+            detail: detail.into(),
+            action: action.into(),
+            icon: icon.into(),
+            ..Default::default()
+        };
+        const PERSON: &str =
+            "M 12 4.5 A 3.7 3.7 0 1 0 12 11.9 A 3.7 3.7 0 1 0 12 4.5 M 5 19.5 A 7 7 0 0 1 19 19.5";
+        self.bridge(|b| {
+            let (mut name, number) = (b.get_me_name(), b.get_me_number());
+            if name.is_empty() {
+                name = crate::lang::t("Profil").into();
+            }
+            let own = accounts.iter().find(|a| a.current);
+            let mut menu = vec![
+                ui::MenuRow {
+                    photo: own.map(|a| face(&a.photo)).unwrap_or_default(),
+                    ..row(&name, &number, "profile".into(), PERSON)
+                },
+                ui::MenuRow {
+                    line: true,
+                    hidden: accounts.is_empty(),
+                    ..Default::default()
+                },
+            ];
+            for account in accounts.iter().filter(|a| !a.current) {
+                let label = say!("Pakai {name}", name = account.name);
+                let action = format!("switch:{}", account.id);
+                menu.push(ui::MenuRow {
+                    photo: face(&account.photo),
+                    ..row(&label, &account.number, action, PERSON)
+                });
+            }
+            // The demo has no accounts.
+            if !accounts.is_empty() {
+                let add = crate::lang::t("Tambah akun");
+                menu.push(row(add, "", "add".into(), "M 12 5 V 19 M 5 12 H 19"));
+            }
+            // As `ActionMenu` draws them, to put the menu above the picture.
+            let tall = |r: &ui::MenuRow| match r {
+                r if r.hidden => 0.0,
+                r if r.line => 9.0,
+                r if !r.detail.is_empty() => 50.0,
+                _ => 38.0,
+            };
+            b.set_account_menu_height(menu.iter().map(tall).sum::<f32>() + 28.0);
+            b.set_accounts(ModelRc::new(VecModel::from(rows)));
+            b.set_account_menu(ModelRc::new(VecModel::from(menu)));
+        });
+    }
+}
+
+/// The photo of an account; an empty picture without one.
+fn face(jpeg: &[u8]) -> Image {
+    let picture = (!jpeg.is_empty()).then(|| media::load_avatar(jpeg));
+    let picture = picture.flatten();
+    picture.map(|p| round_image(&p)).unwrap_or_default()
+}
+
 /// Creates the window and starts `backend` on its own thread, which ends after the
 /// window is dropped. `desktop` adds the tray icon and notifications.
 pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn std::error::Error>> {
     let window = AppWindow::new()?;
+    // Wayland and X11 find the icon and the name of the window by this.
+    #[cfg(target_os = "linux")]
+    if desktop {
+        slint::set_xdg_app_id("walrust")?;
+    }
     let (commands, receiver) = unbounded_channel();
     let (queue, updates) = mpsc::channel();
     let queue = Queue {
@@ -429,10 +529,13 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         group_names: HashMap::new(),
         updates_seen: vec![],
         story: None,
+        open_communities: Default::default(),
         posting: Default::default(),
         guard: guard::Guard::new(),
         mini: Default::default(),
         begin: begin::Begin::new(),
+        leaving: None,
+        arriving: None,
         rings: vec![],
         talking: false,
         page: Default::default(),
@@ -440,6 +543,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         ringing: HashSet::new(),
         ai_ready: false,
         me: String::new(),
+        kept_names: Default::default(),
         new_wallpaper: false,
         attachments: vec![],
         filter: Default::default(),
@@ -528,8 +632,14 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     bridge.set_story_colors(ModelRc::new(VecModel::from(papers.to_vec())));
     bridge.set_story_fonts(ModelRc::new(VecModel::from(crate::story::FONTS.to_vec())));
     let fonts = extras::FONTS.map(slint::SharedString::from);
+    bridge.set_linux(cfg!(target_os = "linux"));
+    state.borrow().show_accounts();
     bridge.set_fonts(ModelRc::new(VecModel::from(fonts.to_vec())));
     state.borrow().name_choices();
+    // In colour from the start; a font of the user's own comes later, with the settings.
+    if cfg!(target_os = "linux") {
+        crate::emoji::use_font(None);
+    }
     if let Some(tray) = &tray {
         let show = queue.clone();
         tray.on_open(move || show.send(UiUpdate::Show(None)));
@@ -567,6 +677,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     }
     let focus = state.clone();
     let mut pointer = slint::LogicalPosition::default();
+    // The left click before this one, which a second one soon after makes a double click.
+    let mut clicked: Option<(std::time::Instant, slint::LogicalPosition)> = None;
     window.window().on_winit_window_event(move |w, event| {
         match event {
             WindowEvent::CursorMoved { position, .. } => {
@@ -581,8 +693,34 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
             } => {
                 let (state, at) = (focus.clone(), pointer);
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                    state.borrow().bridge(|b| right_click(&b, at));
+                    let state = state.borrow();
+                    // Nothing behind the lock takes clicks.
+                    if !state.guard.locked {
+                        state.bridge(|b| right_click(&b, at));
+                    }
                 });
+            }
+            // Seen here, because words that can be selected keep their clicks to themselves.
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let again = clicked.is_some_and(|(when, at)| {
+                    when.elapsed() < std::time::Duration::from_millis(500)
+                        && (at.x - pointer.x).abs() < 10.0
+                        && (at.y - pointer.y).abs() < 10.0
+                });
+                clicked = (!again).then(|| (std::time::Instant::now(), pointer));
+                if again {
+                    let (state, at) = (focus.clone(), pointer);
+                    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                        let state = state.borrow();
+                        if !state.guard.locked {
+                            state.bridge(|b| double_click(&b, at));
+                        }
+                    });
+                }
             }
             // Windows sets its own scale again.
             WindowEvent::Resized(_)
@@ -639,7 +777,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
             let (state, event) = (focus.clone(), event.clone());
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                 let mut state = state.borrow_mut();
-                let open = !state.current.is_empty();
+                let open = !state.current.is_empty() && !state.guard.locked;
                 state.bridge(|b| b.set_dropping(hovering && open));
                 if let (WindowEvent::DroppedFile(file), true) = (event, open) {
                     state.picked(vec![file], true);
@@ -710,6 +848,13 @@ pub fn right_click(b: &Bridge, at: slint::LogicalPosition) {
     b.set_right_x(at.x);
     b.set_right_y(at.y);
     b.set_right_clicks(b.get_right_clicks().wrapping_add(1));
+}
+
+#[doc(hidden)]
+pub fn double_click(b: &Bridge, at: slint::LogicalPosition) {
+    b.set_double_x(at.x);
+    b.set_double_y(at.y);
+    b.set_double_clicks(b.get_double_clicks().wrapping_add(1));
 }
 
 /// As if these photos were picked in the file dialog; for the screenshot run.

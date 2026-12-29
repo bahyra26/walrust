@@ -23,6 +23,15 @@ pub struct Origin {
 
 /// The file of a received message, if it can be downloaded.
 pub fn describe(base: &wa::Message) -> Option<Media> {
+    described(base, false)
+}
+
+/// Files of channels are not encrypted, so they come without a key; their hash is checked.
+pub fn describe_channel(base: &wa::Message) -> Option<Media> {
+    described(base, true)
+}
+
+fn described(base: &wa::Message, plain: bool) -> Option<Media> {
     let mut kept = wa::Message::default();
     let video = [&base.video_message, &base.ptv_message];
     let mut media = if let Some(i) = base.image_message.as_option() {
@@ -111,7 +120,8 @@ pub fn describe(base: &wa::Message) -> Option<Media> {
         }
     };
     let file = downloadable(&kept)?;
-    if file.direct_path().is_none() || file.media_key().is_none() {
+    let checked = file.media_key().is_some() || (plain && file.file_sha256().is_some());
+    if file.direct_path().is_none() || !checked {
         return None;
     }
     media.source = kept.encode_to_vec();
@@ -427,7 +437,13 @@ pub async fn download(
     let part = temporary(folder, "in", row).ok()?;
     let mut message = wa::Message::decode_from_slice(&media.source).ok()?;
     let mut renewed = false;
-    if fetch(client, &part.0, &message).await.is_none() {
+    let mut fetched = fetch(client, &part.0, &message).await;
+    if fetched.is_none() {
+        // Most failures pass by themselves.
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        fetched = fetch(client, &part.0, &message).await;
+    }
+    if fetched.is_none() {
         let path = ask_again(client, &message, origin.as_ref()?).await?;
         set_path(&mut message, path);
         fetch(client, &part.0, &message).await?;
@@ -452,6 +468,11 @@ async fn fetch(client: &Client, to: &Path, message: &wa::Message) -> Option<()> 
         false => 2 * media::MAX_FILE + (1 << 20),
     };
     let source = downloadable(message)?;
+    // Nor much more than the sender said it would be.
+    let limit = match source.file_length() {
+        Some(said) if said > 0 => limit.min(said.saturating_add(1 << 20)),
+        _ => limit,
+    };
     client
         .download_to_writer(source, file, DownloadLimits::new(limit, limit))
         .await

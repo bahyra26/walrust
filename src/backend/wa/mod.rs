@@ -23,8 +23,8 @@ use super::{Backend, Updates, handle_local};
 use crate::lang::t;
 use crate::media;
 use crate::model::{
-    ChatAction, Command, Connection, Info, Kind, Media, Member, Mention, Message, MessageKey,
-    NewMessage, Picture, Preview, STATUS, Status, Trouble, UiUpdate, Update,
+    ChatAction, Command, Connection, HistoryPart, Info, Kind, Look, Media, Member, Mention,
+    Message, MessageKey, NewMessage, Picture, Preview, STATUS, Status, Trouble, UiUpdate, Update,
 };
 use crate::say;
 use crate::store::{Avatar, Store, mention_token, replace_word};
@@ -68,9 +68,11 @@ const PATIENCE: Duration = Duration::from_secs(15);
 const HURRY: Duration = Duration::from_secs(45);
 /// Before a session that ended for no known reason starts again, each time longer.
 const AGAIN: [u64; 5] = [5, 20, 60, 120, 300];
-/// An app that was just closed, or replaced by a new version, may need a moment to let go
-/// of its data.
-const LET_GO: Duration = Duration::from_secs(5);
+/// An app that was just closed, replaced by a new version or left for another account may
+/// need a moment to let go of its data. It ends after 12 seconds at the latest.
+const LET_GO: Duration = Duration::from_secs(13);
+/// Between two times the window hears how many chats came.
+const COUNTED: Duration = Duration::from_millis(100);
 /// Between two tries to open the data.
 const REOPEN: Duration = Duration::from_secs(5);
 const PURGE_INTERVAL: Duration = Duration::from_secs(60);
@@ -84,12 +86,18 @@ const FILE_KEPT: i64 = 14 * 24 * 60 * 60;
 
 pub struct WaBackend {
     folder: PathBuf,
+    look: Option<Look>,
 }
 
 impl WaBackend {
     /// `folder` holds the login session and the chat history; nothing is stored elsewhere.
     pub fn new(folder: PathBuf) -> Self {
-        Self { folder }
+        Self { folder, look: None }
+    }
+
+    /// For an account that is new here: it begins with this look.
+    pub fn looking_like(self, look: Option<Look>) -> Self {
+        Self { look, ..self }
     }
 }
 
@@ -102,7 +110,7 @@ impl Backend for WaBackend {
             .build();
         let result = match &runtime {
             Ok(runtime) => {
-                runtime.block_on(keep_running(&self.folder, commands, &updates));
+                runtime.block_on(keep_running(&self.folder, self.look, commands, &updates));
                 Ok(())
             }
             Err(e) => Err(e.to_string()),
@@ -132,6 +140,7 @@ fn adopt_old_data(folder: &Path) -> Result<(), String> {
 }
 
 /// Only one process may use a session, or WhatsApp keeps disconnecting both.
+#[cfg(windows)]
 fn lock(folder: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
@@ -142,13 +151,30 @@ fn lock(folder: &Path) -> std::io::Result<std::fs::File> {
         .open(folder.join("walrust.lock"))
 }
 
+#[cfg(target_os = "linux")]
+fn lock(folder: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::PermissionsExt;
+    // Nobody else may look at the chats or the files in them.
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(folder.join("walrust.lock"))?;
+    file.try_lock()?;
+    Ok(file)
+}
+
 /// The font for emoji that the user picked. It says nothing about them, so it stays.
 const EMOJI_FONT: &str = "emoji.ttf";
+/// The login session with WhatsApp.
+const SESSION: &str = "session.db";
 /// Next to the history, which is emptied, and the media folder.
-const PERSONAL: [&str; 5] = [
-    "session.db",
+const PERSONAL: [&str; 6] = [
+    SESSION,
     "session.db-wal",
     "session.db-shm",
+    crate::accounts::CARD,
     "ai.key",
     transfers::WALLPAPER,
 ];
@@ -159,6 +185,7 @@ fn media_folder(folder: &Path) -> PathBuf {
 
 /// Deletes the login session, the API key and all photos and documents. The session's database may need a moment to close.
 async fn delete_session(folder: &Path) -> std::io::Result<()> {
+    crate::accounts::forget(folder);
     let mut tries = 0;
     loop {
         let failed = PERSONAL
@@ -213,6 +240,7 @@ impl Orders {
 /// window is closed.
 async fn keep_running(
     folder: &Path,
+    mut look: Option<Look>,
     commands: mpsc::UnboundedReceiver<Command>,
     updates: &Updates,
 ) {
@@ -221,7 +249,7 @@ async fn keep_running(
         next: commands,
     };
     let mut told = String::new();
-    while let Err(problem) = run(folder, &mut orders, updates).await {
+    while let Err(problem) = run(folder, &mut look, &mut orders, updates).await {
         updates(UiUpdate::Connection(Connection::Offline(Trouble::Unknown)));
         if problem != told {
             told.clone_from(&problem);
@@ -251,7 +279,12 @@ async fn lock_soon(folder: &Path, wait: Duration) -> Result<std::fs::File, Strin
     }
 }
 
-async fn run(folder: &Path, commands: &mut Orders, updates: &Updates) -> Result<(), String> {
+async fn run(
+    folder: &Path,
+    look: &mut Option<Look>,
+    commands: &mut Orders,
+    updates: &Updates,
+) -> Result<(), String> {
     adopt_old_data(folder)?;
     std::fs::create_dir_all(folder).map_err(|e| say!("Folder data tidak bisa dibuat: {e}", e))?;
     let _lock = lock_soon(folder, LET_GO).await?;
@@ -266,6 +299,10 @@ async fn run(folder: &Path, commands: &mut Orders, updates: &Updates) -> Result<
             .await
             .map_err(|e| say!("Sesi lama tidak bisa dihapus: {e}", e))?;
         let _ = std::fs::remove_file(&marker);
+    }
+    if let Some(look) = look.take() {
+        let settings = store.settings().map_err(database)?.with_look(look);
+        store.save_settings(&settings).map_err(database)?;
     }
     files::delete_unfinished(&media_folder(folder));
     let mut past = Past::default();
@@ -321,6 +358,8 @@ struct Past {
     pushed: Option<Instant>,
     /// The number to link with, once WhatsApp talks to us.
     number: Option<crate::model::Secret>,
+    /// The history of a phone that was linked since the start, until all of it is here.
+    coming: Option<Coming>,
 }
 
 /// What reaches the engine from the network, in order.
@@ -385,6 +424,10 @@ pub(crate) enum From {
     Voted(MessageKey, Vec<String>, i64),
     Account(account::Account),
     AccountChanged,
+    Profile {
+        about: Option<String>,
+        username: Option<String>,
+    },
     Named(String),
     PhotoSaved(Option<String>),
     /// A contact of ours that was sent: chat, id and words.
@@ -445,6 +488,8 @@ enum Then {
     Open,
     Play,
     Save(PathBuf),
+    /// A photo, to the clipboard.
+    Copy,
     /// Only have it here.
     Keep,
     /// Write down what is said.
@@ -454,6 +499,20 @@ enum Then {
 enum History {
     Chat(Box<wa::Conversation>),
     Rest(Box<wa::HistorySync>),
+    /// All of this part was unpacked: its kind, and how far the phone says it is.
+    Part(i32, Option<u32>),
+}
+
+/// How far the history is after a part of this kind. The first one, with the newest
+/// chats, can already say that it is complete, which is true only of itself.
+fn part_told(kind: i32, percent: Option<u32>) -> (Option<u32>, bool) {
+    use wa::message::HistorySyncType as Kind;
+    if kind == Kind::NO_HISTORY as i32 {
+        return (None, true);
+    }
+    let main = kind == Kind::RECENT as i32 || kind == Kind::FULL as i32;
+    let percent = percent.filter(|_| main).map(|p| p.min(100));
+    (percent, percent == Some(100))
 }
 
 struct Hook(mpsc::UnboundedSender<From>);
@@ -503,6 +562,10 @@ fn unpack_history(events: std::sync::mpsc::Receiver<Arc<Event>>, out: mpsc::Send
         {
             return;
         }
+        let part = History::Part(sync.sync_type(), sync.progress());
+        if out.blocking_send(part).is_err() {
+            return;
+        }
     }
 }
 
@@ -533,7 +596,11 @@ async fn session(
         // Appearing online all day would silence the phone's notifications.
         .with_presence_policy(whatsapp_rust::PresencePolicy::Manual)
         // The name in the list of linked devices on the phone.
-        .with_device_props(DevicePropsOverride::new().with_os("Windows"));
+        .with_device_props(DevicePropsOverride::new().with_os(if cfg!(windows) {
+            "Windows"
+        } else {
+            "Linux"
+        }));
     if past.outdated
         && let Some(version) = net::newest_version(folder.to_owned()).await
     {
@@ -639,6 +706,15 @@ struct Network {
     unrolling: Arc<Semaphore>,
 }
 
+/// The history of a phone that was just linked, as far as it is stored.
+#[derive(Clone, Debug, Default)]
+struct Coming {
+    /// Their ids: one chat can be in several parts.
+    chats: HashSet<String>,
+    /// When the window last heard of it.
+    told: Option<Instant>,
+}
+
 /// Decides what every command and event does. `network` is absent in tests.
 struct Engine<'a> {
     store: &'a mut Store,
@@ -663,6 +739,8 @@ struct Engine<'a> {
     watched: HashSet<String>,
     /// Where all data is.
     home: PathBuf,
+    /// Privacy settings were asked for before there was a connection.
+    wants_account: bool,
     ai_key: Option<crate::model::Secret>,
     /// Photos and documents.
     folder: PathBuf,
@@ -755,6 +833,7 @@ impl<'a> Engine<'a> {
             home: PathBuf::new(),
             ai_key: None,
             folder: PathBuf::new(),
+            wants_account: false,
             fetching: HashMap::new(),
             stopped: None,
             over: false,
@@ -1060,10 +1139,40 @@ impl<'a> Engine<'a> {
     }
 
     fn history(&mut self, part: History) -> Result<()> {
-        self.ingest(|i| match &part {
-            History::Chat(chat) => i.history(chat),
-            History::Rest(rest) => i.history_people(rest),
-        })
+        match part {
+            History::Chat(chat) => {
+                self.ingest(|i| i.history(&chat))?;
+                let Some(coming) = &mut self.past.coming else {
+                    return Ok(());
+                };
+                coming.chats.insert(chat.id);
+                // The window does not have to draw every single one.
+                if coming.told.is_none_or(|at| at.elapsed() >= COUNTED) {
+                    self.tell_history(None, false);
+                }
+            }
+            History::Rest(rest) => self.ingest(|i| i.history_people(&rest))?,
+            History::Part(kind, percent) => {
+                let (percent, last) = part_told(kind, percent);
+                self.tell_history(percent, last);
+            }
+        }
+        Ok(())
+    }
+
+    /// Only right after linking: later on, history comes without anybody waiting for it.
+    fn tell_history(&mut self, percent: Option<u32>, last: bool) {
+        if let Some(coming) = &mut self.past.coming {
+            coming.told = Some(Instant::now());
+            (self.updates)(UiUpdate::History(HistoryPart {
+                chats: coming.chats.len() as u32,
+                percent,
+                last,
+            }));
+            if last {
+                self.past.coming = None;
+            }
+        }
     }
 
     fn input(&mut self, input: From) -> Result<()> {
@@ -1224,6 +1333,9 @@ impl<'a> Engine<'a> {
             }
             From::Account(account) => self.show_account(account)?,
             From::AccountChanged => self.load_account(),
+            From::Profile { about, username } => {
+                (self.updates)(UiUpdate::Profile { about, username });
+            }
             From::Named(name) => self.named(&name)?,
             From::PhotoSaved(group) => self.photo_saved(group)?,
             From::Made(chat, id, body) => {
@@ -1322,6 +1434,7 @@ impl<'a> Engine<'a> {
                 self.told = Some(Connection::Connecting);
                 (self.updates)(UiUpdate::Connection(Connection::Connecting));
                 (self.updates)(UiUpdate::Linked);
+                self.past.coming = Some(Coming::default());
             }
             Event::PairingCode(c) => (self.updates)(UiUpdate::LinkCode(c.code.clone())),
             Event::PairingCodeRefresh(_) => (self.updates)(UiUpdate::LinkCodeFailed(
@@ -1363,8 +1476,8 @@ impl<'a> Engine<'a> {
                 self.ingest(|i| batch.iter().try_for_each(|m| i.live(m)))?;
             }
             Event::UndecryptableMessage(m) => self.ingest(|i| i.undecryptable(&m.info))?,
-            Event::HistorySync(sync) => {
-                (self.updates)(UiUpdate::History(sync.progress()));
+            Event::HistorySync(_) => {
+                self.tell_history(None, false);
                 if let Some(n) = &self.network {
                     let _ = n.history.send(event.clone());
                 }
@@ -1405,6 +1518,22 @@ impl<'a> Engine<'a> {
             Event::CallEndedElsewhere(call) => {
                 self.call_over(&call.call_id, false, call.timestamp.as_secs())?;
             }
+            // Changed on the phone or another device.
+            Event::SelfPushNameUpdated(e) => self.named(&e.new_name)?,
+            Event::UserAboutUpdate(e) => {
+                let address = ingest::id(&e.jid);
+                if self.is_me(&address)? {
+                    (self.updates)(UiUpdate::Profile {
+                        about: Some(e.status.clone()),
+                        username: None,
+                    });
+                } else {
+                    let person = self.store.canonical(&address)?;
+                    self.store.set_about(&person, &e.status)?;
+                    self.show_info(&person)?;
+                }
+            }
+            Event::OwnUsernameUpdate(_) => self.load_profile(),
             Event::ChatPresence(p) => {
                 let chat = self.store.canonical(&ingest::id(&p.source.chat))?;
                 let address = ingest::id(&p.source.sender);
@@ -2005,6 +2134,10 @@ impl<'a> Engine<'a> {
         self.show_me()?;
         self.store.upsert_chat(STATUS, "Status", true)?;
         self.changed.insert(STATUS.into());
+        self.load_profile();
+        if std::mem::take(&mut self.wants_account) {
+            self.load_account();
+        }
         self.show(Connection::Online);
         self.job(Job::Online(self.focused));
         self.watch_open();
@@ -2145,8 +2278,30 @@ impl<'a> Engine<'a> {
         if self.me.is_empty() {
             self.store.set_me(std::slice::from_ref(&id));
         }
-        let name = self.store.person_name(&id)?;
+        // Our own name, and not the one we are saved under in the address book, which would
+        // hide every change of it.
+        let own_name = self.network.as_ref().map(|n| n.client.push_name());
+        let name = match own_name.filter(|name| !name.is_empty()) {
+            Some(name) => name,
+            None => self.store.person_name(&id)?,
+        };
+        crate::accounts::remember(&self.home, |card| {
+            card.name.clone_from(&name);
+            card.number = crate::view::number(&id);
+        });
         (self.updates)(UiUpdate::Me { id, name });
+        Ok(())
+    }
+
+    /// For the menu of the accounts, which cannot look into the history of one that is not
+    /// in use.
+    fn keep_own_photo(&self, id: &str, jpeg: &[u8]) -> Result<()> {
+        let Some(own) = self.network.as_ref().and_then(|n| n.client.pn()) else {
+            return Ok(());
+        };
+        if self.store.canonical(&ingest::id(&own))? == id {
+            crate::accounts::remember(&self.home, |card| card.photo = jpeg.to_vec());
+        }
         Ok(())
     }
 
@@ -2163,8 +2318,14 @@ impl<'a> Engine<'a> {
             names.insert(asked.into());
         }
         let stored = self.store.avatar(&id)?;
-        let checked = stored.as_ref().map_or(0, |a| a.checked);
+        // Earlier versions never asked for the photo of a channel, and noted that it has none.
+        let unasked = |a: &Avatar| id.ends_with("@newsletter") && a.jpeg.is_empty();
+        let checked = stored
+            .as_ref()
+            .filter(|a| !unasked(a))
+            .map_or(0, |a| a.checked);
         if let Some(stored) = stored {
+            self.keep_own_photo(&id, &stored.jpeg)?;
             self.tell_avatar(&id, media::load_avatar(&stored.jpeg));
         }
         if (now() - checked).abs() >= AVATAR_FRESH {
@@ -2223,6 +2384,7 @@ impl<'a> Engine<'a> {
             checked: now(),
         };
         self.store.set_avatar(&id, &avatar)?;
+        self.keep_own_photo(&id, &avatar.jpeg)?;
         self.tell_avatar(&id, shown);
         Ok(())
     }
@@ -2421,6 +2583,7 @@ impl<'a> Engine<'a> {
                 });
             }
             Command::OpenFile { row } => self.with_file(row, Then::Open)?,
+            Command::CopyImage { row } => self.with_file(row, Then::Copy)?,
             Command::PlayFile { row } => self.with_file(row, Then::Play)?,
             Command::Chat { chat, action } => self.chat_action(&chat, action)?,
             Command::Star { target, on } => self.own_change(target, Some(on))?,
@@ -2521,6 +2684,8 @@ impl<'a> Engine<'a> {
             Command::Digest { chat, span } => self.digest(chat, span)?,
             Command::FetchFile { row } => self.with_file(row, Then::Keep)?,
             Command::ForgetStatusFiles => self.forget_status_files()?,
+            // Asked too early it could only fail, so it waits for the connection.
+            Command::LoadPrivacy if !self.online => self.wants_account = true,
             Command::LoadPrivacy => self.load_account(),
             Command::SetPrivacy(item, who) => self.set_privacy(item, who),
             Command::LoadChannels => self.load_channels(),
@@ -2694,7 +2859,9 @@ impl<'a> Engine<'a> {
             self.error("File ini belum selesai dikirim. Teruskan setelah terkirim.");
             return Ok(false);
         }
-        let old = self.server_now() - m.cursor.timestamp > FILE_KEPT;
+        // A file of a channel has no key, so others cannot be pointed to it.
+        let old = self.server_now() - m.cursor.timestamp > FILE_KEPT
+            || source.chat.ends_with("@newsletter");
         // Names instead of mentions: forwarding must not notify anyone.
         for chat in chats {
             let chat = self.store.canonical(chat)?;
@@ -2957,16 +3124,21 @@ fn full_number(written: &str, own: &str) -> Option<String> {
 
 fn quoted_message(m: Message) -> Quoted {
     let from_me = m.key.from_me();
+    let seconds = m.media.as_ref().map_or(0, |f| f.seconds);
     Quoted {
         id: m.key.id,
         status: m.key.chat == STATUS,
         author: m.address.parse().ok().filter(|_| !from_me),
-        quote: crate::model::Quote {
+        quote: Box::new(crate::model::Quote {
             from_me,
             author: String::new(),
             kind: Some(m.kind),
             body: m.body,
-        },
+            status: m.key.chat == STATUS,
+            row: m.cursor.row,
+            timestamp: m.cursor.timestamp,
+            seconds,
+        }),
     }
 }
 

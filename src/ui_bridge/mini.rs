@@ -1,9 +1,11 @@
 //! The small window of a video call, and what calls use.
 use super::*;
 use crate::lang::t;
+#[cfg(windows)]
 use slint::winit_030::winit::platform::windows::WindowExtWindows;
 use slint::winit_030::winit::window::ResizeDirection;
 use ui::{CallTime, MiniCall};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 #[derive(Default)]
@@ -112,12 +114,14 @@ impl State {
             }
         });
         // SAFETY: only asks which window has the keys.
+        #[cfg(windows)]
         let used = unsafe { GetForegroundWindow() };
         mini.show()?;
         let window = mini.as_weak();
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             let Some(w) = window.upgrade() else { return };
             w.window().with_winit_window(|w| {
+                #[cfg(windows)]
                 w.set_skip_taskbar(true);
                 let Some(screen) = w.current_monitor().or_else(|| w.primary_monitor()) else {
                     return;
@@ -134,6 +138,7 @@ impl State {
             });
             // Whoever minimized the app wants to type somewhere else.
             // SAFETY: a window that is gone meanwhile is an error, nothing more.
+            #[cfg(windows)]
             let _ = unsafe { SetForegroundWindow(used) };
         });
         Ok(mini)

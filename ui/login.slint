@@ -1,4 +1,6 @@
-import { Theme, TextButton, Logo, Field, Spinner } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icon, TextButton, Logo, Field, Spinner } from "theme.slint";
+import { Glyphs } from "menu.slint";
 import { Bridge } from "bridge.slint";
 
 component QrCard inherits Rectangle {
@@ -73,22 +75,115 @@ component CodeCard inherits Rectangle {
     }
 }
 
+// One step, its number in a circle.
+component Step inherits HorizontalLayout {
+    in property <int> number;
+    in property <string> words;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: Theme.accent.with-alpha(0.16);
+            Text { text: root.number; color: Theme.ink; font-size: 13px; font-weight: 700; }
+        }
+    }
+    Text { horizontal-stretch: 1; min-height: 28px; text: root.words; color: Theme.ink; font-size: 15px; wrap: word-wrap; vertical-alignment: center; }
+}
+
+// The other accounts, under one button.
+component Accounts inherits Rectangle {
+    property <length> tall: (Bridge.accounts.length - 1) * 56px + 12px;
+    height: 44px;
+    border-radius: 22px;
+    background: touch.has-hover ? Theme.hover : Theme.field;
+    border-width: focus.has-focus ? 2px : 1px;
+    border-color: focus.has-focus ? Theme.accent : Theme.line;
+    accessible-role: combobox;
+    accessible-label: @tr("Kembali ke akun lain");
+    accessible-action-default => { list.show(); }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { list.show(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { list.show(); } }
+    Text { x: 18px; width: parent.width - 52px; text: @tr("Kembali ke akun lain"); color: Theme.ink; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide; accessible-role: none; }
+    Icon { x: parent.width - 34px; width: 16px; height: 16px; commands: "M 5 9 L 12 16 L 19 9"; }
+    // Upwards: the button is near the bottom of the window.
+    list := PopupWindow {
+        y: -root.tall - 6px;
+        width: root.width;
+        height: root.tall;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.panel;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #00000038;
+            FocusScope {
+                init => { self.focus(); }
+                key-pressed(e) => { Theme.heard += 1; if e.text == Key.Escape { list.close(); return accept; } return reject; }
+            }
+            VerticalLayout {
+                padding: 6px;
+                alignment: start;
+                for account in Bridge.accounts: Rectangle {
+                    height: account.current ? 0px : 56px;
+                    visible: !account.current;
+                    border-radius: 12px;
+                    background: row.has-hover ? Theme.hover : transparent;
+                    accessible-role: list-item;
+                    accessible-label: account.name + ", " + account.number;
+                    accessible-action-default => { row.clicked(); }
+                    Rectangle {
+                        x: 8px;
+                        y: 8px;
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 20px;
+                        background: account.photo.width > 0 ? transparent : Theme.accent.with-alpha(0.2);
+                        if account.photo.width > 0: Image { width: 100%; height: 100%; source: account.photo; accessible-role: none; }
+                        if account.photo.width == 0: Icon { width: 22px; height: 22px; commands: Glyphs.person; stroke: Theme.ink; }
+                    }
+                    Text { x: 60px; y: 9px; width: parent.width - 70px; text: account.name; color: Theme.ink; font-size: 14px; font-weight: 600; overflow: elide; accessible-role: none; }
+                    Text { x: 60px; y: 30px; width: parent.width - 70px; text: account.number; color: Theme.muted; font-size: 12.5px; overflow: elide; accessible-role: none; }
+                    row := TouchArea { mouse-cursor: pointer; clicked => { Bridge.switch-account(account.id); list.close(); } }
+                }
+            }
+        }
+    }
+}
+
+// The white sheet all of it lies on. It takes its height from what is put on it.
+component Sheet inherits Rectangle {
+    border-radius: 24px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: #00000026;
+}
+
 component Steps inherits VerticalLayout {
     in property <bool> by-number;
     callback other-way();
     property <bool> help;
     alignment: center;
     spacing: 12px;
-    width: 320px;
-    HorizontalLayout { alignment: start; Logo { width: 72px; height: 72px; } }
     Text { text: @tr("Tautkan ke HP kamu"); color: Theme.ink; font-size: 26px; font-weight: 700; wrap: word-wrap; }
     for s[i] in root.by-number
         ? [@tr("Buka WhatsApp di HP"), @tr("Masuk ke Perangkat tertaut, lalu Tautkan perangkat"), @tr("Pilih Tautkan dengan nomor telepon, lalu ketik kodenya")]
-        : [@tr("Buka WhatsApp di HP"), @tr("Masuk ke Perangkat tertaut"), @tr("Pilih Tautkan perangkat, lalu scan kode ini")]: Text {
-        text: (i + 1) + ".  " + s;
-        color: Theme.ink;
-        font-size: 15px;
-        wrap: word-wrap;
+        : [@tr("Buka WhatsApp di HP"), @tr("Masuk ke Perangkat tertaut"), @tr("Pilih Tautkan perangkat, lalu scan kode ini")]: Step {
+        number: i + 1;
+        words: s;
     }
     HorizontalLayout {
         alignment: start;
@@ -102,49 +197,70 @@ component Steps inherits VerticalLayout {
         font-size: 13px;
         wrap: word-wrap;
     }
-    if !root.help: Text {
-        text: @tr("Chat hanya disimpan di PC ini. Walrust adalah aplikasi tidak resmi dan tidak berafiliasi dengan WhatsApp.");
-        color: Theme.muted;
-        font-size: 13px;
-        wrap: word-wrap;
-    }
+    if Bridge.accounts.length > 1: Accounts { }
 }
 
 export component Login inherits Rectangle {
     in property <bool> narrow;
     property <bool> by-number;
-    background: Theme.canvas;
+    // The chosen colour, fading into the ground.
+    background: @linear-gradient(180deg, Theme.canvas.mix(Theme.accent, 86%) 0%, Theme.canvas 55%);
     accessible-role: groupbox;
     accessible-label: @tr("Tautkan perangkat");
-    // In a low window the rest is reached by scrolling.
-    if !root.narrow: Flickable {
-        viewport-width: self.width;
-        viewport-height: max(self.height, side.preferred-height + 32px);
-        side := HorizontalLayout {
+    view := ScrollView {
+        content-width: self.visible-width;
+        VerticalLayout {
+            width: view.visible-width;
+            min-height: view.visible-height;
             alignment: center;
-            spacing: 48px;
-            VerticalLayout {
-                alignment: center;
-                if !root.by-number: QrCard { }
-                if root.by-number: CodeCard { }
-            }
-            Steps { by-number: root.by-number; other-way => { root.by-number = !root.by-number; } }
-        }
-    }
-    if root.narrow: Flickable {
-        viewport-width: self.width;
-        viewport-height: max(self.height, below.preferred-height);
-        below := VerticalLayout {
-            alignment: center;
-            spacing: 24px;
-            padding-top: 24px;
-            padding-bottom: 24px;
+            padding: 20px;
+            spacing: 18px;
             HorizontalLayout {
                 alignment: center;
-                if !root.by-number: QrCard { }
-                if root.by-number: CodeCard { }
+                spacing: 10px;
+                Logo { width: 36px; height: 36px; }
+                Text { text: "Walrust"; color: Theme.ink; font-size: 20px; font-weight: 700; vertical-alignment: center; }
             }
-            HorizontalLayout { alignment: center; Steps { by-number: root.by-number; other-way => { root.by-number = !root.by-number; } } }
+            // One row for each shape: a layout that is there only sometimes gives no height.
+            if !root.narrow: HorizontalLayout {
+                alignment: center;
+                Sheet {
+                    width: min(800px, view.visible-width - 40px);
+                    HorizontalLayout {
+                        padding: 36px;
+                        spacing: 36px;
+                        Steps { horizontal-stretch: 1; by-number: root.by-number; other-way => { root.by-number = !root.by-number; } }
+                        VerticalLayout {
+                            alignment: center;
+                            if !root.by-number: QrCard { }
+                            if root.by-number: CodeCard { }
+                        }
+                    }
+                }
+            }
+            if root.narrow: HorizontalLayout {
+                alignment: center;
+                Sheet {
+                    width: min(380px, view.visible-width - 40px);
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 24px;
+                        HorizontalLayout {
+                            alignment: center;
+                            if !root.by-number: QrCard { }
+                            if root.by-number: CodeCard { }
+                        }
+                        Steps { by-number: root.by-number; other-way => { root.by-number = !root.by-number; } }
+                    }
+                }
+            }
+            Text {
+                text: @tr("Chat hanya disimpan di PC ini. Walrust adalah aplikasi tidak resmi dan tidak berafiliasi dengan WhatsApp.");
+                color: Theme.muted;
+                font-size: 13px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
         }
     }
 }

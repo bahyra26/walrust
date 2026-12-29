@@ -276,7 +276,8 @@ fn decoded(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let end = rest.find(';').filter(|e| *e < 12);
+        // Only the start is searched, or a page full of `&` would take very long.
+        let end = rest.bytes().take(12).position(|b| b == b';');
         let letter = end.and_then(|end| {
             let name = &rest[1..end];
             let number = name

@@ -1,12 +1,27 @@
 //! What Windows knows about a video file, so that nothing has to decode it here.
+#[cfg(windows)]
 use std::path::Path;
+#[cfg(windows)]
 use windows::Foundation::TimeSpan;
+#[cfg(windows)]
 use windows::Media::Editing::{MediaClip, MediaComposition, VideoFramePrecision};
+#[cfg(windows)]
 use windows::Storage::FileProperties::ThumbnailMode;
+#[cfg(windows)]
 use windows::Storage::StorageFile;
+#[cfg(windows)]
 use windows::Storage::Streams::{DataReader, IRandomAccessStream};
+#[cfg(windows)]
 use windows::core::{HSTRING, Interface, Result};
+#[cfg(windows)]
 use windows_collections::IIterable;
+#[cfg(target_os = "linux")]
+#[path = "linux/video.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{film_of, seconds_of, size_of};
+#[cfg(target_os = "linux")]
+pub use linux::{pictures, probe};
 
 #[derive(Debug, Default)]
 pub struct Probed {
@@ -18,6 +33,7 @@ pub struct Probed {
 }
 
 /// Blocks until Windows has answered.
+#[cfg(windows)]
 pub fn probe(path: &Path) -> Result<Probed> {
     // Without a full path Windows does not find it.
     let path = std::path::absolute(path)?;
@@ -40,6 +56,7 @@ pub fn probe(path: &Path) -> Result<Probed> {
 pub const PER_SECOND: u32 = 10;
 
 /// Pictures from the first `seconds` of a film, in any common format.
+#[cfg(windows)]
 pub fn pictures(path: &Path, seconds: u32) -> Result<Vec<Vec<u8>>> {
     let path = std::path::absolute(path)?;
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_path()))?.join()?;
@@ -60,6 +77,7 @@ pub fn pictures(path: &Path, seconds: u32) -> Result<Vec<Vec<u8>>> {
     found.into_iter().map(|p| bytes(&p)).collect()
 }
 
+#[cfg(windows)]
 fn picture(file: &StorageFile) -> Result<Vec<u8>> {
     let stream = file
         .GetThumbnailAsyncOverloadDefaultOptions(ThumbnailMode::SingleItem, 640)?
@@ -68,6 +86,7 @@ fn picture(file: &StorageFile) -> Result<Vec<u8>> {
 }
 
 /// Everything in a stream, from the start.
+#[cfg(windows)]
 pub fn bytes(stream: &impl Interface) -> Result<Vec<u8>> {
     let stream: IRandomAccessStream = stream.cast()?;
     let size = stream.Size()? as u32;
@@ -78,6 +97,7 @@ pub fn bytes(stream: &impl Interface) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+#[cfg(windows)]
 #[cfg(test)]
 mod tests {
     /// Reads a film that comes with Windows, so nothing of the user is touched.

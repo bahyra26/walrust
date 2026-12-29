@@ -212,8 +212,9 @@ async fn many(client: Arc<Client>, inbox: UnboundedSender<From>, groups: Vec<Tri
 /// `None` if it could not be found out.
 pub async fn fetch(client: &Client, wanted: &Wanted, kind: ProfilePictureType) -> Option<Found> {
     let jid = match wanted.id.parse::<Jid>() {
-        Ok(jid) if !jid.is_newsletter() => jid,
-        _ => return Some(Found::Nothing),
+        Ok(jid) if jid.is_newsletter() => return channel(client, &jid, wanted).await,
+        Ok(jid) => jid,
+        Err(_) => return Some(Found::Nothing),
     };
     let common: Option<Jid> = wanted.common.as_ref().and_then(|c| c.parse().ok());
     let target = match jid.server {
@@ -238,6 +239,30 @@ pub async fn fetch(client: &Client, wanted: &Wanted, kind: ProfilePictureType) -
     Some(Found::New {
         picture: picture.id,
         jpeg,
+    })
+}
+
+/// A channel tells where its photo is with the rest about itself.
+async fn channel(client: &Client, jid: &Jid, wanted: &Wanted) -> Option<Found> {
+    let newsletters = client.newsletter();
+    let about = tokio::time::timeout(TIMEOUT, newsletters.get_metadata(jid)).await;
+    let about = about.ok()?.ok()?;
+    let Some(path) = about.preview_url.or(about.picture_url) else {
+        return Some(Found::Nothing);
+    };
+    // The path changes with the photo.
+    if wanted.known.as_deref() == Some(path.as_str()) {
+        return Some(Found::Same);
+    }
+    let mut jpeg = None;
+    for host in ["https://pps.whatsapp.net", "https://mmg.whatsapp.net"] {
+        if jpeg.is_none() && path.starts_with('/') {
+            jpeg = download(client, format!("{host}{path}")).await;
+        }
+    }
+    Some(Found::New {
+        jpeg: jpeg?,
+        picture: path,
     })
 }
 

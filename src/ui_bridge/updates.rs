@@ -86,6 +86,10 @@ impl State {
                     self.show_members("");
                     self.starred_in = None;
                     self.me.clear();
+                    self.bridge(|b| {
+                        b.set_me_about("".into());
+                        b.set_me_username("".into());
+                    });
                     self.attachments.clear();
                     self.show_attachments();
                     self.close_viewer();
@@ -124,12 +128,15 @@ impl State {
                 });
             }
             UiUpdate::PairingQr(code) => match qr_image(&code) {
-                Ok(image) => self.bridge(|b| {
-                    b.set_qr(image);
-                    b.set_qr_expired(false);
-                    b.set_qr_trouble("".into());
-                    b.set_has_qr(true);
-                }),
+                Ok(image) => {
+                    self.bridge(|b| {
+                        b.set_qr(image);
+                        b.set_qr_expired(false);
+                        b.set_qr_trouble("".into());
+                        b.set_has_qr(true);
+                    });
+                    self.arrive();
+                }
                 Err(e) => self.error(&say!("Kode QR gagal dibuat: {e}", e)),
             },
             UiUpdate::PairingExpired => self.bridge(|b| b.set_qr_expired(true)),
@@ -138,7 +145,7 @@ impl State {
             UiUpdate::LinkCode(code) => self.link_code(&code),
             UiUpdate::LinkCodeFailed(why) => self.link_code_failed(&why),
             UiUpdate::Linked => self.linked(),
-            UiUpdate::History(percent) => self.history_told(percent),
+            UiUpdate::History(part) => self.history_told(part),
             UiUpdate::Chats(mut chats) => {
                 // What is being written here is newer than what was stored when asked.
                 if let Some(open) = self.chat()
@@ -310,8 +317,18 @@ impl State {
                 self.error("Link undangan disalin. Siapa pun yang punya link bisa bergabung.");
             }
             UiUpdate::Shared(messages) => self.shared_loaded(messages),
+            UiUpdate::Profile { about, username } => self.bridge(|b| {
+                if let Some(about) = about {
+                    b.set_me_about(about.into());
+                }
+                if let Some(username) = username {
+                    b.set_me_username(username.into());
+                }
+            }),
             UiUpdate::Devices(found) => self.show_devices(found),
             UiUpdate::LeaveMini => self.leave_mini(),
+            UiUpdate::Moved(seen) => self.moved(seen),
+            UiUpdate::Arrive => self.arrive(),
             UiUpdate::Beside { at, photos } => self.beside_loaded(at, photos),
             UiUpdate::Privacy {
                 about,
@@ -403,11 +420,14 @@ impl State {
                     b.set_me_number(number.into());
                     b.set_me_id(id.into());
                 });
+                self.show_accounts();
             }
             UiUpdate::Avatar { id, picture } => {
                 if id == self.me {
                     self.bridge(|b| b.set_me_photo(Image::default()));
                     self.load_me();
+                    // Its photo is in the menu of the accounts too.
+                    self.show_accounts();
                 }
                 self.faces.retain(|(of, _)| *of != id);
                 self.avatars.borrow_mut().add(id, picture.as_ref());
@@ -486,6 +506,7 @@ impl State {
             }
             UiUpdate::Show(chat) => {
                 self.show_window();
+                let chat = chat.filter(|_| !self.guard.locked);
                 if let Some(chat) = chat.filter(|id| self.chats.iter().any(|c| c.id == *id)) {
                     self.open(&chat, None);
                 }
@@ -700,7 +721,15 @@ impl State {
 
     pub(super) fn show_chats(&self) {
         let now = chrono::Local::now();
-        let chats = view::chat_rows(&self.chats, &self.typing, &self.query, self.filter, &now);
+        let mut chats = view::chat_rows(&self.chats, &self.typing, &self.query, self.filter, &now);
+        // Search results stay flat, and so do the lists that are not for reading along.
+        use view::Filter::{All, Communities, Groups, Unread};
+        if self.filter == Communities
+            || (self.query.is_empty() && matches!(self.filter, All | Unread | Groups))
+        {
+            let open = &self.open_communities;
+            chats = view::nest(&self.chats, chats, open, &self.typing, &now);
+        }
         let results = view::result_rows(&self.results, &self.chats, &now);
         let waiting = |c: &&Chat| (c.unread > 0 || c.marked) && !c.archived && !view::is_apart(c);
         let groups = self.chats.iter().filter(|c| waiting(c) && c.is_group);
