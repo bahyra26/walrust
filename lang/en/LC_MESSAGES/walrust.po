@@ -214,9 +214,6 @@ msgstr "Cancel selection"
 msgid "Batalkan semua"
 msgstr "Cancel all"
 
-msgid "Bawaan Windows"
-msgstr "From Windows"
-
 msgid "Belum ada"
 msgstr "None yet"
 
@@ -409,9 +406,6 @@ msgstr "Open Walrust"
 msgid "Buka WhatsApp di HP"
 msgstr "Open WhatsApp on your phone"
 
-msgid "Buka bersama Windows"
-msgstr "Start with Windows"
-
 msgid "Buka blokir"
 msgstr "Unblock"
 
@@ -435,9 +429,6 @@ msgstr "Open link "
 
 msgid "Buka lokasi di Google Maps"
 msgstr "Open the place in Google Maps"
-
-msgid "Buka pengaturan Windows"
-msgstr "Open Windows settings"
 
 msgid "Bulat"
 msgstr "Round"
@@ -642,9 +633,6 @@ msgstr "Export chat"
 
 msgid "Emoji dan stiker"
 msgstr "Emoji and stickers"
-
-msgid "Emoji iPhone milik Apple, jadi tidak boleh ikut di Walrust. Kalau file font-nya (Apple Color Emoji) ada di folder Unduhan atau terpasang di Windows, Walrust langsung memakainya. Kalau tidak, pilih filenya. File itu hanya disalin di PC ini."
-msgstr "iPhone emoji belong to Apple, so Walrust may not include them. If the font file (Apple Color Emoji) is in your Downloads folder or installed in Windows, Walrust uses it right away. If not, pick the file. It is only copied on this PC."
 
 msgid "Emoji yang kamu pakai muncul di sini."
 msgstr "Emoji you use show up here."
@@ -967,9 +955,6 @@ msgstr "Icon next to the clock"
 msgid "Ikon di taskbar berkedip"
 msgstr "Taskbar icon blinks"
 
-msgid "Ikuti Windows"
-msgstr "Follow Windows"
-
 msgid "Indonesia"
 msgstr "Indonesian"
 
@@ -1021,14 +1006,8 @@ msgstr "Allow"
 msgid "Jadikan admin"
 msgstr "Make admin"
 
-msgid "Jalan di latar, buka bersama Windows, zoom persen, ukuran tampilan"
-msgstr "Run in the background, start with Windows, zoom percent, display size"
-
 msgid "Jan"
 msgstr "Jan"
-
-msgid "Jangan Ganggu di Windows sedang menyala"
-msgstr "Do Not Disturb is on in Windows"
 
 msgid "Jangan dulu"
 msgstr "Not now"
@@ -1167,9 +1146,6 @@ msgstr "Back to the chat list"
 
 msgid "Kembali ke pengaturan"
 msgstr "Back to settings"
-
-msgid "Key sudah tersimpan, terenkripsi untuk akun Windows ini."
-msgstr "A key is saved, encrypted for this Windows account."
 
 msgid "Kirim"
 msgstr "Send"
@@ -1510,14 +1486,8 @@ msgstr "Meta AI could not be opened. Try again."
 msgid "Mikrofon"
 msgstr "Microphone"
 
-msgid "Mikrofon atau speaker tidak bisa dipakai. Cek izin mikrofon di pengaturan Windows."
-msgstr "The microphone or speaker could not be used. Check the microphone permission in Windows settings."
-
 msgid "Mikrofon hanya menyala saat kamu merekam pesan suara atau menelepon."
 msgstr "The microphone is on only while you record a voice message or are in a call."
-
-msgid "Mikrofon tidak bisa dipakai. Cek izin mikrofon di Pengaturan Windows."
-msgstr "The microphone could not be used. Check the microphone permission in Windows settings."
 
 msgid "Minggu"
 msgstr "Sunday"
@@ -1599,9 +1569,6 @@ msgstr "This person's number is not shared with you, so it cannot be saved."
 
 msgid "Notifikasi"
 msgstr "Notifications"
-
-msgid "Notifikasi Walrust dimatikan di Windows"
-msgstr "Walrust notifications are off in Windows"
 
 msgid "Notifikasi tetap masuk, tapi hanya ke pusat notifikasi dan tanpa suara. Matikan Jangan Ganggu supaya muncul di layar."
 msgstr "Notifications still arrive, but only in the notification center and without sound. Turn off Do Not Disturb to see them on screen."
@@ -1704,12 +1671,6 @@ msgstr "Updates, version, data privacy"
 
 msgid "Pengaturan"
 msgstr "Settings"
-
-msgid "Pengaturan Windows tidak bisa dibuka."
-msgstr "Windows settings could not be opened."
-
-msgid "Pengaturan Windows tidak bisa diubah: {e}"
-msgstr "The Windows setting could not be changed: {e}"
 
 msgid "Pengaturan notifikasi"
 msgstr "Notification settings"
@@ -2605,15 +2566,6 @@ msgstr "WhatsApp is not answering. Try again."
 msgid "WhatsApp versi lama mungkin menampilkan stiker bersuara sebagai pesan yang belum didukung."
 msgstr "Older WhatsApp versions may show a sticker with sound as an unsupported message."
 
-msgid "Windows menolak notifikasi dari Walrust."
-msgstr "Windows refused the notification from Walrust."
-
-msgid "Windows tidak bisa memutar suara ini. Simpan dulu, lalu buka di aplikasi lain."
-msgstr "Windows cannot play this sound. Save it first, then open it in another app."
-
-msgid "Windows tidak memberi angka acak."
-msgstr "Windows gave no random numbers."
-
 msgid "Windows tidak memberi lokasi. Nyalakan di Pengaturan Windows, Privasi, Lokasi, atau cari tempatnya di atas."
 msgstr "Windows gave no location. Turn it on in Windows Settings, Privacy, Location, or search for the place above."
 
@@ -2758,56 +2710,11 @@ msgstr "The camera cannot be used. Check its cable, and make sure your account m
 msgid "Lokasi tidak didapat. Nyalakan di pengaturan privasi sistem, atau cari tempatnya di atas."
 msgstr "No location was found. Turn it on in the privacy settings of your system, or search for the place above."
 
-msgid "Jalan di latar, buka saat masuk, zoom persen, ukuran tampilan"
-msgstr "Run in the background, start at sign-in, zoom percent, display size"
-
-msgid "Ikuti sistem"
-msgstr "Follow system"
-
-msgid "Bawaan sistem"
-msgstr "From the system"
-
-msgid "Emoji iPhone milik Apple, jadi tidak boleh ikut di Walrust. Kalau file font-nya (Apple Color Emoji) ada di folder Unduhan atau terpasang di sistem, Walrust langsung memakainya. Kalau tidak, pilih filenya. File itu hanya disalin di PC ini."
-msgstr "iPhone emoji belong to Apple, so Walrust may not include them. If the font file (Apple Color Emoji) is in your Downloads folder or installed on your system, Walrust uses it right away. If not, pick the file. It is only copied on this PC."
-
-msgid "Jangan Ganggu sedang menyala"
-msgstr "Do Not Disturb is on"
-
 msgid "Desktop ini tidak menampilkan notifikasi"
 msgstr "This desktop shows no notifications"
 
-msgid "Buka pengaturan sistem"
-msgstr "Open system settings"
-
-msgid "Key sudah tersimpan, terenkripsi untuk akun ini."
-msgstr "A key is saved, encrypted for this account."
-
-msgid "Buka saat masuk"
-msgstr "Start at sign-in"
-
-msgid "Suara ini tidak bisa diputar. Simpan dulu, lalu buka di aplikasi lain."
-msgstr "This sound cannot be played. Save it first, then open it in another app."
-
-msgid "Notifikasi tidak bisa ditampilkan."
-msgstr "The notification could not be shown."
-
-msgid "Mikrofon tidak bisa dipakai. Cek pengaturan suara sistem."
-msgstr "The microphone could not be used. Check the sound settings of your system."
-
-msgid "Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara sistem."
-msgstr "The microphone or speaker could not be used. Check the sound settings of your system."
-
-msgid "Pengaturan sistem tidak bisa dibuka."
-msgstr "System settings could not be opened."
-
-msgid "Autostart tidak bisa diubah: {e}"
-msgstr "Autostart could not be changed: {e}"
-
 msgid "Chat di PC ini terkunci untuk akun lain, atau kuncinya hilang atau keyring masih terkunci. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP."
 msgstr "The chats on this PC are locked for another account, their key is gone, or the keyring is still locked. To start again, delete the folder {folder} and link again from your phone."
-
-msgid "Sistem tidak memberi angka acak."
-msgstr "The system gave no random numbers."
 
 msgid "Salin gambar"
 msgstr "Copy image"
@@ -3138,3 +3045,51 @@ msgstr "Waiting for the phone to prepare the chats…"
 
 msgid "{} chat tersimpan"
 msgstr "{} chats saved"
+
+msgid "Ikuti {}"
+msgstr "Follow {}"
+
+msgid "Bawaan {}"
+msgstr "From {}"
+
+msgid "Mikrofon tidak bisa dipakai. Cek pengaturan mikrofon {platform}."
+msgstr "The microphone cannot be used. Check the microphone settings of {platform}."
+
+msgid "Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara {platform}."
+msgstr "The microphone or speaker cannot be used. Check the sound settings of {platform}."
+
+msgid "Jalan di latar, buka bersama {}, zoom persen, ukuran tampilan"
+msgstr "Run in the background, start with {}, zoom percent, display size"
+
+msgid "Buka bersama {}"
+msgstr "Start with {}"
+
+msgid "Emoji iPhone milik Apple, jadi tidak boleh ikut di Walrust. Kalau file font-nya (Apple Color Emoji) ada di folder Unduhan atau terpasang di {}, Walrust langsung memakainya. Kalau tidak, pilih filenya. File itu hanya disalin di PC ini."
+msgstr "iPhone emoji belong to Apple, so Walrust may not include them. If the font file (Apple Color Emoji) is in your Downloads folder or installed in {}, Walrust uses it right away. If not, pick the file. It is only copied on this PC."
+
+msgid "Jangan Ganggu di {} sedang menyala"
+msgstr "Do Not Disturb is on in {}"
+
+msgid "Buka pengaturan {}"
+msgstr "Open {} settings"
+
+msgid "Key sudah tersimpan, terenkripsi untuk akun {} ini."
+msgstr "A key is saved, encrypted for this {} account."
+
+msgid "Notifikasi Walrust dimatikan di {}"
+msgstr "Walrust notifications are off in {}"
+
+msgid "{platform} tidak bisa memutar suara ini. Simpan dulu, lalu buka di aplikasi lain."
+msgstr "{platform} cannot play this sound. Save it first, then open it in another app."
+
+msgid "{platform} menolak notifikasi dari Walrust."
+msgstr "{platform} refused the notification from Walrust."
+
+msgid "Pengaturan {platform} tidak bisa dibuka."
+msgstr "{platform} settings could not be opened."
+
+msgid "Pengaturan {platform} tidak bisa diubah: {e}"
+msgstr "The {platform} setting could not be changed: {e}"
+
+msgid "{platform} tidak memberi angka acak."
+msgstr "{platform} gave no random numbers."

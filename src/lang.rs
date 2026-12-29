@@ -77,6 +77,20 @@ pub fn t(text: &str) -> &str {
     words.get(text).map_or(text, String::as_str)
 }
 
+/// The name of the system, for texts: Windows, or that of the distribution, such as Ubuntu.
+pub fn platform() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(|| {
+        if cfg!(windows) {
+            return "Windows".into();
+        }
+        let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+        let name = release.lines().find_map(|l| l.strip_prefix("NAME="));
+        let name = name.map(|n| n.trim_matches('"').trim_end_matches(" GNU/Linux"));
+        name.filter(|n| !n.is_empty()).unwrap_or("Linux").into()
+    })
+}
+
 /// Some things have another name on Linux, or are found elsewhere. Takes translated texts.
 pub fn here<'a>(windows: &'a str, linux: &'a str) -> &'a str {
     if cfg!(windows) { windows } else { linux }

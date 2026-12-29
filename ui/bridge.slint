@@ -301,6 +301,8 @@ export global Bridge {
 
     /// Some words differ from those on Windows.
     in property <bool> linux;
+    // Windows, or the name of the distribution.
+    in property <string> platform;
     in property <[string]> fonts: ["Segoe UI"];
 
     // A newer version. state: 0 not asked, 1 asking, 2 this is the newest, 3 there is one,

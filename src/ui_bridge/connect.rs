@@ -1,7 +1,7 @@
 //! What every click and key of the window does.
 use super::more::Ask;
 use super::*;
-use crate::lang::{here, t};
+use crate::lang::t;
 use crate::say;
 
 pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -387,11 +387,11 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_change_autostart, |s, on| {
         if let Err(e) = crate::autostart::set(on) {
-            s.error(&if cfg!(windows) {
-                say!("Pengaturan Windows tidak bisa diubah: {e}", e)
-            } else {
-                say!("Autostart tidak bisa diubah: {e}", e)
-            });
+            s.error(&crate::say!(
+                "Pengaturan {platform} tidak bisa diubah: {e}",
+                platform = crate::lang::platform(),
+                e
+            ));
         }
         s.bridge(|b| b.set_autostart(crate::autostart::is_on()));
     });
@@ -399,9 +399,9 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_try_notification, |s| s.try_notification());
     on!(on_open_notification_settings, |s| {
         if open_notification_settings().is_err() {
-            s.error(here(
-                t("Pengaturan Windows tidak bisa dibuka."),
-                t("Pengaturan sistem tidak bisa dibuka."),
+            s.error(&crate::say!(
+                "Pengaturan {platform} tidak bisa dibuka.",
+                platform = crate::lang::platform()
             ));
         }
     });

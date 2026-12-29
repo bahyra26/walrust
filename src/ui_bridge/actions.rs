@@ -1,7 +1,7 @@
 //! What the user does in the window.
 use super::updates::replace;
 use super::*;
-use crate::lang::{here, t};
+use crate::lang::t;
 use crate::say;
 
 /// So long after the window was left.
@@ -395,9 +395,9 @@ impl State {
     pub(super) fn show_playing(&mut self) {
         if self.player.as_ref().is_some_and(|(_, p)| p.failed()) {
             self.player = None;
-            self.error(here(
-                t("Windows tidak bisa memutar suara ini. Simpan dulu, lalu buka di aplikasi lain."),
-                t("Suara ini tidak bisa diputar. Simpan dulu, lalu buka di aplikasi lain."),
+            self.error(&crate::say!(
+                "{platform} tidak bisa memutar suara ini. Simpan dulu, lalu buka di aplikasi lain.",
+                platform = crate::lang::platform()
             ));
         }
         if self.player.as_ref().is_some_and(|(_, p)| p.ended()) {
@@ -753,9 +753,9 @@ impl State {
             toasts.show("tes", t("Tes notifikasi"), body, || {})
         });
         if !matches!(shown, Some(Ok(()))) {
-            self.error(here(
-                t("Windows menolak notifikasi dari Walrust."),
-                t("Notifikasi tidak bisa ditampilkan."),
+            self.error(&crate::say!(
+                "{platform} menolak notifikasi dari Walrust.",
+                platform = crate::lang::platform()
             ));
         }
     }

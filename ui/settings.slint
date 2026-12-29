@@ -596,7 +596,7 @@ export component SettingsPage inherits Rectangle {
                             Card {
                                 title: @tr("Tema");
                                 Segmented {
-                                    names: [(Bridge.linux ? @tr("Ikuti sistem") : @tr("Ikuti Windows")), @tr("Terang"), @tr("Gelap")];
+                                    names: [@tr("Ikuti {}", Bridge.platform), @tr("Terang"), @tr("Gelap")];
                                     at: root.now.theme;
                                     picked(i) => { root.now.theme = i; root.change(root.now); }
                                 }
@@ -663,7 +663,7 @@ export component SettingsPage inherits Rectangle {
                             Card {
                                 title: "Emoji";
                                 Segmented {
-                                    names: [(Bridge.linux ? @tr("Bawaan sistem") : @tr("Bawaan Windows")), Bridge.has-emoji-font ? @tr("Font emojiku") : @tr("iPhone, dari file font…")];
+                                    names: [@tr("Bawaan {}", Bridge.platform), Bridge.has-emoji-font ? @tr("Font emojiku") : @tr("iPhone, dari file font…")];
                                     at: root.now.own-emoji && Bridge.has-emoji-font ? 1 : 0;
                                     picked(i) => {
                                         if i == 1 && !Bridge.has-emoji-font { Bridge.pick-emoji-font(); } else { root.now.own-emoji = i == 1; root.change(root.now); }
@@ -676,7 +676,7 @@ export component SettingsPage inherits Rectangle {
                                     Text { width: parent.width - 16px; horizontal-alignment: center; text: "😀 😂 🥰 😭 🙏 👍 ❤️ 🔥 🎉"; color: Theme.ink; font-size: 24px; overflow: clip; }
                                 }
                                 if Bridge.has-emoji-font: HorizontalLayout { alignment: start; TextButton { height: 34px; label: @tr("Ganti…"); clicked => { Bridge.pick-emoji-font(); } } }
-                                Note { font-size: 12.5px; text: (Bridge.linux ? @tr("Emoji iPhone milik Apple, jadi tidak boleh ikut di Walrust. Kalau file font-nya (Apple Color Emoji) ada di folder Unduhan atau terpasang di sistem, Walrust langsung memakainya. Kalau tidak, pilih filenya. File itu hanya disalin di PC ini.") : @tr("Emoji iPhone milik Apple, jadi tidak boleh ikut di Walrust. Kalau file font-nya (Apple Color Emoji) ada di folder Unduhan atau terpasang di Windows, Walrust langsung memakainya. Kalau tidak, pilih filenya. File itu hanya disalin di PC ini.")); }
+                                Note { font-size: 12.5px; text: @tr("Emoji iPhone milik Apple, jadi tidak boleh ikut di Walrust. Kalau file font-nya (Apple Color Emoji) ada di folder Unduhan atau terpasang di {}, Walrust langsung memakainya. Kalau tidak, pilih filenya. File itu hanya disalin di PC ini.", Bridge.platform); }
                             }
                             Card {
                                 title: @tr("Latar chat");
@@ -826,9 +826,9 @@ export component SettingsPage inherits Rectangle {
                                     VerticalLayout {
                                         padding: 14px;
                                         spacing: 10px;
-                                        Text { text: Bridge.silence == 1 ? (Bridge.linux ? @tr("Jangan Ganggu sedang menyala") : @tr("Jangan Ganggu di Windows sedang menyala")) : (Bridge.linux ? @tr("Desktop ini tidak menampilkan notifikasi") : @tr("Notifikasi Walrust dimatikan di Windows")); color: Theme.ink; font-size: 14.5px; font-weight: 600; wrap: word-wrap; }
+                                        Text { text: Bridge.silence == 1 ? @tr("Jangan Ganggu di {} sedang menyala", Bridge.platform) : (Bridge.linux ? @tr("Desktop ini tidak menampilkan notifikasi") : @tr("Notifikasi Walrust dimatikan di {}", Bridge.platform)); color: Theme.ink; font-size: 14.5px; font-weight: 600; wrap: word-wrap; }
                                         Text { text: Bridge.silence == 1 ? @tr("Notifikasi tetap masuk, tapi hanya ke pusat notifikasi dan tanpa suara. Matikan Jangan Ganggu supaya muncul di layar.") : @tr("Nyalakan lagi untuk Walrust supaya notifikasi bisa muncul."); color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-                                        HorizontalLayout { alignment: start; TextButton { label: (Bridge.linux ? @tr("Buka pengaturan sistem") : @tr("Buka pengaturan Windows")); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.open-notification-settings(); } } }
+                                        HorizontalLayout { alignment: start; TextButton { label: @tr("Buka pengaturan {}", Bridge.platform); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.open-notification-settings(); } } }
                                     }
                                 }
                             }
@@ -858,7 +858,7 @@ export component SettingsPage inherits Rectangle {
                             }
                             Card {
                                 title: @tr("API key Google Gemini");
-                                Note { text: Bridge.ai-ready ? (Bridge.linux ? @tr("Key sudah tersimpan, terenkripsi untuk akun ini.") : @tr("Key sudah tersimpan, terenkripsi untuk akun Windows ini.")) : @tr("Pakai key milikmu sendiri. Key disimpan terenkripsi di PC ini dan hanya dikirim ke Google."); }
+                                Note { text: Bridge.ai-ready ? @tr("Key sudah tersimpan, terenkripsi untuk akun {} ini.", Bridge.platform) : @tr("Pakai key milikmu sendiri. Key disimpan terenkripsi di PC ini dan hanya dikirim ke Google."); }
                                 HorizontalLayout {
                                     spacing: 6px;
                                     key := Field { horizontal-stretch: 1; secret: true; hint: Bridge.ai-ready ? @tr("Ganti dengan key lain") : @tr("Tempel API key"); accepted => { Bridge.save-ai-key(self.text); self.text = ""; } }
@@ -880,7 +880,7 @@ export component SettingsPage inherits Rectangle {
                         if root.page == 6: VerticalLayout {
                             Card {
                                 title: @tr("Mulai dan tutup");
-                                Switch { title: (Bridge.linux ? @tr("Buka saat masuk") : @tr("Buka bersama Windows")); detail: @tr("Langsung jalan di dekat jam, tanpa jendela."); on: Bridge.autostart; toggled(on) => { Bridge.change-autostart(on); } }
+                                Switch { title: @tr("Buka bersama {}", Bridge.platform); detail: @tr("Langsung jalan di dekat jam, tanpa jendela."); on: Bridge.autostart; toggled(on) => { Bridge.change-autostart(on); } }
                                 Switch { title: @tr("Ikon di dekat jam"); detail: @tr("Kalau mati, menutup jendela juga menutup Walrust, dan pesan baru tidak masuk sampai dibuka lagi."); on: root.now.tray; toggled(on) => { root.now.tray = on; root.change(root.now); } }
                                 if root.now.tray: Switch { title: @tr("Tetap jalan saat jendela ditutup"); detail: @tr("Pesan tetap masuk. Buka lagi dari ikon di dekat jam."); on: root.now.keep-running; toggled(on) => { root.now.keep-running = on; root.change(root.now); } }
                             }
@@ -888,7 +888,7 @@ export component SettingsPage inherits Rectangle {
                                 title: @tr("Bahasa");
                                 // Every language by its own name.
                                 Pick {
-                                    names: [(Bridge.linux ? @tr("Ikuti sistem") : @tr("Ikuti Windows")), "Bahasa Indonesia", "English", "Español"];
+                                    names: [@tr("Ikuti {}", Bridge.platform), "Bahasa Indonesia", "English", "Español"];
                                     at: root.now.shown-in;
                                     label: @tr("Bahasa aplikasi");
                                     picked(i) => { root.now.shown-in = i; root.change(root.now); }

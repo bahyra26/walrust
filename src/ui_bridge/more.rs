@@ -3,7 +3,7 @@
 use super::connect::person_row;
 use super::updates::replace;
 use super::*;
-use crate::lang::{here, t};
+use crate::lang::t;
 use crate::model::{Kind, Meeting, Outcome, PastCall, Place, Spot};
 use crate::say;
 use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
@@ -102,9 +102,9 @@ impl State {
         self.player = None;
         self.recorder = Recorder::start(self.settings.mic);
         if self.recorder.is_none() {
-            self.error(here(
-                t("Mikrofon tidak bisa dipakai. Cek izin mikrofon di Pengaturan Windows."),
-                t("Mikrofon tidak bisa dipakai. Cek pengaturan suara sistem."),
+            self.error(&crate::say!(
+                "Mikrofon tidak bisa dipakai. Cek pengaturan mikrofon {platform}.",
+                platform = crate::lang::platform()
             ));
         }
         self.show_playing();

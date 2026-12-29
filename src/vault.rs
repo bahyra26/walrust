@@ -2,7 +2,7 @@
 //! files through here, so every page on the disk is XTS-AES-256, as with a disk encryption.
 //! The key is random and sealed by Windows for this account: a copy of the folder, or
 //! another account, cannot read it. Programs of the same account can still ask Windows.
-use crate::lang::{here, t};
+use crate::lang::t;
 use crate::say;
 use aes::Aes256;
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
@@ -460,11 +460,10 @@ fn key_of(folder: &Path) -> Result<[u8; KEY_SIZE], String> {
             let mut key = [0; KEY_SIZE];
             let random = SystemRandom::new().fill(&mut key);
             random.map_err(|_| {
-                let why = here(
-                    t("Windows tidak memberi angka acak."),
-                    t("Sistem tidak memberi angka acak."),
-                );
-                why.to_string()
+                crate::say!(
+                    "{platform} tidak memberi angka acak.",
+                    platform = crate::lang::platform()
+                )
             })?;
             let sealed = crate::ai::sealed::seal(&key).map_err(|e| failed(io::Error::other(e)))?;
             // Written completely or not at all.
