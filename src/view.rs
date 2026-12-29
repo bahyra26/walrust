@@ -480,6 +480,35 @@ pub fn vote_rows(poll: &Poll, me: &str) -> Vec<VoteRow> {
             votes: 0,
             initials: face(name).into(),
             tint: tint(id),
+            own: false,
+        }));
+    }
+    rows
+}
+
+/// Each emoji, and below it those who chose it. `people` are sorted by emoji.
+pub fn reaction_rows(people: &[(String, Mention)], me: &str) -> Vec<VoteRow> {
+    let mut rows = vec![];
+    for with in people.chunk_by(|a, b| a.0 == b.0) {
+        rows.push(VoteRow {
+            name: with[0].0.as_str().into(),
+            votes: with.len() as i32,
+            ..Default::default()
+        });
+        rows.extend(with.iter().map(|(_, p)| {
+            let own = p.address.is_empty();
+            let (id, name) = match own {
+                true => (me, t("Kamu")),
+                false => (&*p.address, &*p.name),
+            };
+            VoteRow {
+                id: id.into(),
+                name: name.into(),
+                votes: 0,
+                initials: face(name).into(),
+                tint: tint(id),
+                own,
+            }
         }));
     }
     rows

@@ -380,8 +380,9 @@ pub(crate) enum From {
         id: String,
         source: Option<Vec<u8>>,
     },
-    /// The name of a downloaded file and its new source, or `None` if that failed.
-    Fetched(i64, Option<(String, Option<Vec<u8>>)>),
+    /// The source that was asked for, then the name of the downloaded file and its new source,
+    /// or `None` if that failed.
+    Fetched(i64, Vec<u8>, Option<(String, Option<Vec<u8>>)>),
     /// `None` if the file could not be read as a photo.
     Decoded(i64, Option<Picture>),
     /// The user asked to connect some time ago.
@@ -506,12 +507,16 @@ enum Then {
     Open,
     Play,
     Save(PathBuf),
+    /// Under this name in a folder, unless it is there already.
+    SaveIn(PathBuf, String),
     /// A photo, to the clipboard.
     Copy,
     /// Only have it here.
     Keep,
     /// Write down what is said.
     Hear,
+    /// Tell which pack this sticker is from.
+    Pack,
 }
 
 enum History {
@@ -958,6 +963,7 @@ impl<'a> Engine<'a> {
             .chain((!self.missed.is_empty()).then_some(self.missed_at))
             .chain((self.online && !self.regroup.is_empty()).then_some(self.regroup_at))
             .chain((!self.online).then_some(self.look_at))
+            .chain(self.ringing.values().map(|r| r.until))
             .chain(self.again_at)
             .min()
             .unwrap_or(self.purge_at)
@@ -977,6 +983,7 @@ impl<'a> Engine<'a> {
             let reached = self.network.as_ref().is_some_and(|n| n.way.take_reached());
             self.look_around(at, net::way_out(), reached);
         }
+        self.stop_long_ringing(at)?;
         if self.again_at.is_some_and(|t| at >= t) {
             self.again_at = None;
             self.end.get_or_insert(End::Restart);
@@ -1026,6 +1033,9 @@ impl<'a> Engine<'a> {
             (self.updates)(UiUpdate::ChatMoved { from, to });
         }
         self.changed.extend(effects.changed);
+        for key in effects.better {
+            self.fetch_unasked(&key)?;
+        }
         for key in effects.arrived {
             self.arrived(&key)?;
             self.fetch_unasked(&key)?;
@@ -1258,7 +1268,7 @@ impl<'a> Engine<'a> {
                 }
                 self.send_pending()?;
             }
-            From::Fetched(row, found) => self.fetched(row, found)?,
+            From::Fetched(row, source, found) => self.fetched(row, &source, found)?,
             From::Decoded(_, Some(picture)) => (self.updates)(UiUpdate::Picture(picture)),
             From::Decoded(row, None) => (self.updates)(UiUpdate::PictureFailed(row)),
             From::StillAway => {
@@ -1426,7 +1436,7 @@ impl<'a> Engine<'a> {
         match &**event {
             Event::Connected(_) => self.connected()?,
             Event::Disconnected(_) => {
-                self.online = false;
+                (self.online, self.codes_there) = (false, false);
                 self.sending.clear();
                 self.watched.clear();
                 self.asked.clear();
@@ -1461,6 +1471,9 @@ impl<'a> Engine<'a> {
                 (self.updates)(UiUpdate::PairingExpired);
             }
             Event::PairSuccess(_) => {
+                // WhatsApp now has the library connect again, which gets its time.
+                self.codes_there = false;
+                (self.away_since, self.hurried) = (Instant::now(), Instant::now());
                 self.told = Some(Connection::Connecting);
                 (self.updates)(UiUpdate::Connection(Connection::Connecting));
                 (self.updates)(UiUpdate::Linked);
@@ -1795,7 +1808,17 @@ impl<'a> Engine<'a> {
         }
         let before = self.way_out.replace(way);
         let away = way == [None, None];
-        let changed = !away && before.is_some_and(|b| b != way);
+        let mut changed = !away && before.is_some_and(|b| b != way);
+        if self.codes_there {
+            // The connection stands, and the library itself renews the code. Another one would
+            // throw away the code that is being scanned, or the number that is being linked, so
+            // it is left alone while any address it can go by is still ours.
+            let ours = |b: &std::net::IpAddr| way.contains(&Some(*b));
+            changed &= !before.is_some_and(|b| b.iter().flatten().any(ours));
+            if !changed && !away {
+                return;
+            }
+        }
         if changed && self.over {
             self.end.get_or_insert(End::Restart);
         } else if changed || (!away && !reached && at >= self.hurried + HURRY) {
@@ -2740,6 +2763,10 @@ impl<'a> Engine<'a> {
             Command::LoadChannels => self.load_channels(),
             Command::StartChat { who } => self.find_and_start(&who)?,
             Command::SaveFile { row, to } => self.with_file(row, Then::Save(to))?,
+            Command::LoadPack { row } => self.with_file(row, Then::Pack)?,
+            Command::KeepFile { row, folder, name } => {
+                self.with_file(row, Then::SaveIn(folder, name))?;
+            }
             Command::Forward { sources, chats } => {
                 for source in sources {
                     if !self.forward(source, &chats)? {
@@ -2877,6 +2904,7 @@ impl<'a> Engine<'a> {
             | Command::Export { .. }
             | Command::LoadStatuses
             | Command::LoadViewers { .. }
+            | Command::LoadReactions { .. }
             | Command::LoadLock
             | Command::SetLock { .. }
             | Command::Unlock(_)

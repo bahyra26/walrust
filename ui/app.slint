@@ -390,6 +390,15 @@ export component AppWindow inherits Window {
             background: Theme.ink;
             accessible-role: text;
             accessible-label: Bridge.error;
+            // It goes by itself, but not before it was seen, nor while the pointer is on it.
+            property <string> said: Bridge.error;
+            changed said => { going.restart(); }
+            going := Timer {
+                interval: max(5s, Bridge.error.character-count * 70ms);
+                running: Bridge.in-front && !over.has-hover;
+                triggered => { Bridge.dismiss-error(); }
+            }
+            over := TouchArea { }
             message := Text { x: 16px; width: parent.width - 64px; text: Bridge.error; color: Theme.panel; wrap: word-wrap; }
             IconButton { x: parent.width - 42px; label: @tr("Tutup"); tint: Theme.panel; icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { Bridge.dismiss-error(); } }
         }

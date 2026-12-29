@@ -59,7 +59,8 @@ export struct MemberRow { letter: string, number: string, name: string, initials
 // `audience`: 0 everyone, 1 contacts, 2 contacts with exceptions, 3 nobody
 export struct PrivacyRow { title: string, audience: int }
 // A voter, or the option that the ones below chose; then only `name` and `votes` are set.
-export struct VoteRow { id: string, name: string, votes: int, initials: string, tint: int }
+// `own`: our reaction, which can be taken back.
+export struct VoteRow { id: string, name: string, votes: int, initials: string, tint: int, own: bool }
 export struct Voter { id: string, initials: string, tint: int }
 // `part` of all votes; the name takes `lines` lines.
 export struct PollRow { name: string, votes: int, mine: bool, part: float, lines: int, voters: [Voter] }
@@ -596,6 +597,13 @@ export global Bridge {
     // A sticker of a chat, looked at large.
     in-out property <bool> sticker-open;
     in-out property <MessageRow> sticker-shown;
+    // Its pack: 0 looked for, 1 found, 2 it does not say.
+    in property <int> pack-state;
+    in property <int> pack-of;
+    in property <string> pack-name;
+    in property <string> pack-maker;
+    in property <[StickerRow]> pack;
+    callback look-for-pack(id: int);
     callback view-photo-of(id: string, name: string);
     in property <string> info-about;
     in property <styled-text> info-about-styled;
@@ -764,6 +772,10 @@ export global Bridge {
     in property <[VoteRow]> votes;
     callback vote(row: int, option: int);
     callback open-votes(row: int);
+    // Or who reacted with what.
+    in property <bool> votes-reactions;
+    callback open-reactions(row: int);
+    callback unreact();
     callback close-votes();
 
     // The message pinned at the top of the open chat.
@@ -902,6 +914,8 @@ export global Bridge {
     callback react(row: int, emoji: string);
     callback cancel-mode();
     callback dismiss-error();
+    // The window has the keyboard.
+    in property <bool> in-front: true;
     callback open-link(url: string);
     callback log-out();
 }

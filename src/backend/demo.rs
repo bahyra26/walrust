@@ -1323,8 +1323,20 @@ impl DemoBackend {
             Command::PlayFile { .. }
             | Command::OpenFile { .. }
             | Command::CopyImage { .. }
-            | Command::SaveFile { .. } => {
+            | Command::SaveFile { .. }
+            | Command::KeepFile { .. } => {
                 updates(UiUpdate::Error("File di mode demo cuma contoh.".into()));
+                return Ok(());
+            }
+            Command::LoadPack { row } => {
+                let mut stickers = self.store.saved_stickers()?;
+                stickers.extend(self.store.used_stickers()?);
+                let pack = Some(crate::model::Pack {
+                    name: "Kucing Oranye".into(),
+                    maker: "Rani Wijaya".into(),
+                    stickers,
+                });
+                updates(UiUpdate::Pack { row, pack });
                 return Ok(());
             }
             Command::PlaySticker { .. } | Command::EmojiFont(_) | Command::JoinBranch { .. } => {

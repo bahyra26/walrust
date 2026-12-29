@@ -235,7 +235,36 @@ impl State {
             let rows = view::vote_rows(poll, &self.me);
             replace(b.get_votes(), rows, |m| b.set_votes(m));
             b.set_vote_question(message.body.as_str().into());
+            b.set_votes_reactions(false);
             b.set_votes_open(true);
+        });
+    }
+
+    pub(super) fn open_reactions(&mut self, row: i32) {
+        self.reactions_of = self.at(row).map(|m| (m.key.clone(), m.cursor.row));
+        self.load_reactions();
+    }
+
+    /// Also when one comes or goes.
+    pub(super) fn load_reactions(&self) {
+        if let Some((_, row)) = self.reactions_of {
+            self.send(Command::LoadReactions { row });
+        }
+    }
+
+    pub(super) fn show_reactions(&mut self, row: i64, people: &[(String, model::Mention)]) {
+        if self.reactions_of.as_ref().is_none_or(|(_, of)| *of != row) {
+            return;
+        }
+        if people.is_empty() {
+            self.reactions_of = None;
+        }
+        self.bridge(|b| {
+            let rows = view::reaction_rows(people, &self.me);
+            replace(b.get_votes(), rows, |m| b.set_votes(m));
+            b.set_vote_question("".into());
+            b.set_votes_reactions(true);
+            b.set_votes_open(!people.is_empty());
         });
     }
 

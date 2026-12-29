@@ -157,6 +157,24 @@ fn one_reaction_per_person() {
 }
 
 #[test]
+fn those_who_reacted_come_in_the_order_of_the_bubble() {
+    let s = store();
+    s.insert_message(&msg("x", "1", 1, "hi")).unwrap();
+    s.set_push_name("y", "Yoga").unwrap();
+    for (who, emoji) in [("z", "❤️"), ("y", "👍"), ("w", "👍"), ("", "👍")] {
+        s.react(&key("x", "1"), who, emoji).unwrap();
+    }
+    let m = s.messages("a", None, 1).unwrap().remove(0);
+    let people = s.reactions(m.cursor.row).unwrap();
+    let told: Vec<_> = people
+        .iter()
+        .map(|(e, p)| (e.as_str(), p.address.as_str()))
+        .collect();
+    assert_eq!(told, [("👍", ""), ("👍", "w"), ("👍", "y"), ("❤️", "z")]);
+    assert_eq!(people[2].1.name, "~Yoga");
+}
+
+#[test]
 fn failed_batch_rolls_back() {
     let mut s = store();
     let r: Result<()> = s.batch(|s| {
@@ -441,6 +459,25 @@ fn reloading_covers_everything_from_the_first_message_on() {
     let again = s.messages_since("a", first).unwrap();
     assert_eq!((again.len(), again[0].cursor), (130, first));
     assert_eq!(again[10].reactions.len(), 1);
+}
+
+#[test]
+fn stickers_are_listed_once_and_only_with_a_file() {
+    let s = store();
+    for (id, at, media) in [
+        ("1", 1, sticker("a", "a.webp", "")),
+        ("2", 2, sticker("b", "", "")),
+        ("3", 3, sticker("c", "c.webp", "")),
+        ("4", 4, sticker("a", "a2.webp", "")),
+    ] {
+        let mut m = msg("x", id, at, "");
+        (m.kind, m.media) = (Kind::Sticker, Some(media));
+        s.insert_message(&m).unwrap();
+    }
+    let found = s.sticker_files().unwrap();
+    let hashes: Vec<_> = found.iter().map(|(k, _)| k.hash.as_str()).collect();
+    assert_eq!(hashes, ["a", "c"]);
+    assert!(found.iter().all(|(_, file)| !file.is_empty()));
 }
 
 fn sticker(hash: &str, file: &str, sound: &str) -> Media {

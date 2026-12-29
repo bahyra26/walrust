@@ -91,35 +91,37 @@ export component CameraPage inherits Sheet {
     }
 }
 
-// Who voted for what.
+// Who voted for what, or reacted with what.
 export component VotesPage inherits Sheet {
-    title: @tr("Detail polling");
+    title: Bridge.votes-reactions ? @tr("Reaksi") : @tr("Detail polling");
     closed => { Bridge.close-votes(); }
     VerticalLayout {
         vertical-stretch: 1;
         padding: 14px;
         padding-top: 0px;
         spacing: 8px;
-        HorizontalLayout { padding-left: 10px; padding-right: 10px; Text { text: Bridge.vote-question; color: Theme.ink; font-size: 16px; font-weight: 600; wrap: word-wrap; } }
+        if Bridge.vote-question != "": HorizontalLayout { padding-left: 10px; padding-right: 10px; Text { text: Bridge.vote-question; color: Theme.ink; font-size: 16px; font-weight: 600; wrap: word-wrap; } }
         ListView {
             vertical-stretch: 1;
             for v in Bridge.votes: Rectangle {
                 height: v.id == "" ? 44px : 50px;
                 accessible-role: list-item;
-                accessible-label: v.id == "" ? v.name + ", " + v.votes + @tr(" suara") : v.name;
+                accessible-label: v.id != "" ? v.name : Bridge.votes-reactions ? v.name + ", " + v.votes : v.name + ", " + v.votes + @tr(" suara");
                 if v.id == "": HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
                     padding-top: 12px;
                     spacing: 10px;
-                    Text { horizontal-stretch: 1; text: v.name; color: Theme.ink; font-size: 14.5px; font-weight: 600; overflow: elide; }
-                    Text { text: v.votes + @tr(" suara"); color: Theme.muted; font-size: 13px; }
+                    Text { horizontal-stretch: 1; text: v.name; color: Theme.ink; font-size: Bridge.votes-reactions ? 19px : 14.5px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+                    Text { text: Bridge.votes-reactions ? v.votes : v.votes + @tr(" suara"); color: Theme.muted; font-size: 13px; vertical-alignment: center; }
                 }
                 if v.id != "": HorizontalLayout {
                     padding-left: 10px;
+                    padding-right: 10px;
                     spacing: 12px;
                     VerticalLayout { alignment: center; Avatar { width: 36px; height: 36px; chat: v.id; initials: v.initials; tint: v.tint; } }
                     Text { horizontal-stretch: 1; text: v.name; color: Theme.ink; font-size: 14.5px; overflow: elide; vertical-alignment: center; }
+                    if v.own: VerticalLayout { alignment: center; TextButton { height: 34px; label: @tr("Hapus reaksiku"); clicked => { Bridge.unreact(); } } }
                 }
             }
         }

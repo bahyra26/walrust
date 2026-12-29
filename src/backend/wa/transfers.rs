@@ -111,7 +111,7 @@ impl Engine<'_> {
             self.no_file(row, then);
             return Ok(());
         };
-        if !matches!(then, Then::Show { .. } | Then::Keep) {
+        if !matches!(then, Then::Show { .. } | Then::Keep | Then::Pack) {
             (self.updates)(UiUpdate::Busy { row, busy: true });
         }
         let waiting = self.fetching.entry(row).or_default();
@@ -129,10 +129,8 @@ impl Engine<'_> {
         self.ask(|client| async move {
             let limit = transfer_time(media.size);
             let found = files::download(&client, &folder, row, &media, origin);
-            Some(From::Fetched(
-                row,
-                timeout(limit, found).await.ok().flatten(),
-            ))
+            let found = timeout(limit, found).await.ok().flatten();
+            Some(From::Fetched(row, media.source, found))
         });
         Ok(())
     }
@@ -178,6 +176,7 @@ impl Engine<'_> {
                 });
             }
             Then::Keep => return,
+            Then::Pack => return (self.updates)(UiUpdate::Pack { row, pack: None }),
             Then::Hear => (self.updates)(UiUpdate::Answer { row, text: None }),
             Then::Play => {
                 let told = crate::pdf::Told::Failed;
@@ -195,9 +194,19 @@ impl Engine<'_> {
     pub(super) fn fetched(
         &mut self,
         row: i64,
+        asked: &[u8],
         found: Option<(String, Option<Vec<u8>>)>,
     ) -> Result<()> {
         let waiting = self.fetching.remove(&row).unwrap_or_default();
+        // A sharper version came in the meantime.
+        if self.store.media(row)?.is_some_and(|m| m.source != asked) {
+            if let Some((file, _)) = found {
+                media::delete(&self.folder, &file);
+            }
+            return waiting
+                .into_iter()
+                .try_for_each(|then| self.with_file(row, then));
+        }
         (self.updates)(UiUpdate::Busy { row, busy: false });
         if let Some((file, source)) = found {
             if let Some(source) = source {
@@ -235,6 +244,7 @@ impl Engine<'_> {
         match then {
             Then::Play => return (self.updates)(UiUpdate::Play { row, path }),
             Then::Hear => return self.hear(row, &path),
+            Then::Pack => return self.look_for_pack(row, path, media),
             _ => {}
         }
         tokio::spawn(async move {
@@ -259,23 +269,21 @@ impl Engine<'_> {
                     let picture = media::load(row, &path, side);
                     Some(From::Decoded(row, picture.map(|p| Picture { full, ..p })))
                 }
-                Then::Play | Then::Keep | Then::Hear => None,
+                Then::Play | Then::Keep | Then::Hear | Then::Pack => None,
                 Then::Copy => media::copy_image(&path)
                     .err()
                     .map(|e| From::Problem(say!("Gambar tidak bisa disalin: {e}", e))),
                 Then::Open => media::open(&path)
                     .err()
                     .map(|e| From::Problem(say!("File tidak bisa dibuka: {e}", e))),
-                Then::Save(to) => match std::fs::copy(&path, &to) {
-                    Ok(_) => {
-                        if untrusted {
-                            media::mark_untrusted(&to);
-                        }
-                        let to = to.display();
-                        Some(From::Problem(say!("Tersimpan: {to}", to)))
-                    }
-                    Err(e) => Some(From::Problem(say!("File tidak bisa disimpan: {e}", e))),
-                },
+                Then::Save(to) => {
+                    let saved = std::fs::copy(&path, &to).map(|_| (to, true));
+                    Some(From::Problem(told_saved(saved, untrusted)))
+                }
+                Then::SaveIn(folder, name) => {
+                    let saved = media::keep(&path, &folder, &name);
+                    Some(From::Problem(told_saved(saved, untrusted)))
+                }
             });
             if let Ok(Some(answer)) = work.await {
                 let _ = inbox.send(answer);
@@ -352,6 +360,24 @@ impl Engine<'_> {
             }
         }
         Ok(())
+    }
+}
+
+/// What to say about a file that was to be saved, and whether it had to be.
+fn told_saved(saved: std::io::Result<(PathBuf, bool)>, untrusted: bool) -> String {
+    match saved {
+        Ok((to, true)) => {
+            if untrusted {
+                media::mark_untrusted(&to);
+            }
+            let to = to.display();
+            say!("Tersimpan: {to}", to)
+        }
+        Ok((to, false)) => {
+            let to = to.display();
+            say!("Sudah tersimpan: {to}", to)
+        }
+        Err(e) => say!("File tidak bisa disimpan: {e}", e),
     }
 }
 

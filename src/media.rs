@@ -3,9 +3,9 @@ use crate::lang::t;
 use crate::model::{Kind, Media, Picture};
 use crate::say;
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits, codecs::jpeg::JpegEncoder};
-use std::collections::HashSet;
 use std::io::{self, BufRead, Cursor, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Longest side of a photo we send, like WhatsApp's standard quality.
@@ -506,21 +506,59 @@ pub fn open(path: &Path) -> io::Result<()> {
     crate::files::reveal(path)
 }
 
-/// A name in `folder` that nothing has yet, also none of `taken`, which it joins.
-pub fn free_name(folder: &Path, name: &str, taken: &mut HashSet<PathBuf>) -> PathBuf {
+/// `name` in `folder`, then with a number behind it.
+fn names(folder: &Path, name: &str) -> impl Iterator<Item = PathBuf> {
     let (stem, end) = match name.rsplit_once('.') {
         Some((stem, end)) if !stem.is_empty() => (stem, format!(".{end}")),
         _ => (name, String::new()),
     };
-    let names = (1..).map(|i| match i {
+    (1..).map(move |i| match i {
         1 => folder.join(name),
         i => folder.join(format!("{stem} ({i}){end}")),
-    });
-    let mut free = names.filter(|path| !path.exists() && !taken.contains(path));
-    let path = free.next().unwrap_or_else(|| folder.join(name));
-    drop(free);
-    taken.insert(path.clone());
-    path
+    })
+}
+
+/// A name in `folder` that nothing has yet.
+pub fn free_name(folder: &Path, name: &str) -> PathBuf {
+    let free = names(folder, name).find(|path| !path.exists());
+    free.unwrap_or_else(|| folder.join(name))
+}
+
+/// Copies a file into `folder` under a name that nothing has yet. One that is there already
+/// is not copied again: then the second value is `false`.
+pub fn keep(file: &Path, folder: &Path, name: &str) -> io::Result<(PathBuf, bool)> {
+    // Photos of an album were often sent in the same second, so they want the same name.
+    static ONE_BY_ONE: Mutex<()> = Mutex::new(());
+    let _turn = ONE_BY_ONE.lock();
+    for path in names(folder, name) {
+        if !path.exists() {
+            std::fs::copy(file, &path)?;
+            return Ok((path, true));
+        }
+        if same(file, &path).unwrap_or(false) {
+            return Ok((path, false));
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+/// Whether both files hold the same.
+fn same(a: &Path, b: &Path) -> io::Result<bool> {
+    let (a, b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+    if a.metadata()?.len() != b.metadata()?.len() {
+        return Ok(false);
+    }
+    let mut a = io::BufReader::with_capacity(1 << 16, a);
+    let mut b = io::BufReader::with_capacity(1 << 16, b);
+    loop {
+        let (x, y) = (a.fill_buf()?, b.fill_buf()?);
+        let n = x.len().min(y.len());
+        if n == 0 || x[..n] != y[..n] {
+            return Ok(x.is_empty() && y.is_empty());
+        }
+        a.consume(n);
+        b.consume(n);
+    }
 }
 
 /// Whether a received file may be opened with a click. Programs, scripts, shortcuts and
@@ -672,15 +710,24 @@ mod tests {
     fn kept_files_never_replace_others() {
         let folder = folder("keep");
         std::fs::write(folder.join("nota.pdf"), "").unwrap();
-        let mut taken = HashSet::new();
-        let mut name = |n| {
-            let path = free_name(&folder, n, &mut taken);
-            path.file_name().unwrap().to_str().unwrap().to_string()
+        assert_eq!(free_name(&folder, "nota.pdf"), folder.join("nota (2).pdf"));
+        assert_eq!(free_name(&folder, "README"), folder.join("README"));
+        let keep = |what: &[u8], name: &str| {
+            let from = folder.join("from");
+            std::fs::write(&from, what).unwrap();
+            let (path, new) = keep(&from, &folder, name).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), what);
+            (file_name(&path), new)
         };
-        assert_eq!(name("nota.pdf"), "nota (2).pdf");
-        assert_eq!(name("nota.pdf"), "nota (3).pdf");
-        assert_eq!(name("README"), "README");
-        assert_eq!(name("README"), "README (2)");
+        let long = vec![7; 200_000];
+        assert_eq!(keep(b"satu", "nota.pdf"), ("nota (2).pdf".into(), true));
+        assert_eq!(keep(b"dua!", "nota.pdf"), ("nota (3).pdf".into(), true));
+        assert_eq!(keep(&long, "nota.pdf"), ("nota (4).pdf".into(), true));
+        // Saved once more.
+        assert_eq!(keep(b"satu", "nota.pdf"), ("nota (2).pdf".into(), false));
+        assert_eq!(keep(&long, "nota.pdf"), ("nota (4).pdf".into(), false));
+        assert_eq!(keep(b"", "nota.pdf"), ("nota.pdf".into(), false));
+        assert_eq!(keep(b"satu", "README"), ("README".into(), true));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

@@ -145,6 +145,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         on,
     }));
     on!(on_play_sticker, |s, row| s.play_sticker(row.into()));
+    on!(on_look_for_pack, |s, row| s.look_for_pack(row.into()));
     on!(on_open_maker, |s| s.open_maker());
     on!(on_close_maker, |s| s.close_maker());
     on!(on_pick_maker_file, |s| s.pick_for_maker(false));
@@ -686,8 +687,15 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_vote, |s, row, option| s.vote(row, option));
     on!(on_open_votes, |s, row| s.open_votes(row));
+    on!(on_open_reactions, |s, row| s.open_reactions(row));
+    on!(on_unreact, |s| {
+        if let Some((target, _)) = s.reactions_of.clone() {
+            let emoji = String::new();
+            s.send(Command::React { target, emoji });
+        }
+    });
     on!(on_close_votes, |s| {
-        s.votes_of = None;
+        (s.votes_of, s.reactions_of) = (None, None);
         s.show_votes();
         s.focus_back();
     });

@@ -1363,6 +1363,9 @@ msgstr "Ver todo"
 msgid "Lihat semua ({} lagi)"
 msgstr "Ver todos ({} más)"
 
+msgid "Lihat siapa yang memberi reaksi"
+msgstr "Ver quién reaccionó"
+
 msgid "Lihat suara"
 msgstr "Ver votos"
 
@@ -1957,6 +1960,9 @@ msgstr "Resumen del chat"
 msgid "Rayakan"
 msgstr "Celebrar"
 
+msgid "Reaksi"
+msgstr "Reacciones"
+
 msgid "Reaksi gagal dikirim. Coba lagi."
 msgstr "No se pudo enviar la reacción. Inténtalo de nuevo."
 
@@ -2167,6 +2173,9 @@ msgstr "No se pudo\ncargar el sticker"
 msgid "Stiker bersuara, putar"
 msgstr "Sticker con sonido, reproducir"
 
+msgid "Stiker ini tidak menyebut paketnya."
+msgstr "Este sticker no indica su paquete."
+
 msgid "Stiker tidak bisa dibuat."
 msgstr "No se pudo crear el sticker."
 
@@ -2196,6 +2205,9 @@ msgstr "El audio, los vídeos y los documentos se descargan al llegar el mensaje
 
 msgid "Suaramu belum terkirim. Coba lagi."
 msgstr "No se pudo enviar tu voto. Inténtalo de nuevo."
+
+msgid "Sudah tersimpan: {to}"
+msgstr "Ya está guardado: {to}"
 
 msgid "Sunda"
 msgstr "Sundanés"

@@ -303,6 +303,14 @@ pub struct Kept {
     pub feel: String,
 }
 
+/// Where a sticker comes from, as its file tells, and the others of it that are here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pack {
+    pub name: String,
+    pub maker: String,
+    pub stickers: Vec<Kept>,
+}
+
 /// What the message list needs to know about a [`Media`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MediaInfo {
@@ -1277,6 +1285,14 @@ pub enum Command {
     LoadViewers {
         row: i64,
     },
+    /// Who reacted to a message.
+    LoadReactions {
+        row: i64,
+    },
+    /// The pack of a sticker.
+    LoadPack {
+        row: i64,
+    },
     /// Those the user saved, and those sent last.
     LoadStickers,
     SendSticker {
@@ -1422,6 +1438,12 @@ pub enum Command {
     SaveFile {
         row: i64,
         to: PathBuf,
+    },
+    /// The same without asking where. What is there already is not saved again.
+    KeepFile {
+        row: i64,
+        folder: PathBuf,
+        name: String,
     },
     /// Sends a failed message again.
     Retry {
@@ -1574,6 +1596,17 @@ pub enum UiUpdate {
     Viewers {
         row: i64,
         people: Vec<Mention>,
+    },
+    /// Everybody who reacted to a message and with what, in the order of its bubble. The
+    /// address is empty for ourselves.
+    Reactions {
+        row: i64,
+        people: Vec<(String, Mention)>,
+    },
+    /// `None` if the sticker does not say where it is from.
+    Pack {
+        row: i64,
+        pack: Option<Pack>,
     },
     /// The first file about to be posted as a status, or another one, was loaded.
     StatusPreview(PathBuf, Option<Picture>),

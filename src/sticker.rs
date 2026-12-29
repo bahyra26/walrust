@@ -207,12 +207,32 @@ fn open(path: &Path, side: u32, first: bool) -> Option<Moving> {
     Some(moving)
 }
 
-/// The emoji that the file says it stands for, or nothing. They are in a part at its end.
+/// The emoji that the file says it stands for, or nothing.
 pub fn feel(path: &Path) -> String {
-    read_feel(path).unwrap_or_default()
+    let notes = notes(path).unwrap_or_default();
+    let emoji = notes["emojis"].as_array().into_iter().flatten();
+    let emoji: String = emoji.filter_map(|e| e.as_str()).take(6).collect();
+    emoji.chars().take(40).collect()
 }
 
-fn read_feel(path: &Path) -> Option<String> {
+/// The pack it says it is from: what tells it apart, its name, and who made it.
+pub fn pack(path: &Path) -> Option<(String, String, String)> {
+    let notes = notes(path)?;
+    let part = |name: &str| {
+        let text = notes[name].as_str().unwrap_or_default();
+        let text: String = crate::media::visible(text).chars().take(80).collect();
+        text.trim().to_string()
+    };
+    let (name, maker) = (part("sticker-pack-name"), part("sticker-pack-publisher"));
+    let id = match part("sticker-pack-id") {
+        id if id.is_empty() => format!("{name}\n{maker}"),
+        id => id,
+    };
+    (!name.is_empty()).then_some((id, name, maker))
+}
+
+/// What the makers of stickers write into a part at the end of the file.
+fn notes(path: &Path) -> Option<serde_json::Value> {
     use std::io::{Seek, SeekFrom};
     let mut file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
     let mut head = [0; 12];
@@ -236,10 +256,7 @@ fn read_feel(path: &Path) -> Option<String> {
             .ok()?;
         let start = notes.iter().position(|b| *b == b'{')?;
         let end = notes.iter().rposition(|b| *b == b'}')?;
-        let notes: serde_json::Value = serde_json::from_slice(notes.get(start..=end)?).ok()?;
-        let emoji = notes["emojis"].as_array()?.iter();
-        let emoji: String = emoji.filter_map(|e| e.as_str()).take(6).collect();
-        return Some(emoji.chars().take(40).collect());
+        return serde_json::from_slice(notes.get(start..=end)?).ok();
     }
     None
 }
@@ -529,15 +546,18 @@ mod tests {
 
     #[test]
     fn what_a_sticker_stands_for_is_read_from_its_file() {
-        let notes = r#"xx{"sticker-pack-id":"a","emojis":["😂","❤️"]}"#;
+        let notes = r#"xx{"sticker-pack-id":"a","sticker-pack-name":" Kucing\u202e ",
+            "sticker-pack-publisher":"Rani","emojis":["😂","❤️"]}"#;
         let mut file = b"RIFF\0\0\0\0WEBPVP8 \x03\0\0\0abc\0EXIF".to_vec();
         file.extend((notes.len() as u32).to_le_bytes());
         file.extend(notes.as_bytes());
         let path = std::env::temp_dir().join(format!("walrust-feel-{}", std::process::id()));
         std::fs::write(&path, &file).unwrap();
-        let found = feel(&path);
+        let (found, from) = (feel(&path), pack(&path));
         std::fs::write(&path, &file[..30]).unwrap();
         let broken = feel(&path);
+        assert_eq!(pack(&path), None);
+        assert_eq!(from, Some(("a".into(), "Kucing".into(), "Rani".into())));
         std::fs::remove_file(&path).unwrap();
         assert_eq!((found.as_str(), broken.as_str()), ("😂❤️", ""));
         assert!(has_mood(&found, 0) && has_mood(&found, 2) && !has_mood(&found, 3));

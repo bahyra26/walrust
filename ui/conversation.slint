@@ -1,4 +1,4 @@
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, Icon, IconButton, TextButton, Avatar, Check, Field, Fine } from "theme.slint";
 import { StatusMark } from "status_mark.slint";
 import { EmojiPanel, StickerView } from "emoji.slint";
@@ -834,10 +834,14 @@ component MessageItem inherits Rectangle {
             width: reactions.preferred-width + 14px;
             height: 24px;
             border-radius: 12px;
-            background: Theme.panel;
+            background: who.has-hover ? Theme.hover : Theme.panel;
             border-width: 1px;
             border-color: Theme.line;
-            reactions := Text { text: m.reactions; color: Theme.ink; font-size: 12.5px; }
+            accessible-role: button;
+            accessible-label: @tr("Lihat siapa yang memberi reaksi") + ", " + m.reactions;
+            accessible-action-default => { who.clicked(); }
+            who := TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-reactions(root.row-index); } }
+            reactions := Text { text: m.reactions; color: Theme.ink; font-size: 12.5px; accessible-role: none; }
         }
     }
     if Bridge.selecting && m.day == "": TouchArea {
@@ -1249,34 +1253,80 @@ export component Conversation inherits Rectangle {
 export component StickerPeek inherits Rectangle {
     property <MessageRow> m: Bridge.sticker-shown;
     property <bool> kept: self.m.kept;
+    // This one, or another of its pack.
+    property <int> id: self.m.media-id;
+    property <bool> sounds: self.m.sounds;
+    // How much its pack takes: two and a half lines of others, if there are any.
+    property <length> below: Bridge.pack.length > 0 ? min(190px, 80px * ceil(Bridge.pack.length / 4)) + 10px : 0px;
     function done() { Bridge.sticker-open = false; Theme.refocus += 1; }
     background: #000000.with-alpha(0.55);
     accessible-role: groupbox;
     accessible-label: @tr("Stiker");
-    init => { keys.focus(); }
+    init => { keys.focus(); Bridge.look-for-pack(self.m.media-id); }
     TouchArea { clicked => { root.done(); } }
     keys := FocusScope {
         capture-key-pressed(e) => {
             if e.text == Key.Escape { root.done(); return accept; }
             return reject;
         }
-        Rectangle {
+        card := Rectangle {
             width: min(360px, parent.width - 24px);
-            height: min(420px, parent.height - 24px);
+            height: min(440px + root.below, parent.height - 24px);
             border-radius: 20px;
             background: Theme.panel;
             drop-shadow-blur: 30px;
             drop-shadow-color: #00000060;
             TouchArea { }
             IconButton { x: parent.width - 46px; y: 10px; label: @tr("Tutup"); icon: "M 6 6 L 18 18 M 18 6 L 6 18"; clicked => { root.done(); } }
-            StickerView {
+            large := StickerView {
                 x: (parent.width - self.width) / 2;
-                y: 56px;
-                width: min(256px, parent.width - 48px, parent.height - 140px);
+                y: 52px;
+                width: max(96px, min(256px, parent.width - 48px, parent.height - 184px - root.below));
                 height: self.width;
-                id: root.m.media-id;
+                id: root.id;
                 side: 256;
-                sounds: root.m.sounds;
+                sounds: root.sounds;
+            }
+            VerticalLayout {
+                y: large.y + large.height + 10px;
+                x: 20px;
+                width: parent.width - 40px;
+                height: 40px;
+                alignment: center;
+                spacing: 2px;
+                if Bridge.pack-state == 1: Text { text: Bridge.pack-name; color: Theme.ink; font-size: 15px; font-weight: 600; horizontal-alignment: center; overflow: elide; }
+                if Bridge.pack-state == 1 && Bridge.pack-maker != "": Text { text: Bridge.pack-maker; color: Theme.muted; font-size: 12.5px; horizontal-alignment: center; overflow: elide; }
+                if Bridge.pack-state == 2: Text { text: @tr("Stiker ini tidak menyebut paketnya."); color: Theme.muted; font-size: 12.5px; horizontal-alignment: center; overflow: elide; }
+            }
+            // The others of its pack that came with messages.
+            if Bridge.pack.length > 0: ScrollView {
+                x: (parent.width - self.width) / 2;
+                y: large.y + large.height + 60px;
+                width: 320px;
+                height: max(0px, card.height - self.y - 72px);
+                content-width: 320px;
+                content-height: 80px * ceil(Bridge.pack.length / 4);
+                for s[i] in Bridge.pack: Rectangle {
+                    x: 80px * mod(i, 4);
+                    y: 80px * floor(i / 4);
+                    width: 80px;
+                    height: 80px;
+                    border-radius: 12px;
+                    background: s.id == root.id ? Theme.selected : tile.has-hover ? Theme.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: @tr("Stiker");
+                    accessible-action-default => { tile.clicked(); }
+                    tile := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.id = s.id;
+                            root.sounds = s.sounds;
+                            root.kept = s.saved;
+                            if s.sounds { Bridge.play-sticker(s.id); }
+                        }
+                    }
+                    StickerView { width: 68px; height: 68px; side: 80; id: s.id; sounds: s.sounds; }
+                }
             }
             HorizontalLayout {
                 y: parent.height - 62px;
@@ -1287,7 +1337,7 @@ export component StickerPeek inherits Rectangle {
                     fill: root.kept ? Theme.field : Theme.accent;
                     ink: root.kept ? Theme.ink : Theme.on-accent;
                     clicked => {
-                        Bridge.keep-sticker(root.m.media-id, !root.kept);
+                        Bridge.keep-sticker(root.id, !root.kept);
                         root.kept = !root.kept;
                     }
                 }

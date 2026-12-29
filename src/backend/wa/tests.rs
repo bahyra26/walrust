@@ -609,6 +609,116 @@ fn photo(caption: &str) -> wa::Message {
     m
 }
 
+/// The second, sharp upload of a photo, or another one that belongs to it.
+fn child_of(
+    first: wa::MessageKey,
+    kind: wa::message_association::AssociationType,
+    path: &str,
+) -> wa::Message {
+    let mut sharp = photo("");
+    let image = sharp.image_message.as_option_mut().unwrap();
+    image.direct_path = Some(path.into());
+    (image.width, image.height) = (Some(4000), Some(2250));
+    image.jpeg_thumbnail = None;
+    let mut link = wa::MessageAssociation::default();
+    link.association_type = Some(kind);
+    link.parent_message_key = MessageField::some(first);
+    let mut context = wa::MessageContextInfo::default();
+    context.message_association = MessageField::some(link);
+    let mut around = wa::message::FutureProofMessage::default();
+    around.message = MessageField::some(sharp);
+    let mut m = wa::Message::default();
+    m.associated_child_message = MessageField::some(around);
+    m.message_context_info = MessageField::some(context);
+    m
+}
+
+#[test]
+fn a_photo_in_two_qualities_is_one_message() {
+    use wa::message_association::AssociationType as A;
+    let width = |e: &Engine, i: usize| e.all(RANI)[i].media.as_ref().unwrap().width;
+    let sharp = |id: &str| child_of(key(true, None, id), A::HD_IMAGE_DUAL_UPLOAD, "/v/tajam");
+    with_engine(|e, updates| {
+        e.folder = std::env::temp_dir().join(format!("walrust-twin-{}", std::process::id()));
+        // As it usually comes; the smaller one was looked at already.
+        e.receive(inbound(RANI, ME, "", "SD", photo("pantai")));
+        let row = e.all(RANI)[0].cursor.row;
+        let first = e.store.media(row).unwrap().unwrap().source;
+        let (name, path) = media::new_file(&e.folder, "", "image/jpeg").unwrap();
+        e.fetched(row, &first, Some((name, None))).unwrap();
+        for _ in 0..2 {
+            e.receive(inbound(RANI, ME, "", "HD", sharp("SD")));
+        }
+        assert_eq!((e.all(RANI).len(), width(e, 0)), (1, 4000));
+        let stored = e.store.media(row).unwrap().unwrap();
+        let kept = (stored.file.as_str(), stored.thumbnail.as_slice());
+        assert_eq!(kept, ("", &[1, 2, 3][..]));
+        assert_eq!(e.all(RANI)[0].body, "pantai");
+        e.tick(e.purge_at, T).unwrap();
+        assert!(!path.exists());
+        // The smaller one was still on its way.
+        let (name, path) = media::new_file(&e.folder, "", "image/jpeg").unwrap();
+        e.fetched(row, &first, Some((name, None))).unwrap();
+        assert!(!path.exists());
+        assert_eq!(e.store.media(row).unwrap().unwrap().file, "");
+        std::fs::remove_dir_all(&e.folder).unwrap();
+
+        // The other way around, from somebody else: told once, with its words.
+        arrivals(updates);
+        let theirs = |id| child_of(key(true, None, id), A::HD_IMAGE_DUAL_UPLOAD, "/v/tajam");
+        e.receive(inbound(RANI, RANI, "", "HD2", theirs("SD2")));
+        e.receive(inbound(RANI, RANI, "", "SD2", photo("senja")));
+        assert_eq!(arrivals(updates).len(), 1);
+        assert_eq!((e.all(RANI).len(), width(e, 1)), (2, 4000));
+        let m = &e.all(RANI)[1];
+        assert_eq!((m.key.id.as_str(), m.body.as_str()), ("SD2", "senja"));
+        assert_eq!(e.store.unread(RANI).unwrap(), 1);
+
+        // Other codings and originals add nothing, and photos of an album are their own.
+        for (id, kind) in [("O", A::ORIGINAL_IMAGE_DUAL_UPLOAD), ("M", A::MOTION_PHOTO)] {
+            let extra = child_of(key(true, None, "SD2"), kind, "/v/lain");
+            e.receive(inbound(RANI, RANI, "", id, extra));
+        }
+        assert_eq!((e.all(RANI).len(), width(e, 1)), (2, 4000));
+        let mut album = photo("");
+        let link = child_of(key(true, None, "ALBUM"), A::MEDIA_ALBUM, "/v/album");
+        album.message_context_info = link.message_context_info;
+        e.receive(inbound(RANI, RANI, "", "A1", album));
+        assert_eq!(e.all(RANI).len(), 3);
+
+        // Deleted before the sharp one came: it stays deleted.
+        e.receive(inbound(RANI, RANI, "", "SD3", photo("")));
+        let revoke = wa::message::protocol_message::Type::REVOKE;
+        let revoke = protocol(revoke, key(false, None, "SD3"), "");
+        e.receive(inbound(RANI, RANI, "", "R", revoke));
+        e.receive(inbound(RANI, RANI, "", "HD3", theirs("SD3")));
+        let gone = &e.all(RANI)[3];
+        assert!(gone.revoked && gone.media.is_none());
+        assert_eq!(e.all(RANI).len(), 4);
+    });
+    // From the history of the phone, where the older one comes in a later part.
+    with_engine(|e, _| {
+        let old = |id: &str, m: wa::Message| {
+            let mut info = wa::WebMessageInfo::default();
+            info.key = MessageField::some(key(true, None, id));
+            info.message = MessageField::some(m);
+            info.message_timestamp = Some(T as u64);
+            let mut part = wa::Conversation::default();
+            part.id = RANI.into();
+            let mut m = wa::HistorySyncMsg::default();
+            m.message = MessageField::some(info);
+            part.messages = vec![m];
+            part
+        };
+        for part in [old("HD", sharp("SD")), old("SD", photo("pantai"))] {
+            e.ingest(|i| i.history(&part)).unwrap();
+        }
+        let m = e.all(RANI);
+        assert_eq!((m.len(), m[0].body.as_str()), (1, "pantai"));
+        assert_eq!(width(e, 0), 4000);
+    });
+}
+
 fn arrivals(updates: &Receiver<UiUpdate>) -> Vec<(String, String)> {
     let arrived = updates.try_iter().filter_map(|u| match u {
         UiUpdate::Arrived {
@@ -898,7 +1008,8 @@ fn a_file_goes_away_with_its_message() {
         let (name, path) = media::new_file(&e.folder, "", "image/jpeg").unwrap();
         e.receive(inbound(RANI, RANI, "", "P", photo("")));
         let row = e.all(RANI)[0].cursor.row;
-        e.fetched(row, Some((name, None))).unwrap();
+        let source = e.store.media(row).unwrap().unwrap().source;
+        e.fetched(row, &source, Some((name, None))).unwrap();
         assert!(path.exists());
         let revoke = protocol(
             wa::message::protocol_message::Type::REVOKE,
@@ -913,7 +1024,7 @@ fn a_file_goes_away_with_its_message() {
 
         // Deleted while the download was still running.
         let (name, path) = media::new_file(&e.folder, "", "image/jpeg").unwrap();
-        e.fetched(row, Some((name, None))).unwrap();
+        e.fetched(row, &source, Some((name, None))).unwrap();
         assert!(!path.exists());
         std::fs::remove_dir_all(&e.folder).unwrap();
 
@@ -1771,6 +1882,75 @@ fn a_version_that_is_too_old_is_looked_up_once() {
         e.input(From::Ended).unwrap();
         assert_eq!((e.end.take(), e.again_at), (None, None));
         assert!(offline(updates, Trouble::Outdated));
+    });
+}
+
+#[test]
+fn a_code_that_is_being_scanned_is_left_alone() {
+    use whatsapp_rust::types::events::{PairSuccess, PairingQrCode};
+    with_engine(|e, updates| {
+        let own = |last| Some(std::net::IpAddr::from([192, 168, 1, last]));
+        let six = Some(std::net::IpAddr::from([0xfe80, 0, 0, 0, 0, 0, 0, 1]));
+        let start = Instant::now();
+        let after = |s| start + Duration::from_secs(s);
+        let shown = |e: &mut Engine| {
+            let code = PairingQrCode::builder().code("2@test".to_string());
+            let code = code.timeout(Duration::from_secs(60)).build();
+            e.event(&Arc::new(Event::PairingQrCode(code))).unwrap();
+        };
+        (e.away_since, e.hurried) = (start, start);
+        e.look_around(after(1), [own(2), None], true);
+        shown(e);
+        updates.try_iter().for_each(drop);
+        // All codes together are shown for less than three minutes.
+        for s in (4..=180).step_by(4) {
+            e.look_around(after(s), [own(2), None], false);
+        }
+        // Another way that came later leaves the one in use as it is.
+        e.look_around(after(184), [own(2), six], false);
+        assert_eq!((e.hurried, updates.try_iter().count()), (start, 0));
+        // With another network the connection is gone, and the code with it.
+        e.look_around(after(188), [own(77), None], false);
+        assert_eq!(e.hurried, after(188));
+        assert!(!offline(updates, Trouble::Unreachable));
+        e.look_around(after(192), [None, None], false);
+        assert!(updates.try_iter().count() > 0, "that is told all the same");
+
+        // Scanned: from now on the connection matters again, but it has its time.
+        shown(e);
+        let own_id = jid(ME);
+        let linked = PairSuccess::builder()
+            .id(own_id.clone())
+            .lid(jid(ME_LID))
+            .business_name(String::new())
+            .platform("android".to_string())
+            .build();
+        e.event(&Arc::new(Event::PairSuccess(linked))).unwrap();
+        let (hurried, soon) = (e.hurried, Instant::now() + Duration::from_secs(8));
+        updates.try_iter().for_each(drop);
+        e.way_out = Some([own(2), None]);
+        e.look_around(soon, [own(2), None], false);
+        assert_eq!((e.hurried, updates.try_iter().count()), (hurried, 0));
+        e.look_around(soon + HURRY, [own(2), None], false);
+        assert!(e.hurried > hurried);
+    });
+}
+
+#[test]
+fn a_call_whose_end_never_comes_stops_ringing() {
+    with_engine(|e, updates| {
+        e.ring("c1", &jid(RANI), None, false, None).unwrap();
+        let until = e.ringing["c1"].until;
+        assert!(e.next_tick() <= until);
+        e.tick(until - Duration::from_secs(1), T).unwrap();
+        assert_eq!(e.ringing.len(), 1);
+        updates.try_iter().for_each(drop);
+        e.tick(until, T).unwrap();
+        let told: Vec<_> = updates.try_iter().collect();
+        assert!(told.contains(&UiUpdate::RingingOver("c1".into())));
+        assert!(told.iter().any(|u| matches!(u, UiUpdate::Notice { .. })));
+        assert!(e.ringing.is_empty());
+        assert_eq!(e.all(RANI)[0].kind, Kind::Call);
     });
 }
 

@@ -22,6 +22,8 @@ use whatsapp_rust::wacore::voip_control::signaling::CallPhase;
 
 /// How long the other side may take to answer.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// After this long it rings no more, also if nobody tells us: phones stop sooner.
+const RINGS_FOR: Duration = Duration::from_secs(75);
 /// How long we stay in a call that everybody else has left.
 const ALONE: Duration = Duration::from_secs(60);
 /// The library gives a question for video up after five seconds, which is little for somebody
@@ -35,6 +37,7 @@ pub struct Ringing {
     video: bool,
     /// What an answer refers to. The largest groups only tell that there is a call.
     offer: Option<Box<IncomingCall>>,
+    pub(super) until: super::Instant,
 }
 
 /// What the microphone hears, and what is to be played.
@@ -254,7 +257,12 @@ impl Engine<'_> {
                 what,
             });
         }
-        let call = Ringing { chat, video, offer };
+        let call = Ringing {
+            chat,
+            video,
+            offer,
+            until: super::Instant::now() + RINGS_FOR,
+        };
         self.ringing.insert(id.into(), call);
         Ok(())
     }
@@ -350,6 +358,15 @@ impl Engine<'_> {
         for call in std::mem::take(&mut self.ringing).into_keys() {
             (self.updates)(UiUpdate::RingingOver(call));
         }
+    }
+
+    /// For calls whose end never reached us.
+    pub(super) fn stop_long_ringing(&mut self, at: super::Instant) -> Result<()> {
+        let over = self.ringing.iter().filter(|(_, r)| at >= r.until);
+        let over: Vec<String> = over.map(|(id, _)| id.clone()).collect();
+        let began = self.server_now() - RINGS_FOR.as_secs() as i64;
+        over.iter()
+            .try_for_each(|id| self.call_over(id, true, began))
     }
 
     /// It rings no more. `missed`: nobody answered or declined it.

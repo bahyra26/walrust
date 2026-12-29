@@ -1,11 +1,13 @@
 //! The user's own stickers: saved here or on the phone, made here, and sent.
 use super::*;
-use crate::model::{Recipe, Sticker};
+use crate::model::{Pack, Recipe, Sticker};
 use crate::sticker::{self, Made, SIDE};
 use whatsapp_rust::schemas;
 
 /// How large a sticker is shown while it is made, in pixels.
 const TRIED: u32 = 240;
+/// Of one pack.
+const PACK_SHOWN: usize = 40;
 
 impl Engine<'_> {
     /// What is known is told at once; looking at new ones can take a while.
@@ -52,6 +54,29 @@ impl Engine<'_> {
             }
             Ok(found)
         })
+    }
+
+    /// Tells the pack of a sticker, with the others of it that came with messages. Only
+    /// files are asked: WhatsApp has no way to fetch the rest.
+    pub(super) fn look_for_pack(&self, row: i64, path: PathBuf, media: &Media) {
+        let (folder, own) = (self.folder.clone(), media.sticker.hash.clone());
+        let known = self.store.sticker_files().unwrap_or_default();
+        self.ask(move |_| async move {
+            let work = move || {
+                let (id, name, maker) = sticker::pack(&path)?;
+                let others = known.into_iter().filter(|(k, _)| k.hash != own);
+                let same = others.filter(|(_, file)| {
+                    sticker::pack(&folder.join(file)).is_some_and(|p| p.0 == id)
+                });
+                Some(Pack {
+                    name,
+                    maker,
+                    stickers: same.map(|(k, _)| k).take(PACK_SHOWN).collect(),
+                })
+            };
+            let pack = tokio::task::spawn_blocking(work).await.ok()?;
+            Some(From::Told(vec![UiUpdate::Pack { row, pack }]))
+        });
     }
 
     /// Those stored by earlier versions lack what tells them apart.

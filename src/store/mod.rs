@@ -701,6 +701,61 @@ impl Store {
         Ok(n == 1)
     }
 
+    /// A sharper version takes the place of a photo or video. `false` if it is the same one,
+    /// or there is none.
+    pub fn better_media(&self, key: &MessageKey, media: &Media) -> Result<bool> {
+        let Some(row) = self.row_of(key)? else {
+            return Ok(false);
+        };
+        let other = "message = ?1 AND hash = '' AND source <> ?2";
+        self.db
+            .prepare_cached(&format!(
+                "INSERT OR IGNORE INTO trash (file)
+                 SELECT file FROM media WHERE {other} AND file <> ''"
+            ))?
+            .execute(params![row, media.source])?;
+        let n = self
+            .db
+            .prepare_cached(&format!(
+                "UPDATE media SET file = '', source = ?2, mime = ?3, size = ?4, width = ?5,
+                     height = ?6, seconds = ?7,
+                     thumbnail = CASE WHEN ?8 = x'' THEN thumbnail ELSE ?8 END
+                 WHERE {other}"
+            ))?
+            .execute(params![
+                row,
+                media.source,
+                media.mime,
+                media.size as i64,
+                media.width,
+                media.height,
+                media.seconds,
+                media.thumbnail
+            ])?;
+        Ok(n == 1)
+    }
+
+    /// For a photo or video that was stored without the words below it.
+    pub fn add_caption(&self, key: &MessageKey, body: &str, mentions: &[String]) -> Result<bool> {
+        let n = self
+            .db
+            .prepare_cached(
+                "UPDATE messages SET body = ?4, mentions = ?5
+                 WHERE chat = ?1 AND sender = ?2 AND id = ?3
+                     AND body = '' AND edited = 0 AND revoked = 0 AND kind IN (?6, ?7)",
+            )?
+            .execute(params![
+                key.chat,
+                key.sender,
+                key.id,
+                body,
+                mentions.join(" "),
+                Kind::Image as i64,
+                Kind::Video as i64
+            ])?;
+        Ok(n == 1)
+    }
+
     pub fn media(&self, row: i64) -> Result<Option<Media>> {
         self.db
             .prepare_cached(
@@ -1156,6 +1211,27 @@ impl Store {
         Ok(found)
     }
 
+    /// Everybody who reacted, those with the most common emoji first and we before others.
+    pub fn reactions(&self, row: i64) -> Result<Vec<(String, Mention)>> {
+        let mut query = self.db.prepare_cached(
+            "SELECT emoji, sender FROM reactions r WHERE message = ?1
+             ORDER BY (SELECT count(*) FROM reactions o
+                       WHERE o.message = r.message AND o.emoji = r.emoji) DESC,
+                 emoji, sender <> ''",
+        )?;
+        let found = query
+            .query_map([row], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<(String, String)>>>()?;
+        let named = found.into_iter().map(|(emoji, address)| {
+            let name = match address.as_str() {
+                "" => String::new(),
+                other => self.person_name(other)?,
+            };
+            Ok((emoji, Mention { address, name }))
+        });
+        named.collect()
+    }
+
     /// Files in a chat, newest first.
     pub fn shared(&self, chat: &str) -> Result<Vec<Message>> {
         self.select(
@@ -1228,6 +1304,19 @@ impl Store {
              GROUP BY a.hash ORDER BY max(m.timestamp) DESC LIMIT 400",
             )?
             .query_map(params![STATUS, Kind::Sticker as i64, since], read_kept)?
+            .collect()
+    }
+
+    /// All stickers whose files are here, the latest first, each once and with its file.
+    pub fn sticker_files(&self) -> Result<Vec<(Kept, String)>> {
+        self.db
+            .prepare_cached(
+                "SELECT max(m.row), a.hash, a.sounds, max(a.moves), a.feel, a.file
+             FROM media a JOIN messages m ON m.row = a.message
+             WHERE a.hash <> '' AND a.file <> '' AND m.revoked = 0
+             GROUP BY a.hash ORDER BY max(m.timestamp) DESC LIMIT 1500",
+            )?
+            .query_map([], |r| Ok((read_kept(r)?, r.get(5)?)))?
             .collect()
     }
 

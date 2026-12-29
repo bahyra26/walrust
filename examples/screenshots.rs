@@ -2023,8 +2023,68 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 save_picture(&mini().expect("small window"), dir.join("621-mini.ppm"));
                 tell(UiUpdate::Call(None));
             }
-            639 => assert!(mini().is_none() && !b.get_calling()),
-            606 | 609 | 612 => {}
+            639 => {
+                assert!(mini().is_none() && !b.get_calling());
+                b.invoke_open_chat("demo-2".into());
+            }
+            // Who reacted, and the pack of a sticker.
+            640 => {
+                let rows = b.get_rows();
+                let row = rows.iter().position(|r| !r.reactions.is_empty());
+                let row = row.expect("a reaction") as i32;
+                b.invoke_react(row, "❤️".into());
+                b.invoke_open_reactions(row);
+            }
+            641 => {
+                assert!(b.get_votes_open() && b.get_votes_reactions());
+                let rows: Vec<_> = b.get_votes().iter().collect();
+                assert_eq!(rows.iter().filter(|r| r.id.is_empty()).count(), 2);
+                assert!(rows.iter().any(|r| r.own && r.name == "Kamu"));
+                save(&w, dir.join("640-reactions.ppm"));
+                b.invoke_unreact();
+            }
+            642 => {
+                // The list follows.
+                assert!(b.get_votes_open() && !b.get_votes().iter().any(|r| r.own));
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_votes_open());
+                let sticker = b.get_rows().iter().find(|r| r.media == 5).unwrap();
+                b.set_sticker_shown(sticker);
+                b.set_sticker_open(true);
+            }
+            643 => {
+                assert_eq!(b.get_pack_state(), 1);
+                assert!(!b.get_pack_name().is_empty() && b.get_pack().row_count() > 1);
+                save(&w, dir.join("641-sticker-pack.ppm"));
+                w.window().set_size(LogicalSize::new(400., 480.));
+            }
+            644 => {
+                save(&w, dir.join("642-sticker-pack-small.ppm"));
+                type_text(&w, "\u{1b}");
+                assert!(!b.get_sticker_open());
+                w.window().set_size(LogicalSize::new(1080., 720.));
+                b.set_in_front(false);
+                b.set_error("Tersimpan: C:\\Users\\Kamu\\Downloads\\WhatsApp Image.jpeg".into());
+            }
+            645 => save(&w, dir.join("643-message.ppm")),
+            // Nobody has seen it yet.
+            651 => {
+                assert_ne!(b.get_error(), "");
+                b.set_in_front(true);
+            }
+            653 => assert_ne!(b.get_error(), "", "a few seconds"),
+            659 => {
+                assert_eq!(b.get_error(), "", "it goes by itself");
+                b.set_connection(walrust::ui_bridge::ui::Connection::LoggedOut);
+                // As long as a real one.
+                tell(UiUpdate::PairingQr(format!("2@{}", "Walrus7/".repeat(28))));
+            }
+            660 => {
+                save(&w, dir.join("644-code.ppm"));
+                w.window().set_size(LogicalSize::new(400., 560.));
+            }
+            661 => save(&w, dir.join("645-code-small.ppm")),
+            606 | 609 | 612 | 646..=650 | 652 | 654..=658 => {}
             424 | 425 | 427 | 432 | 436 | 438 | 450 | 452 | 453 | 458 => {}
             _ => slint::quit_event_loop().expect("event loop is running"),
         }

@@ -167,6 +167,10 @@ struct State {
     info_members: Vec<model::Member>,
     /// Whose voters are listed.
     votes_of: Option<MessageKey>,
+    /// Whose reactions are listed, and its row.
+    reactions_of: Option<(MessageKey, i64)>,
+    /// Of the sticker that was looked at last.
+    pack: model::Pack,
     /// Whose profile photo is in the viewer.
     viewing_avatar: Option<String>,
     /// The photo in the viewer was asked for in the size it has.
@@ -219,8 +223,6 @@ struct State {
     ai_ready: bool,
     /// Our own id.
     me: String,
-    /// Names in the folder for downloads that were given out already.
-    kept_names: RefCell<std::collections::HashSet<std::path::PathBuf>>,
     /// The next photo for behind the messages was just picked.
     new_wallpaper: bool,
     /// Files to send, and what as.
@@ -536,6 +538,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         previews: HashMap::new(),
         info_members: vec![],
         votes_of: None,
+        reactions_of: None,
+        pack: Default::default(),
         viewing_avatar: None,
         viewer_sharp: false,
         faces: vec![],
@@ -568,7 +572,6 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         ringing: HashSet::new(),
         ai_ready: false,
         me: String::new(),
-        kept_names: Default::default(),
         new_wallpaper: false,
         attachments: vec![],
         filter: Default::default(),

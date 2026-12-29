@@ -66,6 +66,10 @@ pub(crate) fn handle_local(
             row: *row,
             people: store.viewers(*row)?,
         }),
+        Command::LoadReactions { row } => updates(UiUpdate::Reactions {
+            row: *row,
+            people: store.reactions(*row)?,
+        }),
         Command::LoadEmoji => updates(UiUpdate::Emoji(store.used_emoji()?)),
         Command::UseEmoji(emoji) => {
             store.use_emoji(emoji, chrono::Utc::now().timestamp_millis())?;

@@ -127,7 +127,7 @@ impl State {
     /// Everything about one chat that lies over the window.
     pub(super) fn close_pages(&mut self) {
         self.picking = None;
-        self.votes_of = None;
+        (self.votes_of, self.reactions_of) = (None, None);
         self.camera = None;
         self.show_picking();
         self.show_votes();
@@ -563,6 +563,7 @@ impl State {
 
     pub(super) fn set_focus(&mut self, focused: bool) {
         self.focused = focused;
+        self.bridge(|b| b.set_in_front(focused));
         let resting = std::mem::replace(&mut self.stickers.borrow_mut().resting, !focused);
         if resting && focused {
             // Asks for the stickers again, which starts them.
@@ -1266,7 +1267,7 @@ impl State {
         let mut dialog = rfd::AsyncFileDialog::new().set_parent(&w.window().window_handle());
         // A name that nothing in the folder for downloads has yet.
         if let Some(folder) = media::downloads() {
-            let free = media::free_name(&folder, &name, &mut HashSet::new());
+            let free = media::free_name(&folder, &name);
             name = media::file_name(&free);
             dialog = dialog.set_directory(folder);
         }
@@ -1285,13 +1286,12 @@ impl State {
         let Some(folder) = media::downloads() else {
             return self.error("Folder Unduhan tidak ditemukan.");
         };
-        // Photos of an album were often sent in the same second, and one may still be on
-        // its way to the folder when the next is asked for.
-        let mut taken = self.kept_names.borrow_mut();
         for m in messages.iter().filter(|m| m.media.is_some()) {
-            let to = media::free_name(&folder, &Self::file_name(m), &mut taken);
-            let row = m.cursor.row;
-            self.send(Command::SaveFile { row, to });
+            self.send(Command::KeepFile {
+                row: m.cursor.row,
+                folder: folder.clone(),
+                name: Self::file_name(m),
+            });
         }
     }
 

@@ -4,14 +4,17 @@ import { Glyphs } from "menu.slint";
 import { Bridge } from "bridge.slint";
 
 component QrCard inherits Rectangle {
-    width: 280px;
-    height: 280px;
+    width: 320px;
+    height: 320px;
     border-radius: 20px;
     // Always white: phone cameras need the contrast.
     background: white;
     if Bridge.has-qr && !Bridge.qr-expired: Image {
-        width: 240px;
-        height: 240px;
+        // Every square of it gets the same whole number of pixels of the screen, as large as
+        // fits, and four squares around it stay white: cameras find it by those.
+        property <length> square: max(1, floor(root.width / (1phx * (Bridge.qr.width + 8)))) * 1phx;
+        width: self.square * Bridge.qr.width;
+        height: self.width;
         source: Bridge.qr;
         image-rendering: pixelated;
         accessible-role: image;

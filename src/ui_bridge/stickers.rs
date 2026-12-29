@@ -403,6 +403,43 @@ impl State {
         self.shelf = shelf;
         self.show_shelf();
         self.show_messages();
+        self.show_pack();
+    }
+
+    /// Whose sticker the user looks at.
+    pub(super) fn look_for_pack(&mut self, row: i64) {
+        self.pack = Default::default();
+        self.show_pack();
+        self.bridge(|b| {
+            b.set_pack_of(row as i32);
+            b.set_pack_state(0);
+        });
+        self.send(Command::LoadPack { row });
+    }
+
+    pub(super) fn pack_found(&mut self, row: i64, pack: Option<model::Pack>) {
+        let mut wanted = false;
+        self.bridge(|b| {
+            wanted = b.get_pack_of() == row as i32;
+            if wanted {
+                b.set_pack_state(if pack.is_some() { 1 } else { 2 });
+            }
+        });
+        if wanted {
+            self.pack = pack.unwrap_or_default();
+            self.show_pack();
+        }
+    }
+
+    fn show_pack(&self) {
+        let rows: Vec<_> = (self.pack.stickers.iter())
+            .map(|k| self.sticker_row(k))
+            .collect();
+        self.bridge(|b| {
+            b.set_pack_name(self.pack.name.as_str().into());
+            b.set_pack_maker(self.pack.maker.as_str().into());
+            replace(b.get_pack(), rows, |m| b.set_pack(m));
+        });
     }
 
     fn sticker_row(&self, k: &Kept) -> ui::StickerRow {

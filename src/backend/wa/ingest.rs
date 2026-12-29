@@ -34,6 +34,8 @@ pub struct Effects {
     /// Hidden ids whose phone number is not known yet.
     pub unknown_lids: BTreeSet<String>,
     pub unnamed_groups: BTreeSet<String>,
+    /// Known photos and videos whose sharper version came.
+    pub better: Vec<MessageKey>,
     /// New messages from others that arrived just now.
     pub arrived: Vec<MessageKey>,
     /// The same, but sent while we were away.
@@ -51,8 +53,47 @@ pub fn supported(chat: &Jid) -> bool {
     people.contains(&chat.server) || is_status(chat)
 }
 
+/// Phones send some photos and videos more than once, each time as a message of its own.
+#[derive(Debug, PartialEq)]
+enum Twin<'a> {
+    /// The sharp version of the message with this id.
+    Better(&'a str),
+    /// Another coding, the unchanged original, or the moment around a photo.
+    Other,
+}
+
+fn twin(message: &wa::Message) -> Option<Twin<'_>> {
+    use wa::message_association::AssociationType as A;
+    let own = message.device_sent_message.as_option();
+    let own = own.and_then(|m| m.message.as_option()).unwrap_or(message);
+    let lasting = own.ephemeral_message.as_option();
+    let lasting = lasting.and_then(|m| m.message.as_option()).unwrap_or(own);
+    let places = [message, own, lasting, message.get_base_message()];
+    let mut linked = places.into_iter().filter_map(|m| {
+        let context = m.message_context_info.as_option()?;
+        context.message_association.as_option()
+    });
+    let link = linked.next()?;
+    match link.association_type? {
+        A::HD_IMAGE_DUAL_UPLOAD | A::HD_VIDEO_DUAL_UPLOAD => {
+            let first = link.parent_message_key.as_option()?.id.as_deref()?;
+            (!first.is_empty()).then_some(Twin::Better(first))
+        }
+        A::MOTION_PHOTO
+        | A::HEVC_VIDEO_DUAL_UPLOAD
+        | A::AV1_VIDEO_DUAL_UPLOAD
+        | A::STREAMED_HD_VIDEO_DUAL_UPLOAD
+        | A::ORIGINAL_VIDEO_DUAL_UPLOAD
+        | A::ORIGINAL_IMAGE_DUAL_UPLOAD => Some(Twin::Other),
+        _ => None,
+    }
+}
+
 /// What a post of a channel is; `None` if there is nothing to show.
 pub fn told(message: &wa::Message) -> Option<(Kind, String)> {
+    if twin(message).is_some() {
+        return None;
+    }
     match content(message) {
         Content::New { kind, body, .. } => Some((kind, body)),
         _ => None,
@@ -321,6 +362,14 @@ impl Ingest<'_> {
             self.link(&source.chat, alt)?;
         }
         let origin = self.origin(source)?;
+        let sent_as = m.info.id.as_str();
+        let first = self.twin(&origin.chat, &origin.sender, sent_as, &m.message)?;
+        if m.info.is_offline {
+            self.effects.better.clear();
+        }
+        let Some(message_id) = first else {
+            return Ok(());
+        };
         // Businesses have a verified name instead of one they chose in the app.
         let verified = m
             .info
@@ -363,9 +412,9 @@ impl Ingest<'_> {
         let key = MessageKey {
             chat: origin.chat.clone(),
             sender: origin.sender.clone(),
-            id: m.info.id.to_string(),
+            id: message_id.into(),
         };
-        self.apply(origin, &m.info.id, timestamp, content, expires_at, media)?;
+        self.apply(origin, message_id, timestamp, content, expires_at, media)?;
         self.poll(&key, &m.message, None)?;
         self.preview(&key, &m.message)?;
         if status {
@@ -383,6 +432,62 @@ impl Ingest<'_> {
             self.effects.reacted.truncate(reacted);
         }
         Ok(())
+    }
+
+    /// The id under which a message is stored; `None` if that is done, or it adds nothing.
+    /// What was sent twice is one message here, whichever comes first.
+    fn twin<'m>(
+        &mut self,
+        chat: &str,
+        sender: &str,
+        id: &'m str,
+        m: &'m wa::Message,
+    ) -> Result<Option<&'m str>> {
+        let key = |id: &str| MessageKey {
+            chat: chat.into(),
+            sender: sender.into(),
+            id: id.into(),
+        };
+        let first = match twin(m) {
+            None => {
+                // The sharp version may have come before it, without what is written below it.
+                if let Content::New {
+                    kind: Kind::Image | Kind::Video,
+                    body,
+                    context,
+                } = content(m)
+                    && !body.is_empty()
+                    && self
+                        .store
+                        .add_caption(&key(id), &body, &mentioned(context))?
+                {
+                    self.effects.changed.insert(chat.into());
+                }
+                return Ok(Some(id));
+            }
+            Some(Twin::Better(first)) => Some(first),
+            Some(Twin::Other) => None,
+        };
+        // It could not be read at first, or an earlier version showed it on its own.
+        if self.store.delete_message(&key(id))? {
+            self.effects.changed.insert(chat.into());
+        }
+        let Some(first) = first else {
+            return Ok(None);
+        };
+        let known = self.store.message(&key(first))?;
+        if known.is_none_or(|known| known.kind == Kind::Waiting && !known.revoked) {
+            return Ok(Some(first));
+        }
+        let media = files::describe(m.get_base_message()).filter(|_| !m.is_view_once());
+        if let Some(media) = media
+            && (self.store.better_media(&key(first), &media)?
+                || self.store.add_media(&key(first), &media)?)
+        {
+            self.effects.changed.insert(chat.into());
+            self.effects.better.push(key(first));
+        }
+        Ok(None)
     }
 
     /// What a status in words is written on.
@@ -709,6 +814,17 @@ impl Ingest<'_> {
         {
             self.store.set_push_name(&sender, name)?;
         }
+        let message_id = match m.message.as_option() {
+            Some(message) => match self.twin(chat, &sender, message_id, message)? {
+                Some(id) => id,
+                None => {
+                    // Old files are only downloaded when they are looked at.
+                    self.effects.better.clear();
+                    return Ok(());
+                }
+            },
+            None => message_id,
+        };
         let timestamp = m.message_timestamp.unwrap_or(0) as i64;
         let status = chat == STATUS;
         let key = MessageKey {

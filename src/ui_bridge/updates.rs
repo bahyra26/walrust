@@ -541,6 +541,8 @@ impl State {
                 self.bridge(|b| b.set_story_audience(told.into()));
             }
             UiUpdate::Viewers { row, people } => self.show_viewers(row, people),
+            UiUpdate::Reactions { row, people } => self.show_reactions(row, &people),
+            UiUpdate::Pack { row, pack } => self.pack_found(row, pack),
             UiUpdate::StatusFiles(files) => self.add_story_files(files),
             UiUpdate::StatusPreview(file, picture) => self.show_preview(&file, picture.as_ref()),
             UiUpdate::Notice {
@@ -811,6 +813,7 @@ impl State {
         if self.votes_of.is_some() {
             self.show_votes();
         }
+        self.load_reactions();
     }
 
     /// Whether the panel lists this one.
@@ -896,8 +899,10 @@ pub(super) fn merge_newest(messages: &mut Vec<Message>, since: Option<Cursor>, p
     messages.extend(page);
 }
 
+/// One pixel for each square. A screen has neither dirt nor tears, so the squares are as few,
+/// and as large, as they can be.
 pub(super) fn qr_image(code: &str) -> Result<Image, qrcode::types::QrError> {
-    let qr = qrcode::QrCode::new(code)?;
+    let qr = qrcode::QrCode::with_error_correction_level(code, qrcode::EcLevel::L)?;
     let width = qr.width() as u32;
     let mut pixels = SharedPixelBuffer::<Rgb8Pixel>::new(width, width);
     for (pixel, color) in pixels.make_mut_slice().iter_mut().zip(qr.to_colors()) {
