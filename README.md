@@ -107,7 +107,7 @@ Most of these were tested with made-up chats only. Messages, history and sign-in
 
 **Experimental, never tried with a real account yet:** stickers with sound (older WhatsApp versions may not show them), taking a photo with the camera, creating communities and events, sending places, previews on links you send, voice and video calls with one person (use headphones, there is no echo cancellation), Meta AI, and saving contacts to your phone. Group calls ring, but have to be answered on the phone.
 
-The new things in 0.7.2 were tested with made-up chats only as well, and so were reconnecting and locked chats on the phone side.
+Of the new things in 0.7.2, changing accounts has been tried with real ones. The rest was tested with made-up chats only, and so were reconnecting and locked chats on the phone side.
 
 **Not supported:** group calls (being worked on), several accounts connected at the same time, live locations, separate chat windows and `whatsapp:` links. Messages Walrust cannot show say to open them on your phone, and so do photos, videos and voice messages that can be viewed only once: their content is never kept here.
 
@@ -235,6 +235,15 @@ Walrust is open so that anybody can read it, fix it and make it better. **You do
 | Spot things that bother you | [Report a bug or suggest something](https://github.com/bahyra26/walrust/issues/new/choose) |
 
 Fork the repository, change something, and open a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) shows how, step by step, in English; questions in Indonesian are just as welcome.
+
+### Contributors
+
+| Who | What |
+|---|---|
+| [bahyra26](https://github.com/bahyra26) | Started Walrust and looks after it |
+| [cakadi190](https://github.com/cakadi190) | The Linux port and its packages, several accounts, a new look for sign-in and settings, and security fixes ([#2](https://github.com/bahyra26/walrust/pull/2)) |
+
+Is your pull request merged? Then add yourself here.
 
 ## Licence
 
