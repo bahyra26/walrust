@@ -1999,6 +1999,20 @@ impl Store {
         Ok(true)
     }
 
+    /// The reaction of this sender; empty without one.
+    pub fn reaction(&self, target: &MessageKey, sender: &str) -> Result<String> {
+        let found = self
+            .db
+            .query_row(
+                "SELECT emoji FROM reactions WHERE sender = ?4 AND message =
+                     (SELECT row FROM messages WHERE chat = ?1 AND sender = ?2 AND id = ?3)",
+                params![target.chat, target.sender, target.id, sender],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found.unwrap_or_default())
+    }
+
     /// When the newest message in the chat was sent; 0 without messages.
     pub fn newest(&self, chat: &str) -> Result<i64> {
         self.db

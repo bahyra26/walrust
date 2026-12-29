@@ -369,6 +369,12 @@ pub(crate) enum From {
     Messages(Vec<InboundMessage>, oneshot::Sender<bool>),
     Event(Arc<Event>),
     SendFailed(String),
+    /// A reaction that was shown already could not be sent.
+    Unreacted {
+        target: MessageKey,
+        sent: String,
+        before: String,
+    },
     Changed(MessageKey, Change),
     ReadsSent(String, u32),
     Problem(String),
@@ -1215,6 +1221,19 @@ impl<'a> Engine<'a> {
                     self.changed
                         .extend(self.store.set_status(&id, Status::Failed)?);
                 }
+            }
+            From::Unreacted {
+                target,
+                sent,
+                before,
+            } => {
+                // Not if another one was picked meanwhile.
+                if self.store.reaction(&target, "")? == sent
+                    && self.store.react(&target, "", &before)?
+                {
+                    self.changed.insert(target.chat);
+                }
+                self.error("Reaksi gagal dikirim. Coba lagi.");
             }
             From::Changed(target, change) => {
                 let changed = match &change {
@@ -3144,12 +3163,22 @@ impl<'a> Engine<'a> {
             false => None,
         };
         if let Ok(chat) = target.chat.parse() {
+            // A reaction shows at once: the answer can take long, behind an upload even
+            // very long. It is put back if it is not sent.
+            let mut before = None;
+            if let Change::React(emoji) = &change {
+                before = Some(self.store.reaction(&target, "")?);
+                if self.store.react(&target, "", emoji)? {
+                    self.changed.insert(target.chat.clone());
+                }
+            }
             self.job(Job::Change {
                 chat,
                 author: m.address.parse().ok().filter(|_| !target.from_me()),
                 target,
                 change,
                 media,
+                before,
             });
         }
         Ok(())
