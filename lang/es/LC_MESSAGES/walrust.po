@@ -3105,3 +3105,6 @@ msgstr "Elige un chat para enviar el archivo."
 
 msgid "Lepas, lalu pilih chatnya"
 msgstr "Suelta y elige el chat"
+
+msgid "Klik untuk menelepon balik"
+msgstr "Haz clic para devolver la llamada"

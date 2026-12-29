@@ -421,8 +421,8 @@ export component Bubble inherits Rectangle {
     // Photos and videos reach almost to the edge, and the words below are as wide as they are.
     out property <bool> framed: m.media == 1 || m.media == 2 || m.media == 3 || m.media == 6 || m.media == 7;
     property <length> most: root.framed ? root.media-w - 18px : root.max-text;
-    property <length> media-w: m.media == 2 ? min(330px, max-text + 18px) : root.framed ? min(m.media-width * 1px, max-text + 18px) : pictured ? min(m.media-width * 1px, max-text) : m.media == 4 ? min(270px, max-text) : 0px;
-    property <length> media-h: m.media == 4 ? 48px : pictured ? media-w * (m.media-height / m.media-width) : m.media == 2 ? 41px + m.file-lines * 19px : 0px;
+    property <length> media-w: m.media == 2 ? min(330px, max-text + 18px) : root.framed ? min(m.media-width * 1px, max-text + 18px) : pictured ? min(m.media-width * 1px, max-text) : m.media == 4 ? min(270px, max-text) : m.media == 8 ? min(300px, max-text) : 0px;
+    property <length> media-h: m.media == 8 ? 52px : m.media == 4 ? 48px : pictured ? media-w * (m.media-height / m.media-width) : m.media == 2 ? 41px + m.file-lines * 19px : 0px;
     property <length> media-x: root.framed ? 3px : 12px;
     property <length> above: root.author-h + root.quote-h;
     property <length> media-y: root.framed && root.above == 0px ? 3px : root.top + root.above + 1px;
@@ -604,6 +604,36 @@ export component Bubble inherits Rectangle {
         height: root.media-h;
         m: root.m;
     }
+    if m.media == 8: missed := TouchArea {
+        property <bool> back: Bridge.can-call && (m.sounds ? Bridge.settings.video-calls : Bridge.settings.voice-calls);
+        x: root.media-x;
+        y: root.media-y;
+        width: root.content-width;
+        height: root.media-h;
+        enabled: self.back;
+        mouse-cursor: self.back ? pointer : default;
+        accessible-role: button;
+        accessible-label: m.file-name;
+        accessible-action-default => { self.clicked(); }
+        clicked => { Bridge.start-call(Bridge.current-id, m.sounds); }
+        Rectangle {
+            x: 0px;
+            y: 5px;
+            width: 42px;
+            height: 42px;
+            border-radius: 21px;
+            background: Theme.ink.with-alpha(missed.has-hover ? 0.14 : 0.08);
+            Icon { width: 21px; height: 21px; stroke: Theme.danger; commands: m.sounds ? Glyphs.film : Glyphs.phone; }
+        }
+        VerticalLayout {
+            x: 52px;
+            width: parent.width - 52px;
+            alignment: center;
+            spacing: 2px;
+            Text { text: m.file-name; color: Theme.ink; font-size: 14.5px * root.zoom; font-weight: 600; overflow: elide; }
+            if missed.back: Text { text: @tr("Klik untuk menelepon balik"); color: Theme.muted; font-size: 12.5px * root.zoom; overflow: elide; }
+        }
+    }
     if m.media == 2: Document {
         x: root.media-x;
         y: root.media-y;
@@ -716,8 +746,8 @@ component MessageItem inherits Rectangle {
             { label: @tr("Salin gambar"), action: "copy-image", icon: Glyphs.copy, hidden: m.media != 1 && (m.media != 7 || root.photo == 0) },
             { label: @tr("Kirim ulang"), action: "retry", icon: Glyphs.again, hidden: !m.mine || m.status >= 0 },
             { label: @tr("Buka"), action: "open", icon: Glyphs.open, hidden: m.media != 2 && m.media != 3 },
-            { label: m.media == 7 ? @tr("Simpan semua ke Unduhan") : @tr("Simpan ke Unduhan"), action: "keep-file", icon: Glyphs.save, hidden: m.media == 0 || m.media == 5 || m.media == 6 },
-            { label: @tr("Simpan sebagai…"), action: "save", icon: Glyphs.save, hidden: m.media == 0 || m.media == 6 || m.media == 7 },
+            { label: m.media == 7 ? @tr("Simpan semua ke Unduhan") : @tr("Simpan ke Unduhan"), action: "keep-file", icon: Glyphs.save, hidden: m.media == 0 || m.media == 5 || m.media == 6 || m.media == 8 },
+            { label: @tr("Simpan sebagai…"), action: "save", icon: Glyphs.save, hidden: m.media == 0 || m.media == 6 || m.media == 7 || m.media == 8 },
             { label: @tr("Tampilkan satu per satu"), action: "unfold", icon: Glyphs.open, hidden: m.media != 7 },
             { label: m.kept ? @tr("Hapus dari stikerku") : @tr("Simpan stiker"), action: "keep", icon: Glyphs.star, hidden: m.media != 5 },
             { label: @tr("Edit"), action: "edit", icon: Glyphs.edit, hidden: !m.can-edit },

@@ -3105,3 +3105,6 @@ msgstr "Choose a chat to send the file."
 
 msgid "Lepas, lalu pilih chatnya"
 msgstr "Drop, then choose the chat"
+
+msgid "Klik untuk menelepon balik"
+msgstr "Click to call back"
