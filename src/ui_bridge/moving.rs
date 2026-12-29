@@ -3,6 +3,7 @@
 use super::*;
 use crate::accounts;
 use crate::model::Look;
+use crate::say;
 use slint::winit_030::winit::{dpi::PhysicalSize, window::Window};
 use std::io::{BufRead, Write};
 use std::process::{Child, Stdio};

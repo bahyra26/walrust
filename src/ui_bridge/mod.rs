@@ -2,7 +2,6 @@
 //! update callback, which only queues and wakes it.
 use crate::backend::Backend;
 use crate::model::{self, Chat, Command, Cursor, Mention, Message, MessageKey, UiUpdate};
-use crate::say;
 use crate::toast::Toasts;
 use crate::voice::{Player, Recorder};
 use crate::{media, view};
@@ -420,7 +419,10 @@ impl State {
                 },
             ];
             for account in accounts.iter().filter(|a| !a.current) {
-                let label = say!("Pakai {name}", name = account.name);
+                let label = match account.name.is_empty() {
+                    true => crate::lang::t("Belum ditautkan").to_string(),
+                    false => account.name.clone(),
+                };
                 let action = format!("switch:{}", account.id);
                 menu.push(ui::MenuRow {
                     photo: face(&account.photo),

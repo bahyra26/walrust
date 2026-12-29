@@ -2743,9 +2743,6 @@ msgstr "Add account"
 msgid "Akun tidak bisa diganti: {e}"
 msgstr "The account could not be changed: {e}"
 
-msgid "Pakai {name}"
-msgstr "Use {name}"
-
 msgid "Berlaku sekitar 3 menit. Jangan berikan kode ini ke siapa pun."
 msgstr "Valid for about 3 minutes. Never give this code to anyone."
 
