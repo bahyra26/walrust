@@ -211,6 +211,7 @@ What differs from Windows:
 
 - Chats are in `~/.local/share/Walrust`, readable only by you. Their key is in your keyring. Without a keyring it is in `~/.config/walrust/master.key`, so a copy of your whole home folder can then read the chats.
 - Walrust does not update itself: install the newer .deb or AppImage.
+- For another sound for new messages, put your own file in `~/.local/share/Walrust`, named `notification.ogg`, `.mp3`, `.m4a` or `.wav`.
 - Video calls use [OpenH264](https://github.com/cisco/openh264), compiled from source. Cisco's patent licence covers only the binaries Cisco ships, which matters if you hand packages to others.
 - The tray icon on GNOME needs the AppIndicator extension, which Ubuntu has turned on.
 
