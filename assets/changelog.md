@@ -19,6 +19,7 @@ Most of this version is the work of [cakadi190](https://github.com/cakadi190). T
 - **Calls sound smoother** when the network is uneven. "Reduce echo", under Settings, Calls, turns your microphone down while the other side speaks. It is off unless you want it.
 - A reaction shows at once, and goes back if it could not be sent.
 - A chat begins at the first new message, also after you were away.
+- Chinese characters are no longer left out in chats when the Japanese font of Windows lacks them.
 - The settings are tidier, and the tray menu lists your accounts.
 - Linux: Walrust tells you about a newer version, and takes a message sound of your own.
 
