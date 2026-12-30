@@ -7,7 +7,7 @@ Messages, history and signing in have been used with a real account. Most of the
 ## Chats
 
 - Private and group chats, with the history from your phone
-- Reply, react, mention, forward, edit and delete for everyone
+- Reply, react, mention, forward, edit and delete for everyone. Click the reactions of a message to see who gave them
 - Photos, videos, voice messages, contacts and documents; paste or drop files into a chat, or onto the window and then choose the chat. Captions can be edited. Several photos sent together are one album
 - **Bold**, *italic*, ~~struck~~ and `code`, quotes and lists. A list goes on by itself while you write
 - Link previews with picture, title and description, for links you get and links you send *(experimental)*
@@ -46,9 +46,9 @@ What they cannot do: a voice call cannot become a video call when there are seve
 ## Photos, films and stickers
 
 - Photos, videos and PDF files open inside Walrust. Other documents, such as Word or Excel files, open in the program you have for them
-- Slide from one photo to the next, save any file where you like, or straight to Downloads
+- Slide from one photo to the next, save any file where you like, or straight to Downloads. The same file is not saved there twice
 - Take a photo with your camera and send it *(experimental)*
-- Stickers, still or moving. Save the ones you like, or make your own from a photo, GIF or video. Stickers with sound are *experimental*: older WhatsApp versions may not show them
+- Stickers, still or moving. Click one to see it large, with its pack and the others of it you got. Save the ones you like, or make your own from a photo, GIF or video. Stickers with sound are *experimental*: older WhatsApp versions may not show them
 
 ## Status and channels
 

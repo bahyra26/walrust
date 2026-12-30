@@ -9,9 +9,19 @@
 
 Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, counting every child process. The account has about 100,000 messages, and Walrust had been opened 11 minutes before, used, and then left alone for a few minutes. Your numbers will differ.
 
-With the sample chats of `--demo`, 0.8.0 uses 12.2 MB, about the same as 0.7.2 with 12.1 MB (private memory, median of 3 starts side by side, 29 December 2026).
+With the sample chats of `--demo`, on the same PC on 30 December 2026:
 
-**In a group video call** only the people you see are drawn. With 31 people sending and nine of them on the page, Walrust took about 60 MB and 5% of the processor (the same PC, `--demo`, made-up pictures of 640 × 480, 15 a second). A few seconds after hanging up it was back at 15 MB. Measure it with `cargo run --release --example crowd -- 9 20 window`.
+| | 0.8.0 | 0.8.1 |
+|---|---:|---:|
+| Window there after | 0.47 s | 0.43 s |
+| At rest, private memory | 12.2 MB | 12.3 MB |
+| At rest, CPU | 0% | 0% |
+
+Median of 3 starts, taking turns: `bench\start.ps1`.
+
+**It does not keep growing.** The same things were done 19 times over: open eight chats, scroll back, look at photos and stickers, search, open the settings, start a call. After each round, with everything closed, Walrust had 21.6 MB (committed), in the first rounds as in the last. The most it took in between was 72 MB. Measure it with `bench\laps.ps1`.
+
+**In a group video call** only the people you see are drawn. With 31 people sending and nine of them on the page, Walrust took about 60 MB and 6% of the processor (the same PC, `--demo`, made-up pictures of 640 × 480, 15 a second). A few seconds after hanging up it was back at 17 MB. Measure it with `cargo run --release --example crowd -- 9 20 window`.
 
 **In use it takes more:** 108 to 138 MB (committed) with the same account while chats, photos and stickers were being opened. Pictures are kept for a while so that scrolling stays smooth. One minute after you leave the window most of that goes back to Windows: in this test it fell from 122 to 39 MB.
 
