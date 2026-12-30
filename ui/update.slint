@@ -68,9 +68,9 @@ export component UpdatePage inherits Rectangle {
                             y: 12px;
                             width: parent.width - 16px;
                             height: parent.height - 24px;
-                            viewport-width: self.width - 12px;
-                            viewport-height: notes.preferred-height;
-                            notes := Text { width: parent.viewport-width; text: Bridge.update-notes; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                            content-width: self.width - 12px;
+                            content-height: notes.preferred-height;
+                            notes := Text { width: parent.content-width; text: Bridge.update-notes; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
                         }
                     }
                     HorizontalLayout {

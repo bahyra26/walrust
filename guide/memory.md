@@ -11,19 +11,19 @@ Median of 6 readings on one PC (Ryzen 7 170, 24 GB RAM) on 27 December 2026, cou
 
 With the sample chats of `--demo`, on the same PC on 30 December 2026:
 
-| | 0.8.0 | 0.8.1 |
-|---|---:|---:|
-| Window there after | 0.47 s | 0.43 s |
-| At rest, private memory | 12.2 MB | 12.3 MB |
-| At rest, CPU | 0% | 0% |
-| At most while in use, committed | 70 MB | 72 MB |
-| Everything closed again, committed | 21.3 MB | 21.6 MB |
+| | 0.8.0 | 0.8.1 | 0.9.0 |
+|---|---:|---:|---:|
+| Window there after | 0.47 s | 0.43 s | 0.51 s |
+| At rest, private memory | 12.2 MB | 12.3 MB | 12.3 MB |
+| At rest, CPU | 0% | 0% | 0% |
+| At most while in use, committed | 70 MB | 72 MB | 73 MB |
+| Everything closed again, committed | 21.3 MB | 21.6 MB | 22.5 MB |
 
-The first three are the median of 3 starts, taking turns: `bench\start.ps1`. The others are from the test below.
+The first three are the median of 3 starts, taking turns: `bench\start.ps1`. 0.9.0 had a round of its own next to 0.8.1, whose window took 0.56 s that time. The others are from the test below.
 
 **It does not keep growing.** The same things were done 19 times over: open eight chats, scroll back, look at photos and stickers, search, open the settings, start a call. After each round, with everything closed, Walrust had as much memory as after the first ones. Measure it with `bench\laps.ps1`.
 
-**In a group video call** only the people you see are drawn. With 31 people sending and nine of them on the page, Walrust took about 60 MB and 6% of the processor (the same PC, `--demo`, made-up pictures of 640 × 480, 15 a second). A few seconds after hanging up it was back at 17 MB. Measure it with `cargo run --release --example crowd -- 9 20 window`.
+**In a group video call** only the people you see are drawn. With 31 people sending and nine of them on the page, Walrust 0.8.1 and 0.9.0 both took about 60 MB and 6 to 7% of the processor (the same PC, `--demo`, made-up pictures of 640 × 480, 15 a second). A few seconds after hanging up it was back at 17 MB. Measure it with `cargo run --release --example crowd -- 9 20 window`.
 
 **In use it takes more:** 108 to 138 MB (committed) with the same account while chats, photos and stickers were being opened. Pictures are kept for a while so that scrolling stays smooth. One minute after you leave the window most of that goes back to Windows: in this test it fell from 122 to 39 MB.
 
@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 |---|---|---|
 | Idle RAM | 38.0 MB on Windows 11 (private memory) | about 200 MB on Linux (PSS) |
 | Runs on | Windows, Linux (new) | Windows, macOS, Linux |
-| Windows download (zip) | 22.7 MB | 34.8 MB |
+| Windows download (zip) | 23.0 MB | 34.8 MB |
 | Graphics card | not needed | OpenGL 2.1 |
 | Post status, create communities | yes, communities are experimental | not yet |
 | Voice and video calls | yes, experimental | yes, groups are experimental |
