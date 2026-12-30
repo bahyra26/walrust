@@ -1187,9 +1187,7 @@ pub fn message_rows<Tz: TimeZone>(
             },
             // Of a call: it was one with video. What is stored are only the words.
             sounds: match m.kind {
-                Kind::Call => {
-                    text.to_lowercase().contains("video") || text.to_lowercase().contains("vídeo")
-                }
+                Kind::Call => tells_of_video(&text),
                 _ => media.is_some_and(|f| f.sounds),
             },
             kept: media.is_some_and(|f| marks.kept.contains(&f.hash)),
@@ -1397,6 +1395,12 @@ fn to_markdown(text: &str, mentions: &[Mention]) -> Option<String> {
         formatted |= inline(line, &mut out, true, mentions);
     }
     formatted.then_some(out)
+}
+
+/// Whether a missed call was one with video. It was told in the language of that time.
+pub(crate) fn tells_of_video(call: &str) -> bool {
+    let call = call.to_lowercase();
+    ["video", "vídeo", "視訊"].iter().any(|v| call.contains(v))
 }
 
 /// The `- `, `* ` or `12. ` a list line begins with, and what follows.

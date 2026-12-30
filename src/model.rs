@@ -924,6 +924,8 @@ pub struct Settings {
     pub video_calls: bool,
     /// A video call goes on in a small window while this one is away.
     pub mini: bool,
+    /// The microphone is turned down while the other side speaks.
+    pub less_echo: bool,
 }
 
 /// What makes two accounts look alike: theme, colour, language, font, size of the texts and
@@ -1040,6 +1042,7 @@ impl Default for Settings {
             voice_calls: true,
             video_calls: true,
             mini: true,
+            less_echo: false,
         }
     }
 }

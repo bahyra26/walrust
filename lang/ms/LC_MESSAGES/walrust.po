@@ -595,6 +595,9 @@ msgstr "Dilihat"
 msgid "Dilihat "
 msgstr "Dilihat oleh "
 
+msgid "Diterjemahkan mesin dan belum diperiksa. Ada yang janggal? Kabari kami di GitHub."
+msgstr "Diterjemah oleh mesin dan belum disemak. Ada yang janggal? Beritahu kami di GitHub."
+
 msgid "Diteruskan"
 msgstr "Dimajukan"
 
@@ -1270,6 +1273,9 @@ msgstr "Kunci aplikasi"
 msgid "Kunci enkripsi tidak bisa disimpan: {e}"
 msgstr "Kunci penyulitan tidak dapat disimpan: {e}"
 
+msgid "Kurangi gema"
+msgstr "Kurangkan gema"
+
 msgid "Lampirkan"
 msgstr "Lampirkan"
 
@@ -1338,6 +1344,9 @@ msgstr "Lihat semua"
 
 msgid "Lihat semua ({} lagi)"
 msgstr "Lihat semua ({} lagi)"
+
+msgid "Lihat siapa yang memberi reaksi"
+msgstr "Lihat siapa yang memberi reaksi"
 
 msgid "Lihat suara"
 msgstr "Lihat undian"
@@ -1485,6 +1494,9 @@ msgstr "Mikrofon"
 
 msgid "Mikrofon hanya menyala saat kamu merekam pesan suara atau menelepon."
 msgstr "Mikrofon hanya dihidupkan semasa anda merakam mesej suara atau dalam panggilan."
+
+msgid "Mikrofonmu dikecilkan selama lawan bicara bersuara. Nyalakan kalau dia mendengar suaranya sendiri."
+msgstr "Mikrofon anda diperlahankan semasa pihak satu lagi bercakap. Hidupkan jika dia mendengar suaranya sendiri."
 
 msgid "Minggu"
 msgstr "Ahad"
@@ -1915,6 +1927,9 @@ msgstr "Ringkasan sembang"
 msgid "Rayakan"
 msgstr "Raikan"
 
+msgid "Reaksi"
+msgstr "Reaksi"
+
 msgid "Reaksi gagal dikirim. Coba lagi."
 msgstr "Reaksi tidak dapat dihantar. Cuba lagi."
 
@@ -2125,6 +2140,9 @@ msgstr "Pelekat tidak\ndapat dimuatkan"
 msgid "Stiker bersuara, putar"
 msgstr "Pelekat berbunyi, main"
 
+msgid "Stiker ini tidak menyebut paketnya."
+msgstr "Pelekat ini tidak menyatakan pakejnya."
+
 msgid "Stiker tidak bisa dibuat."
 msgstr "Pelekat tidak dapat dibuat."
 
@@ -2154,6 +2172,9 @@ msgstr "Audio, video dan dokumen dimuat turun apabila mesej diterima, sehingga 6
 
 msgid "Suaramu belum terkirim. Coba lagi."
 msgstr "Undi anda tidak dapat dihantar. Cuba lagi."
+
+msgid "Sudah tersimpan: {to}"
+msgstr "Sudah disimpan: {to}"
 
 msgid "Sunda"
 msgstr "Sunda"

@@ -20,13 +20,6 @@ component QrCard inherits Rectangle {
         accessible-role: image;
         accessible-label: @tr("Kode QR untuk menautkan perangkat");
     }
-    if Bridge.has-qr && !Bridge.qr-expired: Rectangle {
-        width: 58px;
-        height: 58px;
-        border-radius: 14px;
-        background: white;
-        Logo { width: 48px; height: 48px; }
-    }
     if Bridge.qr-expired: VerticalLayout {
         alignment: center;
         spacing: 14px;

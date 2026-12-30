@@ -100,6 +100,11 @@ pub fn start(root: PathBuf) -> PathBuf {
     folder(root, current(root))
 }
 
+/// The folder of Walrust, for what belongs to no account.
+pub fn root() -> Option<&'static Path> {
+    ROOT.get().map(PathBuf::as_path)
+}
+
 fn folder(root: &Path, id: u32) -> PathBuf {
     match id {
         0 => root.to_owned(),

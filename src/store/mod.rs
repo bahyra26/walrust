@@ -917,6 +917,7 @@ impl Store {
                 "voice_calls" => found.voice_calls = value != 0,
                 "video_calls" => found.video_calls = value != 0,
                 "mini" => found.mini = value != 0,
+                "less_echo" => found.less_echo = value != 0,
                 "font" => found.font = value as i32,
                 "text_size" => found.text_size = value.clamp(80, 160) as u32,
                 _ => {}
@@ -937,7 +938,7 @@ impl Store {
              ('auto_photos', ?25), ('auto_audio', ?26), ('auto_videos', ?27),
              ('auto_documents', ?28), ('peek', ?29), ('mic', ?30), ('speaker', ?31),
              ('webcam', ?32), ('voice_calls', ?33), ('video_calls', ?34), ('mini', ?35),
-             ('sound', ?36)",
+             ('sound', ?36), ('less_echo', ?37)",
             params![
                 s.theme as i64,
                 s.notify,
@@ -974,7 +975,8 @@ impl Store {
                 s.voice_calls,
                 s.video_calls,
                 s.mini,
-                s.sound
+                s.sound,
+                s.less_echo
             ],
         )?;
         Ok(())

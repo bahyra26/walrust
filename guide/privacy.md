@@ -5,6 +5,7 @@
 - Walrust connects from your PC straight to WhatsApp. There is no Walrust server, account, analytics or crash reporting.
 - Your session, messages and files are kept in `%LOCALAPPDATA%\Walrust`. The databases with your **session and messages are encrypted** (XTS-AES-256) with a key that Windows seals for your account. A copied file or another Windows account cannot read them. Programs that run as you can still ask Windows for the key.
 - **Downloaded photos, videos and documents are not encrypted**, so that other programs can open them.
+- Notifications show the profile photo of the chat. Windows reads it from a file in the same folder, which goes when the notification does. Behind a password there is no photo.
 - The app lock hides the window behind a password, and locked chats in the same way. It does not add encryption.
 - **Calls are end-to-end encrypted**, sound and picture alike, by the same library that encrypts the messages. Walrust never records them, and the camera goes off as soon as you turn it off, hang up or close the window. Your screen is shown to nobody until you chose it, and no longer once you stop, close the window or lock Walrust.
 - Files of status updates are deleted when you leave the update, close Walrust, or the update ends.

@@ -254,6 +254,30 @@ pub fn use_font(font: Option<&Path>) -> bool {
     family.is_some()
 }
 
+/// Windows names a single font for the characters of Chinese and Japanese, often a Japanese
+/// one, and what that lacks was left out. The Chinese ones that come with Windows fill it up,
+/// or go before it if the window speaks Chinese. Only on the thread of the window.
+#[cfg(windows)]
+pub fn read_chinese(first: bool) {
+    let mut fonts = shared_collection();
+    let names = [
+        "Microsoft JhengHei UI",
+        "Microsoft JhengHei",
+        "Microsoft YaHei UI",
+        "Microsoft YaHei",
+    ];
+    let names = names.iter().filter_map(|name| fonts.family_id(name));
+    let chinese: Vec<_> = names.collect();
+    let characters = fontique::Script::from_bytes(*b"Hani");
+    let others = fonts.fallback_families(characters);
+    let others: Vec<_> = others.filter(|f| !chinese.contains(f)).collect();
+    let order = match first {
+        true => [chinese, others],
+        false => [others, chinese],
+    };
+    fonts.set_fallbacks(characters, order.into_iter().flatten());
+}
+
 /// What people here look for them by. The library knows only English.
 const WORDS: &[(&str, &str)] = &[
     ("😀", "senyum senang"),

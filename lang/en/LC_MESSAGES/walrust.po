@@ -595,6 +595,9 @@ msgstr "Viewed"
 msgid "Dilihat "
 msgstr "Seen by "
 
+msgid "Diterjemahkan mesin dan belum diperiksa. Ada yang janggal? Kabari kami di GitHub."
+msgstr "Translated by a machine and not checked yet. Something odd? Tell us on GitHub."
+
 msgid "Diteruskan"
 msgstr "Forwarded"
 
@@ -1270,6 +1273,9 @@ msgstr "App lock"
 msgid "Kunci enkripsi tidak bisa disimpan: {e}"
 msgstr "The encryption key could not be saved: {e}"
 
+msgid "Kurangi gema"
+msgstr "Reduce echo"
+
 msgid "Lampirkan"
 msgstr "Attach"
 
@@ -1488,6 +1494,9 @@ msgstr "Microphone"
 
 msgid "Mikrofon hanya menyala saat kamu merekam pesan suara atau menelepon."
 msgstr "The microphone is on only while you record a voice message or are in a call."
+
+msgid "Mikrofonmu dikecilkan selama lawan bicara bersuara. Nyalakan kalau dia mendengar suaranya sendiri."
+msgstr "Your microphone is turned down while the other side speaks. Turn it on if they hear themselves."
 
 msgid "Minggu"
 msgstr "Sunday"

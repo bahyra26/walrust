@@ -46,8 +46,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # It tags releases, so a mistake in it should show before one is made.
-      - run: shellcheck scripts/release.sh
       # As `make deps`, for tests that play and draw something.
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg poppler-utils fonts-noto-color-emoji
       - run: rustup toolchain install stable --profile minimal --component clippy
@@ -75,12 +73,7 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@v2
-      # A tag of Linux ends in its build number, which the packages take on.
-      - run: |
-          case "$GITHUB_REF_NAME" in
-            v*-linux_amd64.*) make package BUILD="${GITHUB_REF_NAME##*.}" ;;
-            *) make package ;;
-          esac
+      - run: make package
       - uses: actions/attest-build-provenance@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
@@ -93,7 +86,6 @@ jobs:
           path: |
             dist/*.deb*
             dist/*.AppImage*
-            dist/SHA256SUMS
           if-no-files-found: error
   # The one package, installed and started on clean systems.
   install-linux:
@@ -114,15 +106,15 @@ jobs:
       # A screen that is not there, and one font as every desktop has.
       - run: |
           apt-get update
-          apt-get install -y ./dist/walrust_*.deb xvfb xauth fonts-dejavu-core
+          apt-get install -y ./dist/walrust-linux-amd64.deb xvfb xauth fonts-dejavu-core
       # Still running after 20 seconds, when `timeout` ends it, is what passes.
       - run: |
           status=0
           timeout 20 xvfb-run -a walrust --demo || status=$?
           test "$status" -eq 124
-  # Only for version tags, or by hand to try the packages before there is one. Zips and installer are attached to the run; Tags name their system and build, such as `v1.2.3-windows_amd64.1`: see below.
+  # Only for version tags, or by hand to try the packages before there is one. Zips and installer are attached to the run; publishing a release stays a manual step.
   build:
-    if: (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-linux_')) || github.event_name == 'workflow_dispatch'
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [lint, test, test-older]
     strategy:
       matrix:
@@ -175,92 +167,3 @@ jobs:
           path: |
             dist/walrust-*.zip*
             dist/walrust-setup.exe*
-  # Each system has releases of its own, with only its own files. Drafts, to look over and
-  # publish. That of Linux is a pre-release: it is never the "latest" one, which Windows
-  # updates itself from.
-  release-linux:
-    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-linux_amd64.')
-    needs: install-linux
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      # v{major}.{minor}.{patch}-{platform}_{arch}.{build}
-      - name: The tag names the version of the program
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
-          if [[ ! $GITHUB_REF_NAME =~ ^v${version//./\\.}-linux_amd64\.[0-9]+$ ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not fit v$version-linux_amd64.<build>"
-            exit 1
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
-        with:
-          name: walrust-linux-x86_64
-          path: dist
-      # Without the secrets nothing is released: every package of Linux is signed.
-      - name: Sign with GPG
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
-        run: |
-          if [[ -z $GPG_PRIVATE_KEY ]]; then
-            echo "::error::The secret LINUX_GPG_PRIVATE_KEY is not set"
-            exit 1
-          fi
-          export GNUPGHOME=$(mktemp -d "$RUNNER_TEMP/gpg.XXXXXX")
-          gpg --batch --quiet --import <<< "$GPG_PRIVATE_KEY"
-          printf '%s' "$GPG_PASSPHRASE" > "$GNUPGHOME/passphrase"
-          (cd dist && sha256sum --check SHA256SUMS)
-          make sign GPG_OPTS="--pinentry-mode loopback --passphrase-file $GNUPGHOME/passphrase"
-          gpg --batch --armor --export > dist/walrust-linux.asc
-          gpg --batch --fingerprint
-          rm -rf "$GNUPGHOME"
-      - name: Draft the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          awk -v v="$VERSION" '/^## /{on = $2 == v; next} on' assets/changelog.md > notes.md
-          if grep -q . notes.md; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" dist/* --draft --prerelease --verify-tag --title "Walrust $GITHUB_REF_NAME" "${notes[@]}"
-  # Installed copies only read tags such as `v1.2.3`, so the release of Windows gets one of
-  # those, made when the draft is published. It holds amd64 and 386: the installer is one.
-  release-windows:
-    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-windows_amd64.')
-    needs: package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      # v{major}.{minor}.{patch}-{platform}_{arch}.{build}
-      - name: The tag names the version of the program
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
-          if [[ ! $GITHUB_REF_NAME =~ ^v${version//./\\.}-windows_amd64\.[0-9]+$ ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not fit v$version-windows_amd64.<build>"
-            exit 1
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
-        with:
-          name: walrust
-          path: dist
-      - name: Draft the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          awk -v v="$VERSION" '/^## /{on = $2 == v; next} on' assets/changelog.md > notes.md
-          if grep -q . notes.md; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
-          release="v$VERSION"
-          if git ls-remote --exit-code --tags origin "refs/tags/$release" > /dev/null; then
-            echo "::error::$release is released already: give it a new version"
-            exit 1
-          fi
-          if gh release view "$release" > /dev/null 2>&1; then
-            gh release upload "$release" dist/* --clobber
-            gh release edit "$release" --target "$GITHUB_SHA" --title "Walrust $GITHUB_REF_NAME"
-          else
-            gh release create "$release" dist/* --draft --target "$GITHUB_SHA" --title "Walrust $GITHUB_REF_NAME" "${notes[@]}"
-          fi

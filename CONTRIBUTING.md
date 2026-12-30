@@ -92,27 +92,3 @@ A new feature usually needs a `Command` and a `UiUpdate` in `src/model.rs`, both
 - Change a released migration in `src/store/schema.rs` never; add a new one.
 
 By contributing you agree that your work is published under [GPL-3.0](LICENSE).
-
-## Releases
-
-Each release is tagged `v{major}.{minor}.{patch}-{platform}_{arch}.{build}`:
-
-- `major` for breaking changes, `minor` for new features, `patch` for fixes. These are the
-  version in `Cargo.toml`.
-- `build` starts at 1 and grows with every further build of one version and target. It never
-  stands in for a new version.
-
-The targets that are built are `linux_amd64`, `windows_amd64` and `windows_386`. The tag is
-our own identifier and not valid SemVer, so SemVer tools should read the version from
-`Cargo.toml`.
-
-```sh
-make release TARGET=linux_amd64                 # another build
-make release TARGET=windows_amd64 BUMP=patch    # a new version
-```
-
-This makes the commit and the tag; push them as it says, or add `PUSH=<remote>`. GitHub then
-builds a draft release. That of Linux is a pre-release under the same tag. That of Windows is
-tagged `v{major}.{minor}.{patch}`, which installed copies can read, and also brings
-`windows_386`.
-

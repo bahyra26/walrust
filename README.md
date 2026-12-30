@@ -46,7 +46,7 @@ It takes more while you use it, and gives most of that back a minute after you l
 
 **Status and channels.** View, answer, react and post. Follow and read channels.
 
-**Your look.** Light and dark, ten colours or your own, chat backgrounds, fonts, and any size from 80% to 150%. In Indonesian, English and Spanish.
+**Your look.** Light and dark, ten colours or your own, chat backgrounds, fonts, and any size from 80% to 150%. In Indonesian, English and Spanish, and machine-translated into Malay and Traditional Chinese.
 
 **Safety.** Your messages are encrypted on disk. Lock the app or single chats with a password. Change between several accounts.
 
@@ -75,18 +75,20 @@ Something odd, or something missing? [Tell us](https://github.com/bahyra26/walru
 
 ## Linux (Debian, Ubuntu)
 
-The releases do not carry Linux files yet. GitHub Actions builds them: open the [latest build of `main`](https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain), sign in to GitHub, and take **walrust-linux-x86_64** under Artifacts. It was ported and tried on Ubuntu 26.10, and every build installs it on Debian 12 and 13 and Ubuntu 22.04, 24.04, 26.04 and 26.10. Derivatives are not tried.
+Take [walrust-linux-amd64.deb](https://github.com/bahyra26/walrust/releases/latest/download/walrust-linux-amd64.deb), then:
 
 ```bash
-sudo apt install ./walrust_*.deb
+sudo apt install ./walrust-linux-amd64.deb
 ```
+
+For other distributions there is an [AppImage](https://github.com/bahyra26/walrust/releases/latest/download/walrust-linux-x86_64.AppImage). The port was made and tried on Ubuntu 26.10. Every build is installed and started on Debian 12 and 13 and on Ubuntu 22.04, 24.04, 26.04 and 26.10; derivatives are not tried.
 
 Or build it yourself:
 
 ```bash
 make deps       # build tools, ffmpeg and poppler (uses sudo apt)
 make package    # dist/*.deb and dist/*.AppImage
-sudo apt install ./dist/walrust_*.deb
+sudo apt install ./dist/walrust-linux-amd64.deb
 ```
 
 Needs [Rust](https://rustup.rs) 1.95 or newer. The port is new: [what it needs and what is different](guide/linux.md).
@@ -105,7 +107,7 @@ It stands on [whatsapp-rust](https://crates.io/crates/whatsapp-rust) for the pro
 | Contributor | What |
 |---|---|
 | [bahyra26](https://github.com/bahyra26) | Started Walrust and looks after it |
-| [cakadi190](https://github.com/cakadi190) | The Linux port and its packages, several accounts, a new look for sign-in and settings, and security fixes ([#2](https://github.com/bahyra26/walrust/pull/2)) |
+| [cakadi190](https://github.com/cakadi190) | The Linux port and its packages, several accounts, a new look for sign-in and settings, and security fixes ([#2](https://github.com/bahyra26/walrust/pull/2)). Notifications with photos and buttons, lists in messages, and two more languages ([#3](https://github.com/bahyra26/walrust/pull/3)) |
 
 Is your pull request merged? Then add yourself here.
 

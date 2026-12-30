@@ -46,7 +46,7 @@ Saat dipakai memorinya naik, lalu sebagian besar dikembalikan semenit setelah je
 
 **Status dan channel.** Lihat, balas, beri reaksi, dan posting. Ikuti dan baca channel.
 
-**Tampilan.** Terang dan gelap, sepuluh warna atau warnamu sendiri, latar chat, jenis huruf, dan ukuran 80% sampai 150%. Dalam bahasa Indonesia, Inggris, dan Spanyol.
+**Tampilan.** Terang dan gelap, sepuluh warna atau warnamu sendiri, latar chat, jenis huruf, dan ukuran 80% sampai 150%. Dalam bahasa Indonesia, Inggris, dan Spanyol, serta terjemahan mesin ke bahasa Melayu dan Mandarin Tradisional.
 
 **Keamanan.** Pesanmu terenkripsi di disk. Kunci aplikasi atau chat tertentu dengan kata sandi. Pindah di antara beberapa akun.
 
@@ -75,18 +75,20 @@ Ada yang aneh atau kurang? [Kabari kami](https://github.com/bahyra26/walrust/iss
 
 ## Linux (Debian, Ubuntu)
 
-File Linux belum ada di halaman rilis. GitHub Actions yang membuatnya: buka [build terbaru `main`](https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain), masuk ke GitHub, lalu unduh **walrust-linux-x86_64** di bagian Artifacts. Versi ini dikerjakan dan dicoba di Ubuntu 26.10, dan tiap build memasangnya di Debian 12 dan 13 serta Ubuntu 22.04, 24.04, 26.04, dan 26.10. Turunannya belum dicoba.
+Unduh [walrust-linux-amd64.deb](https://github.com/bahyra26/walrust/releases/latest/download/walrust-linux-amd64.deb), lalu:
 
 ```bash
-sudo apt install ./walrust_*.deb
+sudo apt install ./walrust-linux-amd64.deb
 ```
+
+Untuk distribusi lain ada [AppImage](https://github.com/bahyra26/walrust/releases/latest/download/walrust-linux-x86_64.AppImage). Versi ini dikerjakan dan dicoba di Ubuntu 26.10. Tiap build dipasang dan dibuka di Debian 12 dan 13 serta Ubuntu 22.04, 24.04, 26.04, dan 26.10; turunannya belum dicoba.
 
 Atau bangun sendiri:
 
 ```bash
 make deps       # alat build, ffmpeg, dan poppler (memakai sudo apt)
 make package    # dist/*.deb dan dist/*.AppImage
-sudo apt install ./dist/walrust_*.deb
+sudo apt install ./dist/walrust-linux-amd64.deb
 ```
 
 Butuh [Rust](https://rustup.rs) 1.95 atau lebih baru. Versi Linux masih baru: [yang dibutuhkan dan yang berbeda](guide/linux.md) (bahasa Inggris).
@@ -105,7 +107,7 @@ Walrust dibangun di atas [whatsapp-rust](https://crates.io/crates/whatsapp-rust)
 | Kontributor | Apa |
 |---|---|
 | [bahyra26](https://github.com/bahyra26) | Memulai dan merawat Walrust |
-| [cakadi190](https://github.com/cakadi190) | Versi Linux dan paketnya, beberapa akun, tampilan baru untuk masuk dan pengaturan, dan perbaikan keamanan ([#2](https://github.com/bahyra26/walrust/pull/2)) |
+| [cakadi190](https://github.com/cakadi190) | Versi Linux dan paketnya, beberapa akun, tampilan baru untuk masuk dan pengaturan, dan perbaikan keamanan ([#2](https://github.com/bahyra26/walrust/pull/2)). Notifikasi berfoto dan bertombol, daftar di pesan, dan dua bahasa lagi ([#3](https://github.com/bahyra26/walrust/pull/3)) |
 
 Pull request-mu sudah digabungkan? Tambahkan namamu di sini.
 

@@ -26,8 +26,9 @@ DESTDIR ?=
 
 # A further build of the same version, given as BUILD=2, is newer to apt too.
 PACKAGE_VERSION := $(VERSION)$(if $(BUILD),-$(BUILD))
-DEB := $(DIST)/walrust_$(PACKAGE_VERSION)_$(DEB_ARCH).deb
-APPIMAGE := $(DIST)/Walrust-$(PACKAGE_VERSION)-$(MACHINE).AppImage
+# Without the version, so that links to the newest release stay the same.
+DEB := $(DIST)/walrust-linux-$(DEB_ARCH).deb
+APPIMAGE := $(DIST)/walrust-linux-$(MACHINE).AppImage
 
 # Pinned, and checked before it is run.
 APPIMAGETOOL_VERSION := 1.9.1
@@ -132,19 +133,8 @@ appimage: $(BINARY) $(PACK)/THIRD-PARTY-LICENSES.txt $(APPIMAGETOOL)
 
 package: deb appimage
 	cd $(DIST) && for f in $(notdir $(DEB)) $(notdir $(APPIMAGE)); do sha256sum $$f > $$f.sha256; done
-	cd $(DIST) && sha256sum $(notdir $(DEB)) $(notdir $(APPIMAGE)) > SHA256SUMS
 	@ls -lh $(DEB) $(APPIMAGE)
-
-# A GPG signature beside each package and the list of checksums. GPG_KEY picks the key.
-sign:
-	cd $(DIST) && for f in *.deb *.AppImage SHA256SUMS; do \
-		gpg --batch --yes --armor $(GPG_OPTS) $(if $(GPG_KEY),--local-user $(GPG_KEY)) --detach-sign $$f || exit 1; \
-	done
 
 clean:
 	$(CARGO) clean
 	rm -rf $(DIST)
-
-# make release TARGET=linux_amd64 BUMP=patch PUSH=myfork: see scripts/release.sh.
-release:
-	PUSH=$(PUSH) scripts/release.sh $(TARGET) $(BUMP)

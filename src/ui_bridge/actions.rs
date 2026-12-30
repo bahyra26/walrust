@@ -424,6 +424,18 @@ impl State {
         self.send(Command::SaveSettings(new));
     }
 
+    /// What is new in every version so far.
+    pub(super) fn show_changes(&self) {
+        let rows = crate::changelog::all().into_iter().map(|v| ui::ChangeRow {
+            version: v.version.into(),
+            date: v.date.into(),
+            body: slint::StyledText::from_markdown(&v.body)
+                .unwrap_or_else(|_| slint::StyledText::from_plain_text(&v.body)),
+        });
+        let rows: Vec<_> = rows.collect();
+        self.bridge(|b| b.set_changes(ModelRc::new(VecModel::from(rows))));
+    }
+
     pub(super) fn open_settings(&mut self) {
         self.bridge(|b| {
             b.set_autostart(crate::autostart::is_on());
@@ -1142,6 +1154,8 @@ impl State {
         let Some(code) = crate::lang::choose(self.settings.shown_in) else {
             return;
         };
+        #[cfg(windows)]
+        crate::emoji::read_chinese(code == "zh_TW");
         // Bundled with the window, so it is always there.
         let _ = slint::select_bundled_translation(code);
         self.name_choices();
@@ -1205,6 +1219,7 @@ impl State {
             voice_calls: s.voice_calls,
             video_calls: s.video_calls,
             mini: s.mini,
+            less_echo: s.less_echo,
         };
         let light = crate::look::look(s.accent, false);
         let dark = crate::look::look(s.accent, true);

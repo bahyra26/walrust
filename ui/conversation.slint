@@ -714,6 +714,8 @@ export component Bubble inherits Rectangle {
 
 // A bubble for each who is writing, under the last message and scrolling with it.
 component Typing inherits VerticalLayout {
+    property <int> beat;
+    Timer { interval: 400ms; running: Bridge.in-front; triggered => { root.beat = mod(root.beat + 1, 3); } }
     for who in Bridge.typists: HorizontalLayout {
         padding-left: 16px;
         padding-bottom: 6px;
@@ -744,7 +746,7 @@ component Typing inherits VerticalLayout {
                             height: 5px;
                             border-radius: 2.5px;
                             background: Theme.muted;
-                            opacity: 0.3 + 0.7 * abs(sin((animation-tick() / 1200ms - n * 0.16) * 360deg));
+                            opacity: root.beat == n ? 1 : 0.4;
                         }
                     }
                 }

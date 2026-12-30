@@ -2083,7 +2083,64 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 save(&w, dir.join("644-code.ppm"));
                 w.window().set_size(LogicalSize::new(400., 560.));
             }
-            661 => save(&w, dir.join("645-code-small.ppm")),
+            661 => {
+                save(&w, dir.join("645-code-small.ppm"));
+                w.window().set_size(LogicalSize::new(1080., 720.));
+                b.set_connection(walrust::ui_bridge::ui::Connection::Online);
+                b.invoke_open_chat("demo-5".into());
+            }
+            // A call that was missed, on a card that calls back.
+            662 => {
+                let rows = b.get_rows();
+                let at = rows.iter().position(|r| r.media == 8).expect("a call");
+                let row = rows.row_data(at).unwrap();
+                assert!(row.sounds && !row.has_text, "it was one with video");
+                w.invoke_scroll_to_top(at.saturating_sub(2) as i32);
+            }
+            663 => {
+                save(&w, dir.join("650-missed-call.ppm"));
+                b.invoke_open_chat("demo-2".into());
+            }
+            664 => {
+                b.invoke_send("> Besok jadi?\nJadi. Tolong bawa:\n- air minum\n- kabel\n\n1. Kumpul jam 7\n2. Berangkat".into());
+                let went_on = b.invoke_list_break("- air".into(), 5);
+                assert_eq!((went_on.as_str(), b.invoke_list_cursor("- air".into(), 5)), ("- air\n- ", 8));
+                assert_eq!(b.invoke_list_cursor("air".into(), 3), -1);
+            }
+            665 => {
+                let names = vec!["Rani".into(), "Bagas".into()];
+                tell(UiUpdate::Typing { chat: "demo-2".into(), names });
+            }
+            666 => {
+                assert_eq!(b.get_typists().row_count(), 2);
+                save(&w, dir.join("651-lists-and-typing.ppm"));
+                tell(UiUpdate::Typing { chat: "demo-2".into(), names: vec![] });
+                assert_eq!(b.get_changes().row_count(), 0, "not read before it is looked at");
+                b.invoke_open_settings();
+                b.set_settings_page(8);
+            }
+            667 => {
+                assert!(b.get_changes().row_count() > 10);
+                save(&w, dir.join("652-about.ppm"));
+                b.set_settings_page(10);
+            }
+            668 => {
+                save(&w, dir.join("653-call-settings.ppm"));
+                let mut new = b.get_settings();
+                assert!(!new.less_echo);
+                (new.less_echo, new.shown_in) = (true, 5);
+                b.invoke_change_settings(new);
+                b.set_settings_page(6);
+            }
+            669 => {
+                assert!(b.get_settings().less_echo);
+                save(&w, dir.join("654-chinese.ppm"));
+                let mut new = b.get_settings();
+                (new.less_echo, new.shown_in) = (false, 1);
+                b.invoke_change_settings(new);
+                b.invoke_close_settings();
+                assert_eq!(b.get_changes().row_count(), 0);
+            }
             606 | 609 | 612 | 646..=650 | 652 | 654..=658 => {}
             424 | 425 | 427 | 432 | 436 | 438 | 450 | 452 | 453 | 458 => {}
             _ => slint::quit_event_loop().expect("event loop is running"),

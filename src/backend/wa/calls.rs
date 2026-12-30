@@ -396,7 +396,8 @@ impl Engine<'_> {
         if !self.connected_or_error() {
             return Ok(None);
         }
-        let devices = devices(&self.store.settings()?);
+        let settings = self.store.settings()?;
+        let devices = devices(&settings);
         // Whatever runs the tests may have neither, and nobody should be heard there.
         let line = match cfg!(test) {
             true => Some(Line::unplugged()),
@@ -409,6 +410,7 @@ impl Engine<'_> {
             ));
             return Ok(None);
         };
+        line.less_echo(settings.less_echo);
         self.talks += 1;
         let shown = Call {
             name: match chat.ends_with("@g.us") {
@@ -439,6 +441,7 @@ impl Engine<'_> {
     /// Something else was chosen, perhaps in the middle of a call.
     pub(super) fn use_devices(&mut self, settings: &Settings) {
         let Some(talk) = &mut self.talk else { return };
+        talk.line.less_echo(settings.less_echo);
         let new = devices(settings);
         let old = std::mem::replace(&mut talk.devices, new);
         let heard = new[0] == old[0] || talk.line.hear_with(new[0]);

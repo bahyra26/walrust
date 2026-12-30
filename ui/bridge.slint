@@ -19,10 +19,9 @@ export struct MenuRow { label: string, action: string, icon: string, danger: boo
     detail: string,
     // In place of the icon, when there is one.
     photo: image }
-// Someone with status updates. `ring-new` and `ring-old` draw the parts of the ring.
-// Somebody who is writing in the open chat; the name is empty outside groups.
 // What changed in one version.
 export struct ChangeRow { version: string, date: string, body: styled-text }
+// Somebody who is writing in the open chat; the name is empty outside groups.
 export struct Typist {
     id: string,
     name: string,
@@ -30,6 +29,7 @@ export struct Typist {
     tint: int,
 }
 
+// Someone with status updates. `ring-new` and `ring-old` draw the parts of the ring.
 export struct StoryRow {
     id: string, name: string, initials: string, tint: int, time: string,
     ring-new: string, ring-old: string,
@@ -149,7 +149,7 @@ export struct Settings {
     // Our own sound when a message comes in.
     sound: bool,
     // What calls use, as `DeviceRow.id`, which calls ring here, and the small window.
-    mic: int, speaker: int, webcam: int, voice-calls: bool, video-calls: bool, mini: bool,
+    mic: int, speaker: int, webcam: int, voice-calls: bool, video-calls: bool, mini: bool, less-echo: bool,
 }
 export struct DeviceRow { id: int, name: string }
 // Colours made from the chosen one, for light and dark.
@@ -323,7 +323,9 @@ export global Bridge {
 
     /// Some words differ from those on Windows.
     in property <bool> linux;
+    // Read when they are looked at, not before.
     in property <[ChangeRow]> changes;
+    callback look-at-changes();
     // Windows, or the name of the distribution.
     in property <string> platform;
     in property <[string]> fonts: ["Segoe UI"];

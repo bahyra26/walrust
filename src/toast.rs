@@ -1,13 +1,14 @@
 //! Windows notifications. The text stays on this PC, in Windows' notification centre,
 //! until the chat is read.
 use crate::model::{Face, Note, Tap};
+use std::path::{Path, PathBuf};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{
     NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
     ToastNotificationManagerForUser, ToastNotificationMode, ToastNotifier,
 };
-use windows::core::{HSTRING, Interface, Result};
+use windows::core::{HSTRING, IInspectable, Interface, Result};
 
 const APP: &str = "Walrust.Desktop";
 const GROUP: &str = "chat";
@@ -41,6 +42,8 @@ impl Toasts {
             .create(format!(r"Software\Classes\AppUserModelId\{APP}"))?
             .set_string("DisplayName", "Walrust")?;
         let notifier = ToastNotificationManager::CreateToastNotifierWithId(&APP.into())?;
+        // Left behind by a Walrust that did not end by itself.
+        forget_pictures();
         Ok(Self { notifier })
     }
 
@@ -120,13 +123,14 @@ impl Toasts {
             }
             // A call stays on screen only with a button.
             if note.taps.is_empty() {
-                button("Tutup", "dismiss", "system")?;
+                button(crate::lang::t("Tutup"), "dismiss", "system")?;
             }
         }
         let toast = ToastNotification::CreateToastNotification(&xml)?;
         toast.SetTag(&tag(chat))?;
         toast.SetGroup(&GROUP.into())?;
-        toast.Activated(&TypedEventHandler::new(move |_, told| {
+        type Pressed = TypedEventHandler<ToastNotification, IInspectable>;
+        toast.Activated(&Pressed::new(move |_, told| {
             let told = told
                 .as_ref()
                 .and_then(|t| t.cast::<ToastActivatedEventArgs>().ok());
@@ -138,30 +142,39 @@ impl Toasts {
     }
 
     pub fn remove(&self, chat: &str) {
-        let _ = std::fs::remove_file(picture_path(chat));
+        if let Some(file) = picture_path(chat) {
+            let _ = std::fs::remove_file(file);
+        }
         // Fails when there is none.
         let _ = history()
             .and_then(|h| h.RemoveGroupedTagWithId(&tag(chat), &GROUP.into(), &APP.into()));
     }
 
     pub fn clear(&self) {
-        let _ = std::fs::remove_dir_all(picture_folder());
+        forget_pictures();
         let _ = history().and_then(|h| h.ClearWithId(&APP.into()));
     }
 }
 
-/// Windows reads pictures from files only. They go when their notification does.
-fn picture_folder() -> std::path::PathBuf {
-    std::env::temp_dir().join("walrust-notifications")
+/// Windows reads pictures from files only. They stay with the other data of Walrust, and go
+/// when their notification does.
+fn picture_folder() -> Option<PathBuf> {
+    Some(crate::accounts::root()?.join("notifications"))
 }
 
-fn picture_path(chat: &str) -> std::path::PathBuf {
-    picture_folder().join(format!("{}.png", tag(chat)))
+fn picture_path(chat: &str) -> Option<PathBuf> {
+    Some(picture_folder()?.join(format!("{}.png", tag(chat))))
+}
+
+fn forget_pictures() {
+    if let Some(folder) = picture_folder() {
+        let _ = std::fs::remove_dir_all(folder);
+    }
 }
 
 fn picture_file(chat: &str, face: Option<&Face>) -> Option<HSTRING> {
-    std::fs::create_dir_all(picture_folder()).ok()?;
-    let file = picture_path(chat);
+    std::fs::create_dir_all(picture_folder()?).ok()?;
+    let file = picture_path(chat)?;
     match face {
         Some(face) => {
             let kind = image::ExtendedColorType::Rgba8;
@@ -169,7 +182,20 @@ fn picture_file(chat: &str, face: Option<&Face>) -> Option<HSTRING> {
         }
         None => std::fs::write(&file, include_bytes!("../assets/logo.png")).ok()?,
     }
-    Some(file.to_str()?.into())
+    Some(address(&file)?.into())
+}
+
+/// A file as an address, which may hold a user name with spaces or other letters.
+fn address(file: &Path) -> Option<String> {
+    let mut address = String::from("file:///");
+    for byte in file.to_str()?.replace('\\', "/").bytes() {
+        match byte {
+            b'/' | b':' | b'-' | b'.' | b'_' | b'~' => address.push(byte.into()),
+            _ if byte.is_ascii_alphanumeric() => address.push(byte.into()),
+            _ => address.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    Some(address)
 }
 
 fn history() -> Result<windows::UI::Notifications::ToastNotificationHistory> {
@@ -197,6 +223,15 @@ mod tests {
     use super::*;
 
     /// Shows a real notification for a moment: `cargo test toast -- --ignored`.
+    #[test]
+    fn a_picture_is_found_whatever_the_user_is_called() {
+        let file = Path::new(r"C:\Users\Si Ayu #1\é\a.png");
+        assert_eq!(
+            address(file).unwrap(),
+            "file:///C:/Users/Si%20Ayu%20%231/%C3%A9/a.png"
+        );
+    }
+
     #[test]
     #[ignore = "visible on the desktop"]
     fn a_notification_appears_and_goes_away() {

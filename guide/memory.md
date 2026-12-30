@@ -28,7 +28,7 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 | | Walrust | ZapFast 0.22.2 |
 |---|---|---|
 | Idle RAM | 38.0 MB on Windows 11 (private memory) | about 200 MB on Linux (PSS) |
-| Runs on | Windows, Linux (new, to build yourself) | Windows, macOS, Linux |
+| Runs on | Windows, Linux (new) | Windows, macOS, Linux |
 | Windows download (zip) | 22.6 MB | 34.8 MB |
 | Graphics card | not needed | OpenGL 2.1 |
 | Post status, create communities | yes, communities are experimental | not yet |
@@ -36,7 +36,7 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 | Answer messages with buttons from businesses | not yet | yes |
 | Chat database | encrypted, key kept by Windows | encrypted, key kept by the system |
 | Several numbers at once | one at a time | yes |
-| Interface languages | 3 | 18 |
+| Interface languages | 5, two of them machine-translated | 18 |
 | Licence | GPL-3.0 | MIT |
 
 The two RAM figures come from different PCs, systems and ways of counting, so they are not a direct contest. What is said about ZapFast comes from its own [measurements](https://zapfast.rocks/benchmarks/) and [documentation](https://zapfast.rocks/what-is-zapfast/), read on 27 December 2026.

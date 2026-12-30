@@ -192,6 +192,24 @@ mod tests {
     }
 
     #[test]
+    fn a_missed_video_call_is_known_in_every_language() {
+        for (code, file) in &FILES[1..] {
+            let words = words(file);
+            for (call, video) in [
+                ("Panggilan video tak terjawab", true),
+                ("Panggilan suara tak terjawab", false),
+                ("Panggilan tak terjawab", false),
+            ] {
+                assert_eq!(
+                    crate::view::tells_of_video(&words[call]),
+                    video,
+                    "{code}: {call}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn blanks_are_filled() {
         let name = "Rani";
         assert_eq!(crate::say!("{name} mengetik…", name), "Rani mengetik…");

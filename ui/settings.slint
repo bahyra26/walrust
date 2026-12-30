@@ -885,6 +885,7 @@ export component SettingsPage inherits Rectangle {
                                 Switch { title: @tr("Panggilan suara"); detail: @tr("Kalau dimatikan, PC ini tidak berdering. HP kamu tetap berdering."); on: root.now.voice-calls; toggled(on) => { root.now.voice-calls = on; root.change(root.now); } }
                                 Switch { title: @tr("Panggilan video"); detail: @tr("Kalau dimatikan, PC ini tidak berdering. HP kamu tetap berdering."); on: root.now.video-calls; toggled(on) => { root.now.video-calls = on; root.change(root.now); } }
                                 Switch { title: @tr("Jendela kecil"); detail: @tr("Video call tetap terlihat di atas aplikasi lain saat Walrust diperkecil."); on: root.now.mini; toggled(on) => { root.now.mini = on; root.change(root.now); } }
+                                Switch { title: @tr("Kurangi gema"); detail: @tr("Mikrofonmu dikecilkan selama lawan bicara bersuara. Nyalakan kalau dia mendengar suaranya sendiri."); on: root.now.less-echo; toggled(on) => { root.now.less-echo = on; root.change(root.now); } }
                             }
                             Card {
                                 title: @tr("Yang dipakai");
@@ -967,6 +968,8 @@ export component SettingsPage inherits Rectangle {
                                     label: @tr("Bahasa aplikasi");
                                     picked(i) => { root.now.shown-in = i; root.change(root.now); }
                                 }
+                                // Malay and Chinese.
+                                if root.now.shown-in > 3: Note { font-size: 12.5px; text: @tr("Diterjemahkan mesin dan belum diperiksa. Ada yang janggal? Kabari kami di GitHub."); }
                             }
                             Card {
                                 title: @tr("Ukuran font");
@@ -1051,6 +1054,7 @@ export component SettingsPage inherits Rectangle {
                             }
                             Card {
                                 title: @tr("Catatan perubahan");
+                                init => { Bridge.look-at-changes(); }
                                 Note { font-size: 12.5px; text: @tr("Dari rilis dan riwayat git, dalam bahasa Inggris."); }
                                 VerticalLayout {
                                     spacing: 2px;

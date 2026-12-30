@@ -134,7 +134,6 @@ struct State {
     queue: Queue,
     tray: Option<slint::Weak<Tray>>,
     toasts: Option<Toasts>,
-    /// Chats with a notification that may still be on screen.
     /// Chats with a notification, and whether their messages were seen as unread since.
     notified: HashMap<String, bool>,
     /// Files dropped while no chat was open, for the one opened next.
@@ -528,19 +527,6 @@ fn through_x11() {
         .select();
 }
 
-fn show_changes(window: &AppWindow) {
-    let rows = crate::changelog::all().into_iter().map(|v| ui::ChangeRow {
-        version: v.version.into(),
-        date: v.date.into(),
-        body: slint::StyledText::from_markdown(&v.body)
-            .unwrap_or_else(|_| slint::StyledText::from_plain_text(&v.body)),
-    });
-    let rows: Vec<_> = rows.collect();
-    window
-        .global::<ui::Bridge>()
-        .set_changes(slint::ModelRc::new(slint::VecModel::from(rows)));
-}
-
 /// Creates the window and starts `backend` on its own thread, which ends after the
 /// window is dropped. `desktop` adds the tray icon and notifications.
 pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn std::error::Error>> {
@@ -550,7 +536,6 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         through_x11();
     }
     let window = AppWindow::new()?;
-    show_changes(&window);
     // Wayland and X11 find the icon and the name of the window by this.
     #[cfg(target_os = "linux")]
     if desktop {
@@ -742,6 +727,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     if cfg!(target_os = "linux") {
         crate::emoji::use_font(None);
     }
+    #[cfg(windows)]
+    crate::emoji::read_chinese(false);
     if let Some(tray) = &tray {
         let show = queue.clone();
         tray.on_open(move || show.send(UiUpdate::Show(None)));

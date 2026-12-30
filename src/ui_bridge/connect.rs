@@ -39,9 +39,13 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_close_chat, |s| s.close_chat());
     on!(on_open_settings, |s| s.open_settings());
     on!(on_close_settings, |s| {
-        s.bridge(|b| b.set_settings_open(false));
+        s.bridge(|b| {
+            b.set_settings_open(false);
+            b.set_changes(ModelRc::default());
+        });
         s.focus_back();
     });
+    on!(on_look_at_changes, |s| s.show_changes());
     on!(on_change_settings, |s, new| {
         // Transparency is of no use here.
         let accent = new.accent.as_argb_encoded() & 0xff_ffff;
@@ -82,6 +86,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             voice_calls: new.voice_calls,
             video_calls: new.video_calls,
             mini: new.mini,
+            less_echo: new.less_echo,
         });
     });
     on!(on_theme_code, |s| crate::look::code(&s.settings).into());

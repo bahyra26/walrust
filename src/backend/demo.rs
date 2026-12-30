@@ -304,6 +304,12 @@ impl DemoBackend {
                     expires_at: None,
                     media: Some(media),
                 };
+                if c == 5 {
+                    let missed = "Panggilan video tak terjawab";
+                    let mut call = file(9, missed, Kind::Call, Media::default());
+                    call.media = None;
+                    s.insert_message(&call)?;
+                }
                 let photo = Media {
                     width: 1600,
                     height: 1000,

@@ -307,40 +307,12 @@ const SILENCE: usize = 320;
 #[cfg(windows)]
 const CUSHION: usize = 4;
 
-/// Tells on the terminal how much sound passes in a call, to find sound that comes twice:
-/// each way should be close to 16000 samples a second. Nothing of the sound is told.
-struct Meter {
-    way: &'static str,
-    since: std::time::Instant,
-    samples: usize,
-}
-
-impl Meter {
-    fn new(way: &'static str) -> Self {
-        Self {
-            way,
-            since: std::time::Instant::now(),
-            samples: 0,
-        }
-    }
-
-    fn count(&mut self, samples: usize) {
-        self.samples += samples;
-        let seconds = self.since.elapsed().as_secs_f64();
-        if seconds >= 5. {
-            let rate = self.samples as f64 / seconds;
-            eprintln!("call {}: {rate:.0} samples a second", self.way);
-            *self = Self::new(self.way);
-        }
-    }
-}
-
 /// Keeps what the speaker plays from going back to the other side through the microphone,
-/// where they would hear themselves a second time.
+/// where they would hear themselves a second time. Only if the user wants it: whoever wears a
+/// headset has no echo, and would only be harder to hear.
 #[derive(Default)]
 pub(crate) struct Echo {
-    /// Of what arrives for the speaker.
-    heard: Mutex<Option<Meter>>,
+    wanted: AtomicBool,
     /// When something loud was last played, and how loud.
     played: Mutex<Option<(std::time::Instant, u16)>>,
 }
@@ -356,9 +328,9 @@ fn peak(sound: &[i16]) -> u16 {
 
 impl Echo {
     fn played(&self, piece: &[i16]) {
-        let mut meter = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
-        let meter = meter.get_or_insert_with(|| Meter::new("speaker"));
-        meter.count(piece.len());
+        if !self.wanted.load(Ordering::Relaxed) {
+            return;
+        }
         let loud = peak(piece);
         let mut last = self.played.lock().unwrap_or_else(PoisonError::into_inner);
         let fresh = last.is_some_and(|(at, was)| at.elapsed() < ECHO / 2 && was > loud);
@@ -369,6 +341,9 @@ impl Echo {
 
     /// Turns down what the microphone heard, unless somebody speaks up over the speaker.
     fn quieten(&self, heard: &mut [i16]) {
+        if !self.wanted.load(Ordering::Relaxed) {
+            return;
+        }
         let last = *self.played.lock().unwrap_or_else(PoisonError::into_inner);
         if last.is_some_and(|(at, far)| at.elapsed() < ECHO && peak(heard) < far / 2) {
             heard.iter_mut().for_each(|s| *s /= 8);
@@ -412,6 +387,11 @@ impl Line {
         }
     }
 
+    /// Whether the microphone is turned down while the other side speaks.
+    pub fn less_echo(&self, wanted: bool) {
+        self.echo.wanted.store(wanted, Ordering::Relaxed);
+    }
+
     /// This microphone from now on; false if there is none at all.
     pub fn hear_with(&mut self, mic: i32) -> bool {
         self.deaf.store(true, Ordering::Relaxed);
@@ -420,9 +400,7 @@ impl Line {
         let (started, ready) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new().name("call mic".into());
         let running = thread.spawn(move || {
-            let mut meter = Meter::new("microphone");
             listen(mic, PIECE, &stop, &started, |piece| {
-                meter.count(piece.len());
                 if piece.len() == PIECE {
                     let mut piece = piece.to_vec();
                     echo.quieten(&mut piece);

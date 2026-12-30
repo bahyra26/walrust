@@ -1,3 +1,42 @@
+## 0.9.0 2026-12-30
+
+Most of this version is the work of [cakadi190](https://github.com/cakadi190). Thank you!
+
+### New
+- **Linux packages.** A .deb for Debian and Ubuntu and an AppImage for others, right here on the release page. GitHub installs and starts the .deb on six versions of Debian and Ubuntu, but few people have used it yet.
+- **Notifications show the photo of the chat**, gather several messages of one chat, and have buttons: mark as read, answer, decline.
+- **Quotes and lists in messages.** `> `, `- ` and `1. ` look as they should, and a list goes on by itself while you write.
+- **Edit the caption** of a photo or video you sent.
+- **A missed call is a card:** click it to call back.
+- **See who is typing** below the messages, with photo and name in groups.
+- **Drop files onto the window** also when no chat is open, then choose the chat.
+- **Show your screen** in a call with one person, and in group calls, under Linux.
+- **Save a status update**, or watch it without its sound.
+- **Malay and Traditional Chinese.** Both were translated by a machine: tell us what sounds odd.
+- **What changed in each version**, under Settings, Help and about.
+
+### Better
+- **Calls sound smoother** when the network is uneven. "Reduce echo", under Settings, Calls, turns your microphone down while the other side speaks. It is off unless you want it.
+- A reaction shows at once, and goes back if it could not be sent.
+- A chat begins at the first new message, also after you were away.
+- The settings are tidier, and the tray menu lists your accounts.
+- Linux: Walrust tells you about a newer version, and takes a message sound of your own.
+
+## 0.8.1 2026-12-30
+
+Fixes for what you told us about, above all signing in.
+
+### Fixed
+- **Signing in with the QR code.** Since 0.7.2 Walrust threw its own connection away about every 48 seconds while the code was on screen, so the code changed under your camera, and linking with a number could stop halfway. Now the code only changes when WhatsApp's own time for it is up.
+- **The QR code is easier to scan:** larger, with fewer and even squares.
+- **One photo, not two.** Phones send HD photos and videos twice, in two qualities. Walrust now shows them as one message, with the sharper one. Doubles from before stay in the chat, because they cannot be told apart from two real photos.
+- **Saving the same file again** no longer makes a second copy in Downloads.
+- **Messages at the top of the window go away by themselves** after a few seconds. A call whose end never reached this PC stops ringing, and is noted down as missed.
+
+### New
+- **Who reacted?** Click the reactions below a message to see the names. Yours can be taken back there.
+- **The pack of a sticker.** Click a sticker to see the name of its pack, who made it, and the others from it that you got. Add any of them to your favourites.
+
 ## 0.8.0 2026-12-29
 
 Group calls, right on your PC. They are **experimental**: tested with made-up calls, not yet with real people. [Tell us](https://github.com/bahyra26/walrust/issues) how your first one goes.

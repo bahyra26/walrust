@@ -8,7 +8,8 @@ Messages, history and signing in have been used with a real account. Most of the
 
 - Private and group chats, with the history from your phone
 - Reply, react, mention, forward, edit and delete for everyone
-- Photos, videos, voice messages, contacts and documents; paste or drop files into a chat. Several photos sent together are one album
+- Photos, videos, voice messages, contacts and documents; paste or drop files into a chat, or onto the window and then choose the chat. Captions can be edited. Several photos sent together are one album
+- **Bold**, *italic*, ~~struck~~ and `code`, quotes and lists. A list goes on by itself while you write
 - Link previews with picture, title and description, for links you get and links you send *(experimental)*
 - Places: search, move the map or use where this PC is, with a small map in the chat *(experimental)*
 - Polls: create, vote with one click, see who voted for what. Events: create *(experimental)*
@@ -30,13 +31,13 @@ Messages, history and signing in have been used with a real account. Most of the
 
 ## Calls *(experimental)*
 
-- Voice and video with one person, several, or a group of up to 32 people. Use headphones: there is no echo cancellation
+- Voice and video with one person, several, or a group of up to 32 people. Use headphones: there is no echo cancellation. With speakers, *Reduce echo* turns your microphone down while the other side speaks
 - Walrust asks before it uses the microphone or the camera, and a video call can be answered without the camera
 - Up to nine people on a page, with who speaks, who is muted and who still rings. Click somebody to make them large
 - Add people in the middle of a call, and ring again for those who did not answer
 - A volume for each person, raised hands and emoji
 - Call links: make one, join one after a question, and let people in from the waiting room
-- Show a screen or a window in a group video call (Windows). The windows of Walrust are left out
+- Show a screen or a window in a group video call. The windows of Walrust are left out. Under Linux also with one person
 - Choose the microphone, speaker and camera, also during a call. A video call stays in sight in a small window
 - History with missed calls, and favourites. Turn voice or video calls off on this PC only
 
@@ -66,7 +67,7 @@ What they cannot do: a voice call cannot become a video call when there are seve
 - Light and dark, ten colours or any `#RRGGBB`, chat backgrounds, your own photo; share a theme as a short code
 - Everything from 80% to 150% of its size, text size, a choice of fonts, your own emoji font, and a chat list as wide as you like
 - Keyboard shortcuts for most things, listed in Settings, and a search in Settings
-- Notifications for messages, reactions, missed and incoming calls; tray icon
+- Notifications for messages, reactions, missed and incoming calls, with the photo of the chat and buttons to mark as read, answer or decline; tray icon
 - Says when there is no connection and why, and connects again by itself
 - Tells you when a new version is out, and installs it if you want
 - Indonesian, English and Spanish

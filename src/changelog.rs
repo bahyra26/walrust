@@ -1,7 +1,6 @@
 //! What changed in each version, as told in the releases on GitHub (in English), and for
-//! the first two in the history of the code. It comes
-//! with the program, so it can be read without a connection. Add each new version on top of
-//! `assets/changelog.md`.
+//! the first two in the history of the code. It comes with the program, so it can be read
+//! without a connection. Add each new version on top of `assets/changelog.md`.
 
 const ALL: &str = include_str!("../assets/changelog.md");
 
@@ -21,7 +20,8 @@ pub fn all() -> Vec<Version> {
     parts
         .filter_map(|part| {
             let (head, rest) = part.split_once('\n')?;
-            let (version, date) = head.split_once(' ')?;
+            // Under Windows git may end lines in its way.
+            let (version, date) = head.trim_end().split_once(' ')?;
             let lines = rest
                 .trim()
                 .lines()
