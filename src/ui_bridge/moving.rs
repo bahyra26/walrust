@@ -3,6 +3,7 @@
 use super::*;
 use crate::accounts;
 use crate::model::Look;
+use crate::say;
 use slint::winit_030::winit::{dpi::PhysicalSize, window::Window};
 use std::io::{BufRead, Write};
 use std::process::{Child, Stdio};
@@ -105,6 +106,16 @@ pub(super) struct Leaving {
 
 impl State {
     /// `None` is for an account that is new here.
+    /// Picked in the menu of the tray: opens it, changing to it first if need be.
+    pub(super) fn open_account(&mut self, id: i32) {
+        // So that the change, or why it cannot be, is seen.
+        self.show_window();
+        let id = u32::try_from(id).unwrap_or(0);
+        if !self.guard.locked && id != accounts::in_use() {
+            self.change_account(Some(id));
+        }
+    }
+
     pub(super) fn change_account(&mut self, to: Option<u32>) {
         if self.leaving.is_some() {
             return;

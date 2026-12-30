@@ -1,5 +1,5 @@
 //! Sound on Linux: ffmpeg reads and decodes, and speaks to PulseAudio or PipeWire.
-use super::{PIECE, RATE, encode};
+use super::{Echo, PIECE, RATE, encode};
 use crate::film::{Latest, fitting, within};
 use crate::model::{Picture, Voice};
 use crate::tool;
@@ -22,7 +22,17 @@ pub fn listen(
 ) {
     let mut command = tool::ffmpeg();
     // Small fragments, so that little is lost at the end.
-    command.args(["-f", "pulse", "-fragment_size", "1600", "-i"]);
+    // Without these ffmpeg holds sound back to look at it first, and it comes in late.
+    command.args([
+        "-fflags",
+        "nobuffer",
+        "-probesize",
+        "32",
+        "-analyzeduration",
+        "0",
+    ]);
+    command.args(["-f", "pulse", "-fragment_size", "640"]);
+    command.args(["-sample_rate", &RATE.to_string(), "-channels", "1", "-i"]);
     command.arg(crate::devices::microphone(mic));
     command.args(["-ac", "1", "-ar", &RATE.to_string()]);
     command.args(["-f", "s16le", "-flush_packets", "1", "pipe:1"]);
@@ -78,19 +88,34 @@ fn speaker(device: &str, rate: u32, channels: u32) -> io::Result<(Child, ChildSt
     Ok((child, input))
 }
 
+/// Silence put ahead of the sound of a call.
+const CUSHION_MS: usize = 80;
+
 /// Plays what comes in until the channel is closed or `stop` is set.
 pub fn speak(
     chosen: i32,
     pieces: &Receiver<Vec<i16>>,
     stop: &AtomicBool,
     started: &std::sync::mpsc::Sender<bool>,
+    echo: &Echo,
 ) {
     let speaker = speaker(&crate::devices::speaker(chosen), RATE, 1);
     let _ = started.send(speaker.is_ok());
     let Ok((child, mut input)) = speaker else {
         return;
     };
+    // The other side comes in pieces of 20 ms, as the network lets them through. With
+    // nothing in hand every late one is heard as a gap, and the voice turns into a robot's.
+    let cushion = vec![0u8; RATE as usize / 1000 * CUSHION_MS * 2];
+    let mut last: Option<Instant> = None;
     while let Ok(piece) = pieces.recv_blocking() {
+        // At the start, and again after the sound had run out.
+        let ran_out = last.is_none_or(|at| at.elapsed() > Duration::from_millis(CUSHION_MS as u64));
+        if ran_out && input.write_all(&cushion).is_err() {
+            break;
+        }
+        last = Some(Instant::now());
+        echo.played(&piece);
         let length = piece.len().min(PIECE);
         let bytes: Vec<u8> = piece[..length]
             .iter()

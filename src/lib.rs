@@ -7,6 +7,7 @@ pub mod awake;
 pub mod backend;
 #[cfg_attr(target_os = "linux", path = "linux/camera.rs")]
 pub mod camera;
+pub mod changelog;
 mod chime;
 pub mod chorus;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]

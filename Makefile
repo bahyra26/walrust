@@ -9,6 +9,14 @@ MAINTAINER ?= Walrust contributors <noreply@github.com>
 CARGO ?= cargo
 TARGET_DIR ?= target
 BINARY := $(TARGET_DIR)/release/walrust
+
+# For a build to try, not to give away: make deb FAST=1. Thin LTO and split code generation
+# share the last step between cores, here half of them. The program gets larger.
+ifdef FAST
+export CARGO_BUILD_JOBS ?= $(shell expr $$(nproc) / 2)
+export CARGO_PROFILE_RELEASE_LTO := thin
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS := 16
+endif
 DIST := dist
 PACK := $(TARGET_DIR)/package
 TOOLS := $(TARGET_DIR)/tools
@@ -16,8 +24,10 @@ TOOLS := $(TARGET_DIR)/tools
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-DEB := $(DIST)/walrust_$(VERSION)_$(DEB_ARCH).deb
-APPIMAGE := $(DIST)/Walrust-$(VERSION)-$(MACHINE).AppImage
+# A further build of the same version, given as BUILD=2, is newer to apt too.
+PACKAGE_VERSION := $(VERSION)$(if $(BUILD),-$(BUILD))
+DEB := $(DIST)/walrust_$(PACKAGE_VERSION)_$(DEB_ARCH).deb
+APPIMAGE := $(DIST)/Walrust-$(PACKAGE_VERSION)-$(MACHINE).AppImage
 
 # Pinned, and checked before it is run.
 APPIMAGETOOL_VERSION := 1.9.1
@@ -95,7 +105,7 @@ deb: $(BINARY) $(PACK)/THIRD-PARTY-LICENSES.txt
 	@# The newest glibc symbol the program asks for is the oldest glibc it starts with.
 	glibc=$$(objdump -T $(BINARY) | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n1 | cut -d_ -f2); \
 	size=$$(du -sk $(PACK)/deb/usr | cut -f1); \
-	sed -e 's/@VERSION@/$(VERSION)/' -e 's/@ARCH@/$(DEB_ARCH)/' \
+	sed -e 's/@VERSION@/$(PACKAGE_VERSION)/' -e 's/@ARCH@/$(DEB_ARCH)/' \
 		-e "s/@GLIBC@/$$glibc/" -e "s/@SIZE@/$$size/" \
 		-e 's/@MAINTAINER@/$(MAINTAINER)/' \
 		packaging/linux/control.in > $(PACK)/deb/DEBIAN/control
@@ -122,8 +132,19 @@ appimage: $(BINARY) $(PACK)/THIRD-PARTY-LICENSES.txt $(APPIMAGETOOL)
 
 package: deb appimage
 	cd $(DIST) && for f in $(notdir $(DEB)) $(notdir $(APPIMAGE)); do sha256sum $$f > $$f.sha256; done
+	cd $(DIST) && sha256sum $(notdir $(DEB)) $(notdir $(APPIMAGE)) > SHA256SUMS
 	@ls -lh $(DEB) $(APPIMAGE)
+
+# A GPG signature beside each package and the list of checksums. GPG_KEY picks the key.
+sign:
+	cd $(DIST) && for f in *.deb *.AppImage SHA256SUMS; do \
+		gpg --batch --yes --armor $(GPG_OPTS) $(if $(GPG_KEY),--local-user $(GPG_KEY)) --detach-sign $$f || exit 1; \
+	done
 
 clean:
 	$(CARGO) clean
 	rm -rf $(DIST)
+
+# make release TARGET=linux_amd64 BUMP=patch PUSH=myfork: see scripts/release.sh.
+release:
+	PUSH=$(PUSH) scripts/release.sh $(TARGET) $(BUMP)

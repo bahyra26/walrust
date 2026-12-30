@@ -421,8 +421,8 @@ export component Bubble inherits Rectangle {
     // Photos and videos reach almost to the edge, and the words below are as wide as they are.
     out property <bool> framed: m.media == 1 || m.media == 2 || m.media == 3 || m.media == 6 || m.media == 7;
     property <length> most: root.framed ? root.media-w - 18px : root.max-text;
-    property <length> media-w: m.media == 2 ? min(330px, max-text + 18px) : root.framed ? min(m.media-width * 1px, max-text + 18px) : pictured ? min(m.media-width * 1px, max-text) : m.media == 4 ? min(270px, max-text) : 0px;
-    property <length> media-h: m.media == 4 ? 48px : pictured ? media-w * (m.media-height / m.media-width) : m.media == 2 ? 41px + m.file-lines * 19px : 0px;
+    property <length> media-w: m.media == 2 ? min(330px, max-text + 18px) : root.framed ? min(m.media-width * 1px, max-text + 18px) : pictured ? min(m.media-width * 1px, max-text) : m.media == 4 ? min(270px, max-text) : m.media == 8 ? min(300px, max-text) : 0px;
+    property <length> media-h: m.media == 8 ? 52px : m.media == 4 ? 48px : pictured ? media-w * (m.media-height / m.media-width) : m.media == 2 ? 41px + m.file-lines * 19px : 0px;
     property <length> media-x: root.framed ? 3px : 12px;
     property <length> above: root.author-h + root.quote-h;
     property <length> media-y: root.framed && root.above == 0px ? 3px : root.top + root.above + 1px;
@@ -434,7 +434,10 @@ export component Bubble inherits Rectangle {
     property <length> text-h: m.has-text ? body.height : 0px;
     property <bool> inline: m.answer == "" && m.single-line && m.has-text && !m.big && body.preferred-width + meta.width + 12px <= root.most;
     property <length> text-width: min(body.preferred-width, root.most);
-    property <length> content-width: root.framed ? root.most : max(
+    property <length> content-width: root.framed ? root.most
+        // A sticker sets the width: what is quoted above it is cut short.
+        : m.media == 5 ? max(media-w, author.visible ? min(max-text, author.preferred-width + (m.author-number != "" ? number.preferred-width + 12px : 0px)) : 0px)
+        : max(
         root.inline ? root.text-width + meta.width + 12px : max(root.text-width, meta.width),
         m.has-quote ? min(max-text, max(quote-author.preferred-width, quote-body.preferred-width + root.quote-sign) + 22px + root.quote-thumb) : 0px,
         author.visible ? min(max-text, author.preferred-width + (m.author-number != "" ? number.preferred-width + 12px : 0px)) : 0px,
@@ -604,6 +607,36 @@ export component Bubble inherits Rectangle {
         height: root.media-h;
         m: root.m;
     }
+    if m.media == 8: missed := TouchArea {
+        property <bool> back: Bridge.can-call && (m.sounds ? Bridge.settings.video-calls : Bridge.settings.voice-calls);
+        x: root.media-x;
+        y: root.media-y;
+        width: root.content-width;
+        height: root.media-h;
+        enabled: self.back;
+        mouse-cursor: self.back ? pointer : default;
+        accessible-role: button;
+        accessible-label: m.file-name;
+        accessible-action-default => { self.clicked(); }
+        clicked => { Bridge.start-call(Bridge.current-id, m.sounds); }
+        Rectangle {
+            x: 0px;
+            y: 5px;
+            width: 42px;
+            height: 42px;
+            border-radius: 21px;
+            background: Theme.ink.with-alpha(missed.has-hover ? 0.14 : 0.08);
+            Icon { width: 21px; height: 21px; stroke: Theme.danger; commands: m.sounds ? Glyphs.film : Glyphs.phone; }
+        }
+        VerticalLayout {
+            x: 52px;
+            width: parent.width - 52px;
+            alignment: center;
+            spacing: 2px;
+            Text { text: m.file-name; color: Theme.ink; font-size: 14.5px * root.zoom; font-weight: 600; overflow: elide; }
+            if missed.back: Text { text: @tr("Klik untuk menelepon balik"); color: Theme.muted; font-size: 12.5px * root.zoom; overflow: elide; }
+        }
+    }
     if m.media == 2: Document {
         x: root.media-x;
         y: root.media-y;
@@ -679,6 +712,47 @@ export component Bubble inherits Rectangle {
     }
 }
 
+// A bubble for each who is writing, under the last message and scrolling with it.
+component Typing inherits VerticalLayout {
+    for who in Bridge.typists: HorizontalLayout {
+        padding-left: 16px;
+        padding-bottom: 6px;
+        spacing: 8px;
+        alignment: start;
+        accessible-role: text;
+        accessible-label: who.name + " " + typed.text;
+        VerticalLayout { alignment: end; Avatar { width: 30px; height: 30px; chat: who.id; initials: who.initials; tint: who.tint; } }
+        Rectangle {
+            border-radius: 14px;
+            background: Theme.theirs;
+            width: inside.preferred-width;
+            height: inside.preferred-height;
+            inside := VerticalLayout {
+                padding: 8px;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 2px;
+                if who.name != "": Text { text: who.name; color: Theme.name-color(who.tint); font-size: 12.5px; font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    typed := Text { text: @tr("Sedang mengetik…"); color: Theme.muted; font-size: 13.5px; font-italic: true; vertical-alignment: center; }
+                    // Three dots, one after another.
+                    for n in 3: VerticalLayout {
+                        alignment: center;
+                        width: 5px;
+                        Rectangle {
+                            height: 5px;
+                            border-radius: 2.5px;
+                            background: Theme.muted;
+                            opacity: 0.3 + 0.7 * abs(sin((animation-tick() / 1200ms - n * 0.16) * 360deg));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 component MessageItem inherits Rectangle {
     in property <MessageRow> m;
     in property <int> row-index;
@@ -716,8 +790,8 @@ component MessageItem inherits Rectangle {
             { label: @tr("Salin gambar"), action: "copy-image", icon: Glyphs.copy, hidden: m.media != 1 && (m.media != 7 || root.photo == 0) },
             { label: @tr("Kirim ulang"), action: "retry", icon: Glyphs.again, hidden: !m.mine || m.status >= 0 },
             { label: @tr("Buka"), action: "open", icon: Glyphs.open, hidden: m.media != 2 && m.media != 3 },
-            { label: m.media == 7 ? @tr("Simpan semua ke Unduhan") : @tr("Simpan ke Unduhan"), action: "keep-file", icon: Glyphs.save, hidden: m.media == 0 || m.media == 5 || m.media == 6 },
-            { label: @tr("Simpan sebagai…"), action: "save", icon: Glyphs.save, hidden: m.media == 0 || m.media == 6 || m.media == 7 },
+            { label: m.media == 7 ? @tr("Simpan semua ke Unduhan") : @tr("Simpan ke Unduhan"), action: "keep-file", icon: Glyphs.save, hidden: m.media == 0 || m.media == 5 || m.media == 6 || m.media == 8 },
+            { label: @tr("Simpan sebagai…"), action: "save", icon: Glyphs.save, hidden: m.media == 0 || m.media == 6 || m.media == 7 || m.media == 8 },
             { label: @tr("Tampilkan satu per satu"), action: "unfold", icon: Glyphs.open, hidden: m.media != 7 },
             { label: m.kept ? @tr("Hapus dari stikerku") : @tr("Simpan stiker"), action: "keep", icon: Glyphs.star, hidden: m.media != 5 },
             { label: @tr("Edit"), action: "edit", icon: Glyphs.edit, hidden: !m.can-edit },
@@ -1144,16 +1218,25 @@ export component Conversation inherits Rectangle {
             changed visible-height => {
                 if root.following && Bridge.rows.length > 0 { root.scroll-to-end(); }
             }
-            for m[i] in Bridge.rows: MessageItem {
+            // Someone beginning to write makes the list longer: stay at its end.
+            property <int> writing: Bridge.typists.length;
+            changed writing => {
+                if root.following && Bridge.rows.length > 0 { root.scroll-to-end(); }
+            }
+            for m[i] in Bridge.rows: VerticalLayout {
                 width: list.visible-width;
-                m: m;
-                row-index: i;
-                last: i == Bridge.rows.length - 1;
-                top: list.absolute-position.y;
-                bottom: list.absolute-position.y + list.height;
-                covered: root.covered;
-                ask-revoke(r) => { root.ask-revoke(r); }
-                copy-text(t) => { root.copy-text(t); }
+                MessageItem {
+                    width: list.visible-width;
+                    m: m;
+                    row-index: i;
+                    last: i == Bridge.rows.length - 1;
+                    top: list.absolute-position.y;
+                    bottom: list.absolute-position.y + list.height;
+                    covered: root.covered;
+                    ask-revoke(r) => { root.ask-revoke(r); }
+                    copy-text(t) => { root.copy-text(t); }
+                }
+                if i == Bridge.rows.length - 1 && Bridge.typists.length > 0: Typing { }
             }
         }
         composer := Composer { visible: !root.closed; max-height: root.closed ? 0px : 1000px; }

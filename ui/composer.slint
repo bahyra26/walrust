@@ -251,6 +251,17 @@ export component Composer inherits Rectangle {
                                 root.submit();
                                 return accept;
                             }
+                            // Any other Return is a new line, which a list goes on with.
+                            if e.text == Key.Return {
+                                let cursor = self.cursor-position-byte-offset;
+                                let after = Bridge.list-cursor(self.text, cursor);
+                                if after >= 0 {
+                                    self.text = Bridge.list-break(self.text, cursor);
+                                    self.set-selection-offsets(after, after);
+                                    Bridge.draft-changed(self.text, after);
+                                    return accept;
+                                }
+                            }
                             if e.text == Key.Escape && Bridge.emoji-open { Bridge.emoji-open = false; return accept; }
                             if e.text == Key.Escape && Bridge.attachments.length > 0 { Bridge.detach(-1); return accept; }
                             if e.text == Key.Escape && Bridge.mode != ComposerMode.new {

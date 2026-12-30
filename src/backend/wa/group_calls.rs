@@ -656,6 +656,8 @@ impl Engine<'_> {
         };
         let number = talk.number;
         let shared = std::mem::replace(&mut talk.shown.shares, target.is_some());
+        // With one person the screen goes out as the picture, without WhatsApp being told.
+        let group = talk.shown.group;
         let webcam = View::Webcam(talk.devices[2]);
         let Some(target) = target else {
             if !shared {
@@ -669,7 +671,9 @@ impl Engine<'_> {
             let camera = talk.shown.camera;
             self.tell_call();
             tokio::spawn(async move {
-                let _ = handle.stop_screen_share().await;
+                if group {
+                    let _ = handle.stop_screen_share().await;
+                }
                 if !camera {
                     let _ = handle.stop_video().await;
                 }
@@ -682,7 +686,7 @@ impl Engine<'_> {
         if let Some(eye) = &talk.sight.eye {
             eye.see_with(view);
             self.tell_call();
-            if !shared {
+            if !shared && group {
                 self.ask(move |_| async move {
                     let shown = handle.start_screen_share(None).await;
                     shown.is_err().then_some(failed)
@@ -690,13 +694,20 @@ impl Engine<'_> {
             }
             return;
         }
+        let running = std::mem::replace(&mut talk.shown.video, true);
         let Some((source, sink)) = self.look(Some(view)) else {
             return;
         };
         self.tell_call();
         self.ask(move |_| async move {
-            let on = handle.resume_video(source, sink).await.is_ok()
-                && handle.start_screen_share(None).await.is_ok();
+            let on = match group {
+                true => {
+                    handle.resume_video(source, sink).await.is_ok()
+                        && handle.start_screen_share(None).await.is_ok()
+                }
+                false if running => handle.resume_video(source, sink).await.is_ok(),
+                false => handle.start_video(source, sink).await.is_ok(),
+            };
             (!on).then_some(failed)
         });
     }

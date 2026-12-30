@@ -403,9 +403,9 @@ impl Engine<'_> {
             false => Line::open(devices[0], devices[1]),
         };
         let Some(line) = line else {
-            self.error(here(
-                t("Mikrofon atau speaker tidak bisa dipakai. Cek izin mikrofon di pengaturan Windows."),
-                t("Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara sistem."),
+            self.error(&crate::say!(
+                "Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara {platform}.",
+                platform = crate::lang::platform()
             ));
             return Ok(None);
         };
@@ -448,9 +448,10 @@ impl Engine<'_> {
             eye.see_with(View::Webcam(new[2]));
         }
         if !heard || !spoken {
-            self.error(
-                "Mikrofon atau speaker tidak bisa dipakai. Cek izin mikrofon di pengaturan Windows.",
-            );
+            self.error(&crate::say!(
+                "Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara {platform}.",
+                platform = crate::lang::platform()
+            ));
         }
     }
 

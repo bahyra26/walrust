@@ -98,7 +98,8 @@ pub(super) fn call_view(c: Call) -> ui::CallView {
         hand: c.hand,
         reaction: c.reaction.into(),
         shares: c.shares,
-        can_share: c.group && c.video && crate::screen::possible(),
+        can_share: (c.group && c.video || !c.group && cfg!(target_os = "linux"))
+            && crate::screen::possible(),
         link: c.link.into(),
         lobby: c.lobby,
         approval: c.approval.map_or(-1, i32::from),
@@ -109,7 +110,10 @@ impl State {
     /// The people of the call, or none once it is over.
     pub(super) fn crowd_changed(&mut self, call: Option<&Call>) {
         let Some(call) = call.filter(|c| c.group) else {
-            if !self.crowd.people.is_empty() || self.crowd.shares {
+            // With one person there is no crowd, but the screen can be shown, as under Linux.
+            let one = call.is_some();
+            let shares = call.is_some_and(|c| c.shares);
+            if !self.crowd.people.is_empty() || (self.crowd.shares && !shares) {
                 let (room, watched) = (self.crowd.room, self.crowd.watched);
                 self.crowd = Crowd {
                     room,
@@ -117,10 +121,13 @@ impl State {
                     ..Crowd::default()
                 };
             }
+            self.crowd.shares = shares;
             self.bridge(|b| {
                 b.set_callers_open(false);
-                b.set_screens_open(false);
-                b.set_screens(ModelRc::default());
+                if !one {
+                    b.set_screens_open(false);
+                    b.set_screens(ModelRc::default());
+                }
                 b.set_callers(ModelRc::default());
                 b.set_tiles(ModelRc::default());
                 b.set_tile_faces(ModelRc::default());

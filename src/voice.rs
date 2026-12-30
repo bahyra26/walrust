@@ -301,6 +301,81 @@ fn listen_to(
 /// Samples in one piece of a call: 60 ms, what WhatsApp's call sound is cut into.
 const PIECE: usize = 960;
 
+/// 20 ms of silence, and how many of them go ahead of the sound of a call.
+#[cfg(windows)]
+const SILENCE: usize = 320;
+#[cfg(windows)]
+const CUSHION: usize = 4;
+
+/// Tells on the terminal how much sound passes in a call, to find sound that comes twice:
+/// each way should be close to 16000 samples a second. Nothing of the sound is told.
+struct Meter {
+    way: &'static str,
+    since: std::time::Instant,
+    samples: usize,
+}
+
+impl Meter {
+    fn new(way: &'static str) -> Self {
+        Self {
+            way,
+            since: std::time::Instant::now(),
+            samples: 0,
+        }
+    }
+
+    fn count(&mut self, samples: usize) {
+        self.samples += samples;
+        let seconds = self.since.elapsed().as_secs_f64();
+        if seconds >= 5. {
+            let rate = self.samples as f64 / seconds;
+            eprintln!("call {}: {rate:.0} samples a second", self.way);
+            *self = Self::new(self.way);
+        }
+    }
+}
+
+/// Keeps what the speaker plays from going back to the other side through the microphone,
+/// where they would hear themselves a second time.
+#[derive(Default)]
+pub(crate) struct Echo {
+    /// Of what arrives for the speaker.
+    heard: Mutex<Option<Meter>>,
+    /// When something loud was last played, and how loud.
+    played: Mutex<Option<(std::time::Instant, u16)>>,
+}
+
+/// Quieter than this leaves no echo worth the name.
+const LOUD: u16 = 1_000;
+/// From writing sound out until its echo is over.
+const ECHO: std::time::Duration = std::time::Duration::from_millis(450);
+
+fn peak(sound: &[i16]) -> u16 {
+    sound.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0)
+}
+
+impl Echo {
+    fn played(&self, piece: &[i16]) {
+        let mut meter = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        let meter = meter.get_or_insert_with(|| Meter::new("speaker"));
+        meter.count(piece.len());
+        let loud = peak(piece);
+        let mut last = self.played.lock().unwrap_or_else(PoisonError::into_inner);
+        let fresh = last.is_some_and(|(at, was)| at.elapsed() < ECHO / 2 && was > loud);
+        if loud > LOUD && !fresh {
+            *last = Some((std::time::Instant::now(), loud));
+        }
+    }
+
+    /// Turns down what the microphone heard, unless somebody speaks up over the speaker.
+    fn quieten(&self, heard: &mut [i16]) {
+        let last = *self.played.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.is_some_and(|(at, far)| at.elapsed() < ECHO && peak(heard) < far / 2) {
+            heard.iter_mut().for_each(|s| *s /= 8);
+        }
+    }
+}
+
 /// Microphone and speaker during a call. Dropping it turns both off.
 pub struct Line {
     pub heard: Receiver<Vec<i16>>,
@@ -311,6 +386,7 @@ pub struct Line {
     /// Stop what listens and what speaks now.
     deaf: Arc<AtomicBool>,
     mute: Arc<AtomicBool>,
+    echo: Arc<Echo>,
 }
 
 impl Line {
@@ -332,6 +408,7 @@ impl Line {
             mouth,
             deaf: Default::default(),
             mute: Default::default(),
+            echo: Default::default(),
         }
     }
 
@@ -339,13 +416,17 @@ impl Line {
     pub fn hear_with(&mut self, mic: i32) -> bool {
         self.deaf.store(true, Ordering::Relaxed);
         self.deaf = Default::default();
-        let (stop, ear) = (self.deaf.clone(), self.ear.clone());
+        let (stop, ear, echo) = (self.deaf.clone(), self.ear.clone(), self.echo.clone());
         let (started, ready) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new().name("call mic".into());
         let running = thread.spawn(move || {
+            let mut meter = Meter::new("microphone");
             listen(mic, PIECE, &stop, &started, |piece| {
+                meter.count(piece.len());
                 if piece.len() == PIECE {
-                    let _ = ear.try_send(piece.to_vec());
+                    let mut piece = piece.to_vec();
+                    echo.quieten(&mut piece);
+                    let _ = ear.try_send(piece);
                 }
                 !ear.is_closed()
             });
@@ -357,7 +438,7 @@ impl Line {
     pub fn speak_with(&mut self, speaker: i32) -> bool {
         self.mute.store(true, Ordering::Relaxed);
         self.mute = Default::default();
-        let (stop, mouth) = (self.mute.clone(), self.mouth.clone());
+        let (stop, mouth, echo) = (self.mute.clone(), self.mouth.clone(), self.echo.clone());
         let (started, ready) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new().name("call sound".into());
         let running = thread.spawn(move || {
@@ -366,10 +447,10 @@ impl Line {
                 crate::devices::speaker(speaker),
                 &stop,
                 &started,
-                |device, on| speak_to(device, &mouth, &stop, on),
+                |device, on| speak_to(device, &mouth, &stop, &echo, on),
             );
             #[cfg(target_os = "linux")]
-            speak(speaker, &mouth, &stop, &started);
+            speak(speaker, &mouth, &stop, &started, &echo);
         });
         running.is_ok() && ready.recv() == Ok(true)
     }
@@ -389,6 +470,7 @@ fn speak_to(
     chosen: u32,
     pieces: &Receiver<Vec<i16>>,
     stop: &AtomicBool,
+    echo: &Echo,
     on: &mut dyn FnMut(),
 ) -> End {
     let mut device = HWAVEOUT::default();
@@ -399,7 +481,8 @@ fn speak_to(
         return End::Gone;
     }
     on();
-    let mut sound = vec![vec![0i16; PIECE]; 6];
+    // What comes in is mostly 20 ms long, so many are needed to hold enough of it.
+    let mut sound = vec![vec![0i16; PIECE]; 16];
     let mut headers = headers(&mut sound);
     let mut used = vec![false; headers.len()];
     let mut next = 0;
@@ -414,6 +497,21 @@ fn speak_to(
             if stop.load(Ordering::Relaxed) {
                 break;
             }
+            // The other side comes as the network lets it through. When all was played,
+            // some silence first, so that a late piece is not heard as a gap.
+            let idle = (0..headers.len()).all(|i| !used[i] || is_done(&raw mut headers[i]));
+            if idle {
+                for _ in 0..CUSHION {
+                    sound[next].fill(0);
+                    let header = &raw mut headers[next];
+                    (*header).dwBufferLength = SILENCE as u32 * 2;
+                    if waveOutWrite(device, header, HEADER) != 0 {
+                        break;
+                    }
+                    used[next] = true;
+                    next = (next + 1) % headers.len();
+                }
+            }
             let header = &raw mut headers[next];
             // All are waiting to be played: the call would lag behind more and more.
             if used[next] && !is_done(header) {
@@ -424,6 +522,7 @@ fn speak_to(
                 continue;
             }
             last = Instant::now();
+            echo.played(&piece);
             let length = piece.len().min(PIECE);
             sound[next][..length].copy_from_slice(&piece[..length]);
             (*header).dwBufferLength = length as u32 * 2;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Walrust untuk Windows</title>
+<title>Walrust untuk Windows dan Linux</title>
 <meta name="description" content="Client WhatsApp tidak resmi untuk Windows yang ringan, ditulis dengan Rust. Kode terbuka, tanpa server, temanya bisa diatur.">
 <meta property="og:title" content="Walrust">
 <meta property="og:description" content="Client WhatsApp tidak resmi untuk Windows yang ringan, ditulis dengan Rust.">
@@ -43,6 +43,11 @@ nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline}
 .hero div{padding-bottom:clamp(90px,11vw,170px);position:relative;z-index:1}
 .hero p{font-size:19px;margin:20px 0 28px;color:#e3f5ec;max-width:46ch}.hero .small{font-size:15px;margin:16px 0 0}.hero .small a{color:#fff}
 .go{display:flex;flex-wrap:wrap;gap:12px}
+header:has(details[open]){overflow:visible;z-index:6}.hero .go{padding-bottom:0}.hero div:has(details[open]){z-index:4}
+.go{position:relative}.more summary{list-style:none;cursor:pointer;gap:8px}.more summary::-webkit-details-marker{display:none}
+.more summary::after{content:"";border:5px solid transparent;border-top-color:currentColor;margin-top:5px}
+.more ul{position:absolute;z-index:5;top:calc(100% + 8px);left:0;width:max-content;max-width:min(340px,88vw);margin:0;padding:6px;list-style:none;border-radius:14px;background:var(--bg);color:var(--ink);box-shadow:0 18px 44px #04261a66}
+.more li a{display:block;padding:11px 14px;border-radius:9px;font-size:15px;text-decoration:none}.more li a:hover{background:var(--ice)}
 .walrus{width:min(100%,600px);aspect-ratio:1.18;justify-self:end;position:relative;z-index:1;margin-bottom:clamp(48px,7.2vw,102px)}
 .walrus svg,.walrus canvas{position:absolute;inset:0;width:100%;height:100%}.walrus canvas{opacity:0;cursor:pointer}.walrus.alive canvas{opacity:1;transition:opacity .4s}.walrus.alive svg{visibility:hidden}
 .sea path{stroke:#fff;stroke-opacity:.16;stroke-width:3;vector-effect:non-scaling-stroke}
@@ -179,9 +184,9 @@ header.still *{animation-play-state:paused}
   <div class="hero">
     <div>
       <h1 data-t="h1">Chat jalan terus, laptop tetap enteng</h1>
-      <p data-t="sub">Walrust adalah aplikasi WhatsApp tidak resmi untuk Windows. Ukurannya kecil, hemat memori, gratis, dan kodenya terbuka.</p>
-      <span class="go"><a class="btn" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a><a class="btn ghost" href="https://github.com/bahyra26/walrust" data-t="code">Lihat kodenya</a></span>
-      <p class="small" data-t="req">Satu installer untuk Windows 10 dan 11, juga percobaan untuk Windows 7 dan 8. 30,4 MB, tidak butuh admin. Lebih suka tanpa dipasang? Ambil zip untuk <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 dan 11</a> atau <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, dan 32-bit</a>.</p>
+      <p data-t="sub">Walrust adalah aplikasi WhatsApp tidak resmi untuk Windows dan Linux. Ukurannya kecil, hemat memori, gratis, dan kodenya terbuka.</p>
+      <div class="go"><a class="btn dl" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a><details class="more"><summary class="btn ghost" data-t="other">Pilihan lain</summary><ul><li><a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="m1">Windows 10 dan 11, installer .exe</a></li><li><a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip" data-t="m2">Windows 10 dan 11, zip tanpa dipasang</a></li><li><a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip" data-t="m3">Windows 7, 8, dan 32-bit, zip</a></li><li><a href="#linux" data-t="m4">Debian, Ubuntu, dan turunannya, .deb</a></li><li><a href="#linux" data-t="m5">Linux lainnya, AppImage</a></li></ul></details><a class="btn ghost" href="https://github.com/bahyra26/walrust" data-t="code">Lihat kodenya</a></div>
+      <p class="small req" data-t="req">Satu installer untuk Windows 10 dan 11, juga percobaan untuk Windows 7 dan 8. 30,4 MB, tidak butuh admin. Lebih suka tanpa dipasang? Ambil zip untuk <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 dan 11</a> atau <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, dan 32-bit</a>.</p>
     </div>
     <div class="walrus" id="walrus"><canvas aria-hidden="true"></canvas>
     <svg viewBox="0 0 520 430" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Kartun walrus berbaring di atas bongkahan es sambil mengirim chat">
@@ -262,7 +267,7 @@ header.still *{animation-play-state:paused}
     <div><h3 data-t="s6">Link panggilan</h3><p data-t="s6p">Buat link, kirim ke chat, dan izinkan siapa yang boleh masuk.</p></div>
     <div><h3 data-t="s7">Bagikan layar</h3><p data-t="s7p">Tunjukkan satu layar atau satu jendela di video call grup. Jendela Walrust tidak ikut terlihat.</p></div>
     <div><h3 data-t="s8">Angkat tangan dan reaksi</h3><p data-t="s8p">Minta giliran bicara, atau kirim emoji tanpa memotong pembicaraan.</p></div>
-    <div><h3 data-t="s9">Juga untuk Linux</h3><p data-t="s9p">Untuk Debian, Ubuntu, dan sejenisnya. Untuk sekarang masih <a href="https://github.com/bahyra26/walrust#linux-debian-ubuntu">dibangun sendiri</a> dari kodenya.</p></div>
+    <div><h3 data-t="s9">Juga untuk Linux</h3><p data-t="s9p">Untuk Debian, Ubuntu, dan sejenisnya. Lihat <a href="#linux">cara mengunduh dan memasangnya</a>.</p></div>
   </div>
   <p class="no" data-p="-70" data-t="no"><b>Masih percobaan:</b> stiker bersuara, buat komunitas dan acara, kamera, kirim lokasi, preview di link yang kamu kirim, telepon dan video call, panggilan grup, Meta AI, dan simpan kontak belum diuji dengan akun sungguhan. <b>Belum ada:</b> beberapa akun yang tersambung bersamaan.</p>
 </div></section>
@@ -309,7 +314,7 @@ header.still *{animation-play-state:paused}
   <div><h2 data-t="g">Pasang dalam semenit</h2>
     <p class="lead" data-t="gp">Unduh installernya, buka, lalu scan kode QR dengan HP. Installer memilih sendiri versi yang cocok dengan Windows kamu.</p>
     <p class="lead" data-t="gb">Ditahan browser atau diblokir Windows? <a href="#blokir">Ini cara aman mengatasinya</a>.</p>
-    <p class="go" style="margin-top:26px"><a class="btn solid" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a></p></div>
+    <p class="go" style="margin-top:26px"><a class="btn solid dl" href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe" data-t="get">Unduh untuk Windows</a></p></div>
   <div data-p="-90"><p class="lead" style="margin:0 0 16px" data-t="dev">Suka ngoprek? Bangun sendiri dengan <a href="https://rustup.rs">Rust</a>, lalu <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md">bantu bikin lebih bagus</a>.</p>
   <pre><code>git clone https://github.com/bahyra26/walrust
 cd walrust
@@ -328,7 +333,19 @@ cargo run --profile quick -- --demo</code></pre></div>
   </div>
   <p class="warn" data-t="bw"><b>Jangan matikan antivirus.</b> Kalau antivirusmu menyebut nama virus tertentu, jangan buka file-nya dan <a href="https://github.com/bahyra26/walrust/security">laporkan ke kami</a>. Kalau yang memblokir Smart App Control, fitur itu tidak bisa mengecualikan satu aplikasi: pakai PC lain, atau bangun sendiri dari kodenya.</p>
 </div></section>
-<section class="band ice" id="ikut"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-220" style="--x:3%;--y:22%;--s:48px;--w:48px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-340" style="--x:56%;--y:10%;--s:88px;--w:88px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-200" style="--x:88%;--y:76%;--s:104px;--w:104px;--o:0.17"><g class="swim"><use href="#f"/></g></svg></div><div class="in">
+<section class="band ice" id="linux"><div class="in">
+  <h2 data-t="l">Unduh untuk Linux</h2>
+  <p class="lead" data-t="lp">Untuk Debian 13 dan turunannya, serta Ubuntu 26.10, di PC 64-bit Intel atau AMD. Versi Linux masih baru, jadi belum seteruji versi Windows.</p>
+  <div class="list soon">
+    <div><h3>Debian 13</h3><p data-t="ld">Juga turunannya, seperti LMDE 7 dan MX Linux 25. Pemasangan di Debian 13 diperiksa otomatis; turunannya belum dicoba.</p></div>
+    <div><h3>Ubuntu 26.10</h3><p data-t="lu">Versi Linux dikerjakan dan dicoba di sini.</p></div>
+    <div><h3 data-t="lo">Rilis lainnya</h3><p data-t="lop">Debian 12 serta Ubuntu 22.04, 24.04, dan 26.04 ikut diperiksa otomatis.</p></div>
+  </div>
+  <p class="lead" style="margin-top:30px" data-t="lg">File Linux belum ada di halaman rilis. Buka <a href="https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain">build terbaru</a>, masuk ke GitHub, unduh <b>walrust-linux-x86_64</b> di bagian Artifacts, lalu ekstrak dan pasang:</p>
+  <pre><code>sudo apt install ./walrust_*.deb</code></pre>
+  <p class="go" style="margin-top:20px"><a class="btn solid" href="https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain" data-t="lb">Ambil paket .deb</a></p>
+</div></section>
+<section class="band" id="ikut"><div class="deep" aria-hidden="true"><svg viewBox="0 0 40 40" data-p="-220" style="--x:3%;--y:22%;--s:48px;--w:48px"><g><use href="#b"/></g></svg><svg viewBox="0 0 40 40" data-p="-340" style="--x:56%;--y:10%;--s:88px;--w:88px;--o:0.12"><g><use href="#b"/></g></svg><svg viewBox="0 0 120 60" data-p="-200" style="--x:88%;--y:76%;--s:104px;--w:104px;--o:0.17"><g class="swim"><use href="#f"/></g></svg></div><div class="in">
   <h2 data-t="i">Ayo bangun Walrust bareng</h2>
   <p class="lead" data-t="ip">Kodenya terbuka, dan siapa saja boleh ikut. Caranya cuma empat langkah.</p>
   <div class="safe steps">
@@ -355,11 +372,14 @@ const light=c=>{const [r,g,b]=c.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
 const contrast=(a,b)=>{const x=light(a),y=light(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
 const until=(c,to,from,n)=>{for(let i=0;i<=20;i++){const m=mix(to,c,i/20);if(contrast(m,from)>=n)return m}return to};
 // Indonesian is written in the page itself.
-const id={light:'Terang',dark:'Gelap',copied:'Tersalin',press:'Tekan Ctrl+C',day:'Mode terang'};
+const id={getlin:'Unduh untuk Linux',reqlin:'Paket .deb untuk Debian 13, Ubuntu, dan turunannya, di PC 64-bit Intel atau AMD. Memakai sistem lain? Buka Pilihan lain.',light:'Terang',dark:'Gelap',copied:'Tersalin',press:'Tekan Ctrl+C',day:'Mode terang'};
 const en={
+getlin:'Download for Linux',reqlin:'A .deb package for Debian 13, Ubuntu and their derivatives, on 64-bit Intel or AMD PCs. On something else? Open Other options.',
+other:'Other options',m1:'Windows 10 and 11, .exe installer',m2:'Windows 10 and 11, zip without installing',m3:'Windows 7, 8, and 32-bit, zip',m4:'Debian, Ubuntu and derivatives, .deb',m5:'Other Linux, AppImage',
 nav1:'Features',nav4:'Peek',nav2:'Themes',nav3:'Privacy',night:'Dark mode',day:'Light mode',light:'Light',dark:'Dark',copy:'Copy code',copied:'Copied',press:'Press Ctrl+C',
-h1:'Keep chatting, keep your laptop light',sub:'Walrust is an unofficial WhatsApp app for Windows. It is small, easy on memory, free, and open source.',
+h1:'Keep chatting, keep your laptop light',sub:'Walrust is an unofficial WhatsApp app for Windows and Linux. It is small, easy on memory, free, and open source.',
 get:'Download for Windows',code:'See the code',req:'One installer for Windows 10 and 11, and as a trial for Windows 7 and 8. 30.4 MB, no administrator needed. Rather not install it? Take the zip for <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 and 11</a> or <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, and 32-bit</a>.',
+l:'Download for Linux',lp:'For Debian 13 and its derivatives, and Ubuntu 26.10, on 64-bit Intel or AMD PCs. The Linux version is new, so it is less tried than the Windows one.',ld:'Also its derivatives, such as LMDE 7 and MX Linux 25. Installing on Debian 13 is checked automatically; the derivatives are not tried.',lu:'The Linux version was made and tried on it.',lo:'Other releases',lop:'Debian 12 and Ubuntu 22.04, 24.04, and 26.04 are checked automatically too.',lg:'The releases do not carry Linux files yet. Open the <a href="https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain">latest build</a>, sign in to GitHub, take <b>walrust-linux-x86_64</b> under Artifacts, then unzip it and install:',lb:'Get the .deb package',code:'See the code',req:'One installer for Windows 10 and 11, and as a trial for Windows 7 and 8. 29.7 MB, no administrator needed. Rather not install it? Take the zip for <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip">Windows 10 and 11</a> or <a href="https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip">Windows 7, 8, and 32-bit</a>.',
 shot:'The chats in this picture are made up. Want to look around without an account? Run <code>walrust.exe --demo</code>.',
 mem:'Leave the RAM for everything else',times:'About 13 times lighter. Keep the rest for your tabs, games, or work.',how:'Memory while open and idle, on the same PC and with the same account of about 100,000 messages. Measured on December 27, 2026. <a href="https://github.com/bahyra26/walrust#memory">How it was measured</a>.',
 vs:'Compared with ZapFast',vsp:'<a href="https://github.com/crmne/zapfast">ZapFast</a> is also written in Rust and uses the same WhatsApp library. It is more mature and runs on more systems. Choose ZapFast if you need several numbers at once. Choose Walrust if you use Windows and want it as light as possible.',vsn:'The two RAM figures come from different PCs, systems and methods, so this is not a direct contest. What is said about ZapFast comes from its own <a href="https://zapfast.rocks/benchmarks/">measurements</a> and <a href="https://zapfast.rocks/what-is-zapfast/">list of features</a>, read on December 27, 2026.',
@@ -400,7 +420,7 @@ s5:'Add people',s5p:'Bring somebody in during a call, or ring again for those wh
 s6:'Call links',s6p:'Make a link, send it to a chat, and decide who gets in.',
 s7:'Share your screen',s7p:'Show a screen or a window in a group video call. The windows of Walrust stay hidden.',
 s8:'Raise your hand, react',s8p:'Ask for a turn, or send an emoji without interrupting.',
-s9:'For Linux too',s9p:'For Debian, Ubuntu and the like. For now you <a href="https://github.com/bahyra26/walrust#linux-debian-ubuntu">build it yourself</a> from the source.',
+s9:'For Linux too',s9p:'For Debian, Ubuntu and the like. See <a href="#linux">how to download and install it</a>.',
 j1:'Fork it on GitHub',j1p:'Copy the code to your account, then to your PC.',
 j2:'Change the code',j2p:'Try it with made-up chats, without a WhatsApp account.',
 j3:'Send a pull request',j3p:'Say what changes.',
@@ -409,6 +429,16 @@ nav5:'Join in',i:'Build Walrust with us',ip:'The code is open, and anybody can j
 dev:'Like to tinker? Build it yourself with <a href="https://rustup.rs">Rust</a>, then <a href="https://github.com/bahyra26/walrust/blob/main/CONTRIBUTING.md">help make it better</a>.',
 foot:'Walrust is licensed under GPL-3.0. It is not made by or affiliated with WhatsApp or Meta. WhatsApp is a trademark of its owner.'};
 for(const e of document.querySelectorAll('[data-t]'))id[e.dataset.t]??=e.innerHTML;
+// Offer what fits this PC. A browser does not tell which Linux it is, so all of them get the .deb.
+const system=navigator.userAgentData?.platform||navigator.userAgent;
+if(/Linux|X11/.test(system)&&!/Android|CrOS/.test(navigator.userAgent)){
+  for(const a of document.querySelectorAll('a.dl')){a.href='#linux';a.dataset.t='getlin';a.textContent=id.getlin}
+  for(const e of document.querySelectorAll('.req')){e.dataset.t='reqlin';e.textContent=id.reqlin}
+}
+const more=document.querySelector('.more');
+more.addEventListener('click',e=>{if(e.target.closest('li a'))more.open=false});
+addEventListener('click',e=>{if(!more.contains(e.target))more.open=false});
+addEventListener('keydown',e=>{if(e.key=='Escape'&&more.open){more.open=false;more.querySelector('summary').focus()}});
 const kept=k=>{try{return localStorage.getItem(k)}catch{}},keep=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
 let words=id;
 const word=k=>words[k];

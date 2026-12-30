@@ -20,6 +20,16 @@ export struct MenuRow { label: string, action: string, icon: string, danger: boo
     // In place of the icon, when there is one.
     photo: image }
 // Someone with status updates. `ring-new` and `ring-old` draw the parts of the ring.
+// Somebody who is writing in the open chat; the name is empty outside groups.
+// What changed in one version.
+export struct ChangeRow { version: string, date: string, body: styled-text }
+export struct Typist {
+    id: string,
+    name: string,
+    initials: string,
+    tint: int,
+}
+
 export struct StoryRow {
     id: string, name: string, initials: string, tint: int, time: string,
     ring-new: string, ring-old: string,
@@ -313,6 +323,9 @@ export global Bridge {
 
     /// Some words differ from those on Windows.
     in property <bool> linux;
+    in property <[ChangeRow]> changes;
+    // Windows, or the name of the distribution.
+    in property <string> platform;
     in property <[string]> fonts: ["Segoe UI"];
 
     // A newer version. state: 0 not asked, 1 asking, 2 this is the newest, 3 there is one,
@@ -488,11 +501,16 @@ export global Bridge {
     in property <bool> story-held;
     callback story-start();
     callback story-hold(held: bool);
+    // Stays as it was chosen, from one update to the next.
+    in-out property <bool> story-muted;
+    callback story-mute(muted: bool);
+    callback story-save();
     callback story-tick();
     callback story-outside();
     in property <bool> story-open;
     in property <StoryView> story: { media-id: -1 };
     in property <[PersonRow]> story-views;
+    in property <[Typist]> typists;
     // Writing one, and what it can look like.
     in-out property <bool> story-writing;
     in property <[color]> story-colors;
@@ -507,6 +525,9 @@ export global Bridge {
     pure callback code-closed(text: string, cursor: int) -> string;
     pure callback code-put(text: string, cursor: int, emoji: string) -> string;
     pure callback code-cursor(text: string, cursor: int, emoji: string) -> int;
+    // A new line in a list; the cursor is -1 where there is none.
+    pure callback list-break(text: string, cursor: int) -> string;
+    pure callback list-cursor(text: string, cursor: int) -> int;
     // Photos and videos before they are posted.
     callback pick-story-files();
     in property <int> story-files;
@@ -560,6 +581,7 @@ export global Bridge {
     in property <bool> viewer-starred;
     in property <bool> viewer-pinned;
     in property <bool> viewer-mine;
+    in property <bool> viewer-editable;
     in property <bool> viewer-usable;
     in property <string> viewer-from;
     in property <string> viewer-time;
@@ -791,6 +813,8 @@ export global Bridge {
     in property <string> me-username;
     // Empty in the demo.
     in property <[AccountRow]> accounts;
+    // The one used before this one; its id is -1 without any other.
+    in property <AccountRow> last-account;
     callback switch-account(id: int);
     callback add-account();
     // Another account is being opened: its name, empty if it is new here, and its photo.

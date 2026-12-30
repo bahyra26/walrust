@@ -1185,7 +1185,13 @@ pub fn message_rows<Tz: TimeZone>(
                 true => Default::default(),
                 false => slint::ModelRc::new(slint::VecModel::from(options)),
             },
-            sounds: media.is_some_and(|f| f.sounds),
+            // Of a call: it was one with video. What is stored are only the words.
+            sounds: match m.kind {
+                Kind::Call => {
+                    text.to_lowercase().contains("video") || text.to_lowercase().contains("vídeo")
+                }
+                _ => media.is_some_and(|f| f.sounds),
+            },
             kept: media.is_some_and(|f| marks.kept.contains(&f.hash)),
             place: place.map_or(String::new(), crate::place::link).into(),
             quote_body: m
@@ -1202,8 +1208,10 @@ pub fn message_rows<Tz: TimeZone>(
                 .into(),
             status: m.status as i32,
             edited: m.edited && !m.revoked,
-            has_text: !text.is_empty(),
+            // A call that was missed has a card of its own.
+            has_text: !text.is_empty() && !(m.kind == Kind::Call && !m.revoked),
             media: match (media, m.kind) {
+                (None, Kind::Call) if !m.revoked => 8,
                 (None, _) if place.is_some() => 6,
                 (None, _) => 0,
                 (Some(_), Kind::Image) => 1,
@@ -1215,7 +1223,10 @@ pub fn message_rows<Tz: TimeZone>(
             media_id: m.cursor.row as i32,
             media_width: size.0,
             media_height: size.1,
-            file_name: media.map_or("", |f| &f.name).into(),
+            file_name: match m.kind {
+                Kind::Call if !m.revoked => text.as_str().into(),
+                _ => media.map_or("", |f| &f.name).into(),
+            },
             file_info: media
                 .map_or(String::new(), |f| {
                     let busy = marks.busy.contains(&m.cursor.row);
@@ -1234,7 +1245,10 @@ pub fn message_rows<Tz: TimeZone>(
             .into(),
             // About as many letters fit into one line.
             file_lines: media.map_or(1, |f| 1 + i32::from(f.name.chars().count() > 31)),
-            can_edit: mine && m.kind == Kind::Text && !placeholder && m.status >= Status::Sent,
+            can_edit: mine
+                && matches!(m.kind, Kind::Text | Kind::Image | Kind::Video)
+                && !placeholder
+                && m.status >= Status::Sent,
             can_forward: !placeholder && !matches!(m.kind, Kind::Poll | Kind::Call),
             actionable: !m.revoked && !matches!(m.kind, Kind::Waiting | Kind::Call),
             forwarded: m.forwarded && !m.revoked,
@@ -1338,7 +1352,8 @@ fn is_big_emoji(text: &str) -> bool {
     !text.is_empty() && text.chars().count() <= 6 && text.chars().all(emoji)
 }
 
-/// WhatsApp formatting: `*bold*`, `_italic_`, `~strike~`, `` `code` ``, and web links.
+/// WhatsApp formatting: `*bold*`, `_italic_`, `~strike~`, `` `code` ``, `> quote`, `- ` and
+/// `1. ` lists, and web links.
 pub fn styled(text: &str, mentions: &[Mention]) -> StyledText {
     let markdown = to_markdown(text, mentions);
     match markdown.map(|m| StyledText::from_markdown(&m)) {
@@ -1355,9 +1370,63 @@ fn to_markdown(text: &str, mentions: &[Mention]) -> Option<String> {
         if n > 0 {
             out.push_str("\\\n");
         }
+        // Slint has no block quotes, so a bar stands at the start of the line.
+        let line = match line.strip_prefix("> ") {
+            Some(quoted) => {
+                out.push_str("▎ ");
+                formatted = true;
+                quoted
+            }
+            None => line,
+        };
+        // Lists keep their lines: Markdown's own would swallow the empty ones around them.
+        let line = match list_marker(line) {
+            Some((marker, item)) => {
+                let shown = match marker {
+                    "- " | "* " => "•",
+                    number => number.trim_end(),
+                };
+                out.push_str("\u{a0}\u{a0}");
+                escape(shown, &mut out);
+                out.push_str("\u{a0}\u{a0}");
+                formatted = true;
+                item
+            }
+            None => line,
+        };
         formatted |= inline(line, &mut out, true, mentions);
     }
     formatted.then_some(out)
+}
+
+/// The `- `, `* ` or `12. ` a list line begins with, and what follows.
+fn list_marker(line: &str) -> Option<(&str, &str)> {
+    let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let length = match line.as_bytes() {
+        [b'-' | b'*', b' ', ..] => 2,
+        // Longer numbers are years and the like.
+        _ if (1..=2).contains(&digits) && line[digits..].starts_with(". ") => digits + 2,
+        _ => return None,
+    };
+    Some(line.split_at(length))
+}
+
+/// What a new line does in a list that is being written: the next item begins, or an
+/// empty item ends the list. Returns the text and the cursor, or `None` outside a list.
+pub fn list_break(text: &str, cursor: usize) -> Option<(String, usize)> {
+    let before = text.get(..cursor)?;
+    let start = before.rfind('\n').map_or(0, |at| at + 1);
+    let (marker, item) = list_marker(&before[start..])?;
+    let after = &text[cursor..];
+    if item.trim().is_empty() && (after.is_empty() || after.starts_with('\n')) {
+        return Some((format!("{}{after}", &text[..start]), start));
+    }
+    let next = match marker.trim_end().trim_end_matches('.').parse::<u32>() {
+        Ok(number) => format!("{}. ", number + 1),
+        Err(_) => marker.into(),
+    };
+    let new = format!("{before}\n{next}{after}");
+    Some((new, cursor + 1 + next.len()))
 }
 
 /// The text without formatting marks, for one-line previews.
@@ -1423,6 +1492,18 @@ fn inline(line: &str, out: &mut String, markdown: bool, mentions: &[Mention]) ->
                 }
                 rest = &rest[1 + m.name.len()..];
                 before = ' ';
+                formatted = true;
+                continue;
+            }
+            // Pac-Man, for which there is no emoji. Only on screen: what is sent stays `:v`.
+            if markdown
+                && before == ' '
+                && (rest.starts_with(":v") || rest.starts_with(":V"))
+                && rest[2..].chars().next().is_none_or(char::is_whitespace)
+            {
+                out.push_str("<font color='#f5b800'>ᗧ</font>");
+                rest = &rest[2..];
+                before = 'v';
                 formatted = true;
                 continue;
             }
@@ -1597,6 +1678,44 @@ mod tests {
             "cek [https\\:\\/\\/a\\.id\\/x\\_y](<https://a.id/x_y>)\\."
         );
         assert_eq!(md("javascript:alert(1)"), None);
+    }
+
+    #[test]
+    fn quoted_lines_get_a_bar() {
+        let md = |s| to_markdown(s, &[]);
+        assert_eq!(md("> Lorem").unwrap(), "▎ Lorem");
+        assert_eq!(md("> *a*\nb").unwrap(), "▎ **a**\\\nb");
+        assert_eq!(md("2 > 1"), None);
+        assert_eq!(md(">_<"), None);
+        StyledText::from_markdown(&md("> # a\n> - b\n>  c").unwrap()).unwrap();
+    }
+
+    #[test]
+    fn lists_are_shown_and_go_on() {
+        let md = |s| to_markdown(s, &[]).unwrap();
+        assert_eq!(md("- a"), "\u{a0}\u{a0}•\u{a0}\u{a0}a");
+        assert_eq!(md("2. *b*"), "\u{a0}\u{a0}2\\.\u{a0}\u{a0}**b**");
+        assert_eq!(to_markdown("2026. Tahun baru", &[]), None);
+        assert_eq!(to_markdown("-5 derajat", &[]), None);
+        StyledText::from_markdown(&md("- a\n\n1. b\n> c")).unwrap();
+        let after = |s: &str| list_break(s, s.len()).map(|r| r.0);
+        assert_eq!(after("- a").unwrap(), "- a\n- ");
+        assert_eq!(after("x\n9. a").unwrap(), "x\n9. a\n10. ");
+        assert_eq!(after("- a\n- ").unwrap(), "- a\n");
+        assert_eq!(after("biasa"), None);
+        assert_eq!(list_break("- a", 1), None);
+    }
+
+    #[test]
+    fn pacman_stands_alone() {
+        let md = |s| to_markdown(s, &[]);
+        let pacman = "<font color='#f5b800'>ᗧ</font>";
+        assert_eq!(md(":v").unwrap(), pacman);
+        assert!(md("wkwk :V ya").unwrap().contains(pacman));
+        assert_eq!(md("a:v"), None);
+        assert_eq!(md(":vespa"), None);
+        StyledText::from_markdown(&md("*a* :v").unwrap()).unwrap();
+        StyledText::from_markdown(&md(":v").unwrap()).unwrap();
     }
 
     #[test]

@@ -584,9 +584,25 @@ export component StatusViewer inherits Rectangle {
             Rectangle { x: 0px; width: parent.width * (i < Bridge.story.index ? 1 : i == Bridge.story.index ? min(1, root.plays && Bridge.story-film != 2 ? Bridge.story-part : root.done) : 0); border-radius: 1.5px; background: white; }
         }
         Avatar { x: 20px; y: 28px; width: 40px; height: 40px; chat: Bridge.story.id; initials: Bridge.story.initials; tint: Bridge.story.tint; }
-        Text { x: 72px; y: 27px; width: parent.width - 200px; text: Bridge.story.name; color: white; font-size: 15px; font-weight: 600; overflow: elide; }
-        Text { x: 72px; y: 48px; width: parent.width - 200px; text: Bridge.story.time; color: #ffffffd0; font-size: 13px; overflow: elide; }
+        Text { x: 72px; y: 27px; width: parent.width - 296px; text: Bridge.story.name; color: white; font-size: 15px; font-weight: 600; overflow: elide; }
+        Text { x: 72px; y: 48px; width: parent.width - 296px; text: Bridge.story.time; color: #ffffffd0; font-size: 13px; overflow: elide; }
         Round { x: parent.width - 108px; y: 28px; label: root.held ? @tr("Lanjutkan") : @tr("Jeda"); icon: root.held ? "M 8 5 L 19 12 L 8 19 Z" : "M 9 6 V 18 M 15 6 V 18"; clicked => { root.held = !root.held; } }
+        if root.plays: Round {
+            x: parent.width - 156px;
+            y: 28px;
+            label: Bridge.story-muted ? @tr("Nyalakan suara") : @tr("Matikan suara");
+            icon: "M 4 9.5 H 7.5 L 12 5.5 V 18.5 L 7.5 14.5 H 4 Z " + (Bridge.story-muted ? "M 15.5 9.5 L 20.5 14.5 M 20.5 9.5 L 15.5 14.5" : "M 15.5 9 Q 17.5 12 15.5 15 M 18 6.5 Q 22 12 18 17.5");
+            clicked => { Bridge.story-muted = !Bridge.story-muted; Bridge.story-mute(Bridge.story-muted); }
+        }
+        // Words have no file to keep.
+        if root.plays || Bridge.story.kind == 1: Round {
+            x: parent.width - (root.plays ? 204px : 156px);
+            y: 28px;
+            label: @tr("Simpan sebagai…");
+            icon: Glyphs.save;
+            // It waits while a place is chosen.
+            clicked => { root.held = true; Bridge.story-save(); }
+        }
         Round { x: parent.width - 60px; y: 28px; label: @tr("Tutup"); icon: Shapes.close; clicked => { Bridge.close-story(); } }
 
         if Bridge.story.mine: HorizontalLayout {

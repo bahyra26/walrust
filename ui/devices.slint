@@ -44,7 +44,7 @@ component List inherits VerticalLayout {
     padding-bottom: 8px;
     Text { text: root.title; color: Theme.muted; font-size: 13px; font-weight: 600; }
     Rectangle { height: 4px; }
-    Row { name: @tr("Ikuti Windows"); on: root.chosen == 0; clicked => { Bridge.choose-device(root.kind, 0); } }
+    Row { name: @tr("Ikuti {}", Bridge.platform); on: root.chosen == 0; clicked => { Bridge.choose-device(root.kind, 0); } }
     for d in root.devices: Row { name: d.name; on: root.chosen == d.id; clicked => { Bridge.choose-device(root.kind, d.id); } }
 }
 

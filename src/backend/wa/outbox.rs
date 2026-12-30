@@ -49,6 +49,11 @@ pub enum Job {
         author: Option<Jid>,
         target: MessageKey,
         change: Change,
+        /// Of a photo or video whose caption is edited: it is sent along again, or the
+        /// message would turn into text.
+        media: Option<Box<Media>>,
+        /// Of a reaction: the one that was there, to put back if this one is not sent.
+        before: Option<String>,
     },
     Read {
         chat: String,
@@ -95,7 +100,30 @@ pub async fn run(
             Job::Text { id, .. } | Job::Status { id, .. } => Some(id.clone()),
             _ => None,
         };
+        let undo = match &job {
+            Job::Change {
+                target,
+                change: Change::React(sent),
+                before: Some(before),
+                ..
+            } => Some(From::Unreacted {
+                target: target.clone(),
+                sent: sent.clone(),
+                before: before.clone(),
+            }),
+            _ => None,
+        };
         let result = tokio::time::timeout(TIMEOUT, send(&client, job)).await;
+        if undo.is_some() {
+            // Success was shown before it was sent.
+            if !matches!(result, Ok(Ok(_)))
+                && let Some(undo) = undo
+                && inbox.send(undo).is_err()
+            {
+                return;
+            }
+            continue;
+        }
         let answer = match (result, failed_id) {
             (Ok(Ok(answer)), _) => answer,
             // Errors can quote message content, so only the fact is reported.
@@ -188,6 +216,8 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
             author,
             target,
             change,
+            media,
+            ..
         } => {
             let id = MessageId::new(&target.id).map_err(|_| None)?;
             let to = MessageRef::new(&chat, id, author.as_ref(), author.is_none())
@@ -198,7 +228,13 @@ async fn send(client: &Client, job: Job) -> Result<Option<From>, Option<&'static
                     t("Reaksi gagal dikirim. Coba lagi."),
                 ),
                 Change::Edit { body, mentions } => {
-                    let new = text_message(body.clone(), mentions.clone(), None, None);
+                    let new = match media {
+                        Some(m) => {
+                            let context = context(mentions.clone(), None, None);
+                            files::message(&m, body.clone(), context).ok_or(None)?
+                        }
+                        None => text_message(body.clone(), mentions.clone(), None, None),
+                    };
                     (
                         client.edit_message(EditRequest::new(to, new)).await.is_ok(),
                         t(

@@ -1,5 +1,6 @@
 //! Desktop notifications, as freedesktop.org describes them. They are taken back when the
 //! chat is read.
+use crate::model::{Note, Tap};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use zbus::blocking::{Connection, MessageIterator, Proxy};
@@ -18,7 +19,7 @@ pub enum Silence {
     Off,
 }
 
-type Clicked = Box<dyn Fn() + Send>;
+type Clicked = Box<dyn Fn(Tap) + Send>;
 
 #[derive(Default)]
 struct Shown {
@@ -33,6 +34,8 @@ pub struct Toasts {
     shown: Arc<Mutex<Shown>>,
     /// Some servers read the text as markup, so it has to be escaped for them.
     markup: bool,
+    /// The logo as a file, as not every way of running Walrust installs it as an icon.
+    icon: String,
 }
 
 impl Toasts {
@@ -52,12 +55,12 @@ impl Toasts {
             .name("notifications".into())
             .spawn(move || {
                 for signal in signals.flatten() {
-                    let Ok((number, _)) = signal.body().deserialize::<(u32, String)>() else {
+                    let Ok((number, key)) = signal.body().deserialize::<(u32, String)>() else {
                         continue;
                     };
                     let own = own.lock().unwrap_or_else(PoisonError::into_inner);
                     if let Some(clicked) = own.clicked.get(&number) {
-                        clicked();
+                        clicked(Tap::from_key(&key));
                     }
                 }
             });
@@ -66,6 +69,7 @@ impl Toasts {
             server,
             shown,
             markup: able.iter().any(|a| a == "body-markup"),
+            icon: logo_file().unwrap_or_else(|| "walrust".into()),
         })
     }
 
@@ -89,30 +93,27 @@ impl Toasts {
     pub fn show(
         &self,
         chat: &str,
-        title: &str,
-        body: &str,
-        clicked: impl Fn() + Send + 'static,
+        note: Note<'_>,
+        clicked: impl Fn(Tap) + Send + 'static,
     ) -> zbus::Result<()> {
-        self.present(false, chat, title, body, Box::new(clicked))
+        self.present(false, chat, note, Box::new(clicked))
     }
 
     /// Stays until [`Self::remove`] is called with the same `call`.
     pub fn ring(
         &self,
         call: &str,
-        title: &str,
-        body: &str,
-        clicked: impl Fn() + Send + 'static,
+        note: Note<'_>,
+        clicked: impl Fn(Tap) + Send + 'static,
     ) -> zbus::Result<()> {
-        self.present(true, call, title, body, Box::new(clicked))
+        self.present(true, call, note, Box::new(clicked))
     }
 
     fn present(
         &self,
         ringing: bool,
         chat: &str,
-        title: &str,
-        body: &str,
+        note: Note<'_>,
         clicked: Clicked,
     ) -> zbus::Result<()> {
         let mut hints = HashMap::from([("desktop-entry", Value::from("walrust"))]);
@@ -123,7 +124,25 @@ impl Toasts {
             // Walrust has its own.
             hints.insert("suppress-sound", Value::from(true));
         }
-        let mut body = clean(body, 300);
+        match note.face {
+            // Width, height, bytes in a row, alpha, bits, channels and the pixels.
+            Some(face) => {
+                let (width, height) = (face.width as i32, face.height as i32);
+                let pixels = face.rgba.clone();
+                let image = (width, height, width * 4, true, 8i32, 4i32, pixels);
+                let image = zbus::zvariant::Structure::from(image);
+                hints.insert("image-data", Value::from(image));
+            }
+            None => {
+                hints.insert("image-path", Value::from(self.icon.as_str()));
+            }
+        }
+        // Pairs of a key and what the button says.
+        let actions: Vec<&str> = std::iter::once(Tap::Open)
+            .chain(note.taps.iter().copied())
+            .flat_map(|tap| [tap.key(), tap.label()])
+            .collect();
+        let mut body = clean(note.body, 300);
         if self.markup {
             body = body
                 .replace('&', "&amp;")
@@ -139,10 +158,10 @@ impl Toasts {
             &(
                 "Walrust",
                 replaces,
-                "walrust",
-                clean(title, 100),
+                self.icon.as_str(),
+                clean(note.title, 100),
                 body,
-                ["default", "Walrust"].as_slice(),
+                actions.as_slice(),
                 hints,
                 lasts,
             ),
@@ -178,6 +197,14 @@ impl Toasts {
             &(number,),
         );
     }
+}
+
+/// Where the logo was written for the desktop to read, in the folder of this sign-in.
+fn logo_file() -> Option<String> {
+    let folder = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    let file = folder.join("walrust-logo.png");
+    std::fs::write(&file, include_bytes!("../../assets/logo.png")).ok()?;
+    Some(file.to_str()?.to_string())
 }
 
 /// Shortens the text and drops control characters.

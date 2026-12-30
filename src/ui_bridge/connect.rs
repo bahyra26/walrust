@@ -1,7 +1,7 @@
 //! What every click and key of the window does.
 use super::more::Ask;
 use super::*;
-use crate::lang::{here, t};
+use crate::lang::t;
 use crate::say;
 
 pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -342,6 +342,8 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_story_outside, |s| s.play_story());
     on!(on_story_start, |s| s.load_film());
     on_change!(on_story_hold, |s, held| s.hold_film(held));
+    on!(on_story_mute, |s, muted| s.mute_film(muted));
+    on!(on_story_save, |s| s.save_story());
     on!(on_story_tick, |s| s.watch_film());
     on!(on_story_closed, |s| s.focus_back());
     on!(on_post_story, |s, text, paper, font| s
@@ -389,6 +391,14 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let code = crate::emoji::code_at(&text, at(cursor));
         code.map_or(cursor, |(range, _)| (range.start + emoji.len()) as i32)
     });
+    bridge.on_list_break(move |text, cursor| {
+        let done = view::list_break(&text, at(cursor));
+        done.map_or_else(|| text.clone(), |(new, _)| new.into())
+    });
+    bridge.on_list_cursor(move |text, cursor| {
+        let done = view::list_break(&text, at(cursor));
+        done.map_or(-1, |(_, cursor)| cursor as i32)
+    });
     bridge.on_menu_step(|rows, from, delta| {
         let rows: Vec<_> = rows.iter().collect();
         let usable = |i: &i32| !rows[*i as usize].line && !rows[*i as usize].hidden;
@@ -404,11 +414,11 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_change_autostart, |s, on| {
         if let Err(e) = crate::autostart::set(on) {
-            s.error(&if cfg!(windows) {
-                say!("Pengaturan Windows tidak bisa diubah: {e}", e)
-            } else {
-                say!("Autostart tidak bisa diubah: {e}", e)
-            });
+            s.error(&crate::say!(
+                "Pengaturan {platform} tidak bisa diubah: {e}",
+                platform = crate::lang::platform(),
+                e
+            ));
         }
         s.bridge(|b| b.set_autostart(crate::autostart::is_on()));
     });
@@ -416,9 +426,9 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_try_notification, |s| s.try_notification());
     on!(on_open_notification_settings, |s| {
         if open_notification_settings().is_err() {
-            s.error(here(
-                t("Pengaturan Windows tidak bisa dibuka."),
-                t("Pengaturan sistem tidak bisa dibuka."),
+            s.error(&crate::say!(
+                "Pengaturan {platform} tidak bisa dibuka.",
+                platform = crate::lang::platform()
             ));
         }
     });

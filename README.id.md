@@ -17,7 +17,7 @@ WhatsApp Desktop menjalankan sebuah website di dalam mesin browser. Walrust meng
 | **Windows, tidak yakin yang mana** | **[walrust-setup.exe](https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe)** memilih program yang cocok, dan tidak butuh admin |
 | Windows 10 dan 11, tanpa dipasang | [walrust-windows-x64.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip) |
 | Windows 7, 8, dan 32-bit, masih percobaan | [walrust-windows7-x86.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip) |
-| Debian, Ubuntu, dan sejenisnya | [Bangun sendiri](#linux-debian-ubuntu) |
+| Debian 13, Ubuntu, dan turunannya | [.deb atau AppImage](#linux-debian-ubuntu) |
 
 Setelah itu buka Walrust dan tautkan HP kamu, dengan kode QR atau dengan kode pendek untuk nomormu.
 
@@ -74,6 +74,14 @@ Ada yang aneh atau kurang? [Kabari kami](https://github.com/bahyra26/walrust/iss
 [Rincian lengkapnya](guide/privacy.md) (bahasa Inggris): apa yang disimpan di mana, dan siapa yang melihat alamat IP kamu.
 
 ## Linux (Debian, Ubuntu)
+
+File Linux belum ada di halaman rilis. GitHub Actions yang membuatnya: buka [build terbaru `main`](https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain), masuk ke GitHub, lalu unduh **walrust-linux-x86_64** di bagian Artifacts. Versi ini dikerjakan dan dicoba di Ubuntu 26.10, dan tiap build memasangnya di Debian 12 dan 13 serta Ubuntu 22.04, 24.04, 26.04, dan 26.10. Turunannya belum dicoba.
+
+```bash
+sudo apt install ./walrust_*.deb
+```
+
+Atau bangun sendiri:
 
 ```bash
 make deps       # alat build, ffmpeg, dan poppler (memakai sudo apt)

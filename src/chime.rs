@@ -1,4 +1,5 @@
-//! Walrust's own sound for a new message, made by `assets/notify.py`.
+//! Walrust's own sound for a new message, made by `assets/notify.py`. On Linux a file of
+//! the user's own takes its place.
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -53,12 +54,34 @@ fn through_ffmpeg() -> std::io::Result<()> {
     command
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null());
-    command.args(["-f", "wav", "-i", "pipe:0", "-f", "pulse"]);
+    let own = own_sound();
+    match &own {
+        Some(file) => command.arg("-i").arg(file),
+        None => command.args(["-f", "wav", "-i", "pipe:0"]),
+    };
+    command.args(["-f", "pulse"]);
     command.args(["-name", "Walrust", "Walrust"]);
     let mut child = command.spawn()?;
-    if let Some(mut input) = child.stdin.take() {
+    if let Some(mut input) = child.stdin.take()
+        && own.is_none()
+    {
         input.write_all(SOUND)?;
     }
     child.wait()?;
     Ok(())
+}
+
+/// `notification.ogg`, `.mp3`, `.m4a` or `.wav` in Walrust's data folder.
+#[cfg(target_os = "linux")]
+fn own_sound() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+
+    let set = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+    let data = set
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
+    ["ogg", "mp3", "m4a", "wav"]
+        .iter()
+        .map(|kind| data.join("Walrust").join(format!("notification.{kind}")))
+        .find(|file| file.is_file())
 }

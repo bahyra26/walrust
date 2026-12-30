@@ -1,0 +1,3356 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ms\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid " anggota"
+msgstr " ahli"
+
+msgid " belum dibaca"
+msgstr " belum dibaca"
+
+msgid " chat"
+msgstr " sembang"
+
+msgid " chat belum dibaca"
+msgstr " sembang belum dibaca"
+
+msgid " dari "
+msgstr " daripada "
+
+msgid " dipilih"
+msgstr " dipilih"
+
+msgid " orang"
+msgstr " orang"
+
+msgid " pesan"
+msgstr " mesej"
+
+msgid " pesan?"
+msgstr " mesej?"
+
+msgid " suara"
+msgstr " undi"
+
+msgid "+ Buat stiker"
+msgstr "+ Buat pelekat"
+
+msgid ", Admin"
+msgstr ", Pentadbir"
+
+msgid ". Angkat di HP."
+msgstr ". Jawab pada telefon anda."
+
+msgid "1 halaman"
+msgstr "1 halaman"
+
+msgid "1 jam"
+msgstr "1 jam"
+
+msgid "1 menit"
+msgstr "1 minit"
+
+msgid "100% (bawaan)"
+msgstr "100% (lalai)"
+
+msgid "15 menit"
+msgstr "15 minit"
+
+msgid "24 jam"
+msgstr "24 jam"
+
+msgid "7 hari"
+msgstr "7 hari"
+
+msgid "90 hari"
+msgstr "90 hari"
+
+msgid "API key Google Gemini"
+msgstr "Kunci API Google Gemini"
+
+msgid "API key ditolak Google. Cek lagi di Pengaturan, bagian Terjemahan."
+msgstr "Google menolak kunci API. Semak di Tetapan, bahagian Terjemahan."
+
+msgid "API key tidak bisa disimpan: {e}"
+msgstr "Kunci API tidak dapat disimpan: {e}"
+
+msgid "Abu-abu"
+msgstr "Kelabu"
+
+msgid "Acara"
+msgstr "Acara"
+
+msgid "Acara baru"
+msgstr "Acara baharu"
+
+msgid "Acara belum terkirim. Coba lagi."
+msgstr "Acara tidak dihantar. Cuba lagi."
+
+msgid "Acara dibatalkan: {name}"
+msgstr "Acara dibatalkan: {name}"
+
+msgid "Acara: {name}"
+msgstr "Acara: {name}"
+
+msgid "Ada pilihan yang sama. Setiap pilihan harus berbeda."
+msgstr "Ada pilihan yang sama. Setiap pilihan mestilah berbeza."
+
+msgid "Ada versi baru"
+msgstr "Versi baharu tersedia"
+
+msgid "Admin grup"
+msgstr "Pentadbir kumpulan"
+
+msgid "Agu"
+msgstr "Ogo"
+
+msgid "Akhiri dulu panggilan yang sedang berjalan."
+msgstr "Tamatkan panggilan semasa dahulu."
+
+msgid "Akhiri panggilan"
+msgstr "Tamatkan panggilan"
+
+msgid "Aktif"
+msgstr "Hidup"
+
+msgid "Aku mengerti, chat di PC ini dihapus."
+msgstr "Saya faham bahawa sembang pada PC ini akan dipadamkan."
+
+msgid "Akun"
+msgstr "Akaun"
+
+msgid "Album {count} foto dan video"
+msgstr "Album {count} foto dan video"
+
+msgid "Alt + klik untuk melihat lebih banyak"
+msgstr "Alt + klik untuk melihat lagi"
+
+msgid "Ambil foto"
+msgstr "Ambil foto"
+
+msgid "Angkat"
+msgstr "Jawab"
+
+msgid "Aplikasi tidak resmi, tidak berafiliasi dengan WhatsApp."
+msgstr "Aplikasi tidak rasmi, tidak bergabung dengan WhatsApp."
+
+msgid "Apr"
+msgstr "Apr"
+
+msgid "Arab"
+msgstr "Bahasa Arab"
+
+msgid "Arsip"
+msgstr "Arkib"
+
+msgid "Arsip kosong."
+msgstr "Arkib kosong."
+
+msgid "Arsipkan"
+msgstr "Arkibkan"
+
+msgid "Arsipkan chat"
+msgstr "Arkibkan sembang"
+
+msgid "Atau dari tanggal dan jam, sampai tanggal dan jam"
+msgstr "Atau dari tarikh dan masa hingga tarikh dan masa"
+
+msgid "Atur privasi status di HP dulu"
+msgstr "Tetapkan privasi status pada telefon anda dahulu"
+
+msgid "Baca selengkapnya"
+msgstr "Baca lagi"
+
+msgid "Bagian aplikasi"
+msgstr "Bahagian aplikasi"
+
+msgid "Bagikan foto, video, dan teks yang hilang setelah 24 jam."
+msgstr "Kongsi foto, video dan teks yang hilang selepas 24 jam."
+
+msgid "Bagikan status"
+msgstr "Kongsi status"
+
+msgid "Bagikan tema"
+msgstr "Kongsi tema"
+
+msgid "Bahasa"
+msgstr "Bahasa"
+
+msgid "Bahasa aplikasi"
+msgstr "Bahasa aplikasi"
+
+msgid "Bahasa hasil"
+msgstr "Terjemah ke"
+
+msgid "Balas"
+msgstr "Balas"
+
+msgid "Balas "
+msgstr "Balas "
+
+msgid "Balas status"
+msgstr "Balas status"
+
+msgid "Balas {author}"
+msgstr "Balas {author}"
+
+msgid "Bantuan AI gagal."
+msgstr "Bantuan AI gagal."
+
+msgid "Bantuan dan tentang"
+msgstr "Bantuan dan perihal"
+
+msgid "Batal"
+msgstr "Batal"
+
+msgid "Batal kirim "
+msgstr "Jangan hantar "
+
+msgid "Batal pilih"
+msgstr "Batalkan pilihan"
+
+msgid "Batalkan semua"
+msgstr "Batalkan semua"
+
+msgid "Belum ada"
+msgstr "Belum ada"
+
+msgid "Belum ada chat.\nSetelah ditautkan, riwayat dari HP masuk bertahap."
+msgstr "Belum ada sembang.\nSetelah dipautkan, sejarah daripada telefon akan masuk secara berperingkat."
+
+msgid "Belum ada dokumen."
+msgstr "Belum ada dokumen."
+
+msgid "Belum ada favorit.\nKlik kanan stiker, lalu pilih Simpan stiker."
+msgstr "Belum ada kegemaran.\nKlik kanan pelekat, kemudian pilih Simpan pelekat."
+
+msgid "Belum ada foto atau video."
+msgstr "Belum ada foto atau video."
+
+msgid "Belum ada grup di komunitas ini."
+msgstr "Belum ada kumpulan dalam komuniti ini."
+
+msgid "Belum ada grup."
+msgstr "Belum ada kumpulan."
+
+msgid "Belum ada komunitas.\nKomunitas yang kamu ikuti di HP muncul di sini."
+msgstr "Belum ada komuniti.\nKomuniti yang anda sertai pada telefon dipaparkan di sini."
+
+msgid "Belum ada link."
+msgstr "Belum ada pautan."
+
+msgid "Belum ada panggilan. Riwayat dari HP muncul di sini."
+msgstr "Belum ada panggilan. Sejarah daripada telefon dipaparkan di sini."
+
+msgid "Belum ada pesan berbintang."
+msgstr "Belum ada mesej berbintang."
+
+msgid "Belum ada pesan."
+msgstr "Belum ada mesej."
+
+msgid "Belum ada rangkuman. Pilih jumlah pesan atau rentang waktu di atas. Untuk pesan tertentu, pakai Pilih pesan di menu chat."
+msgstr "Belum ada ringkasan. Pilih bilangan mesej atau julat masa di atas. Untuk mesej tertentu, gunakan Pilih mesej dalam menu sembang."
+
+msgid "Belum ada status dari kontakmu.\nStatus baru muncul di sini selama 24 jam."
+msgstr "Belum ada status daripada kenalan anda.\nStatus baharu dipaparkan di sini selama 24 jam."
+
+msgid "Belum ada stiker yang bergerak."
+msgstr "Belum ada pelekat bergerak."
+
+msgid "Belum ada stiker yang bersuara."
+msgstr "Belum ada pelekat berbunyi."
+
+msgid "Belum ada stiker yang kamu kirim."
+msgstr "Anda belum menghantar sebarang pelekat."
+
+msgid "Belum ada stiker.\nKlik kanan stiker di chat, lalu pilih Simpan stiker.\nAtau buat sendiri dari foto, GIF, atau video."
+msgstr "Belum ada pelekat.\nKlik kanan pelekat dalam sembang, kemudian pilih Simpan pelekat.\nAtau buat sendiri daripada foto, GIF atau video."
+
+msgid "Belum ada yang melihat, atau mereka mematikan laporan dibaca."
+msgstr "Belum ada sesiapa yang melihatnya, atau mereka mematikan resit dibaca."
+
+msgid "Belum bisa bergabung ke grup ini. Coba lagi."
+msgstr "Tidak dapat menyertai kumpulan ini lagi. Cuba lagi."
+
+msgid "Belum dibaca"
+msgstr "Belum dibaca"
+
+msgid "Belum mengikuti saluran.\nTempel link saluran di Chat baru untuk mengikutinya."
+msgstr "Anda belum mengikuti sebarang saluran.\nTampal pautan saluran dalam Sembang baharu untuk mengikutinya."
+
+msgid "Benda"
+msgstr "Objek"
+
+msgid "Bendera"
+msgstr "Bendera"
+
+msgid "Berdering…"
+msgstr "Berdering…"
+
+msgid "Bereaksi"
+msgstr "Memberi reaksi"
+
+msgid "Bereaksi pada statusmu"
+msgstr "Memberi reaksi pada status anda"
+
+msgid "Bergerak"
+msgstr "Bergerak"
+
+msgid "Berhenti"
+msgstr "Berhenti mengikuti"
+
+msgid "Berhenti mengikuti"
+msgstr "Berhenti mengikuti"
+
+msgid "Berhenti mengikuti saluran ini?"
+msgstr "Berhenti mengikuti saluran ini?"
+
+msgid "Beri bintang"
+msgstr "Bintangkan"
+
+msgid "Beri reaksi"
+msgstr "Beri reaksi"
+
+msgid "Berikutnya"
+msgstr "Seterusnya"
+
+msgid "Berkas stiker ini sudah tidak ada."
+msgstr "Fail pelekat ini sudah tiada."
+
+msgid "Bersihkan chat"
+msgstr "Kosongkan sembang"
+
+msgid "Bersihkan chat ini?"
+msgstr "Kosongkan sembang ini?"
+
+msgid "Bersuara"
+msgstr "Berbunyi"
+
+msgid "Besar"
+msgstr "Besar"
+
+msgid "Biasa"
+msgstr "Biasa"
+
+msgid "Biru"
+msgstr "Biru"
+
+msgid "Bisa diubah kapan saja di Pengaturan, Privasi."
+msgstr "Anda boleh mengubahnya pada bila-bila masa di Tetapan, Privasi."
+
+msgid "Bisa juga dengan Ctrl dan + atau −."
+msgstr "Boleh juga dengan Ctrl dan + atau −."
+
+msgid "Bisukan 1 minggu"
+msgstr "Bisukan 1 minggu"
+
+msgid "Bisukan 8 jam"
+msgstr "Bisukan 8 jam"
+
+msgid "Bisukan atau bunyikan"
+msgstr "Bisukan atau nyahbisu"
+
+msgid "Bisukan selalu"
+msgstr "Bisukan selalu"
+
+msgid "Bisukan…"
+msgstr "Bisukan…"
+
+msgid "Blokir"
+msgstr "Sekat"
+
+msgid "Boleh pakai kamera?"
+msgstr "Benarkan Walrust menggunakan kamera?"
+
+msgid "Boleh pakai lokasi PC ini?"
+msgstr "Benarkan Walrust menggunakan lokasi PC ini?"
+
+msgid "Boleh pakai mikrofon?"
+msgstr "Benarkan Walrust menggunakan mikrofon?"
+
+msgid "Boleh pilih lebih dari satu"
+msgstr "Benarkan lebih daripada satu jawapan"
+
+msgid "Buat"
+msgstr "Buat"
+
+msgid "Buat grup"
+msgstr "Buat kumpulan"
+
+msgid "Buat key di Google AI Studio"
+msgstr "Dapatkan kunci di Google AI Studio"
+
+msgid "Buat kode baru"
+msgstr "Dapatkan kod baharu"
+
+msgid "Buat komunitas"
+msgstr "Buat komuniti"
+
+msgid "Buat status"
+msgstr "Status baharu"
+
+msgid "Buat stiker"
+msgstr "Buat pelekat"
+
+msgid "Buka"
+msgstr "Buka"
+
+msgid "Buka "
+msgstr "Buka "
+
+msgid "Buka Walrust"
+msgstr "Buka Walrust"
+
+msgid "Buka WhatsApp di HP"
+msgstr "Buka WhatsApp pada telefon anda"
+
+msgid "Buka blokir"
+msgstr "Nyahsekat"
+
+msgid "Buka chat"
+msgstr "Buka sembang"
+
+msgid "Buka di aplikasi lain"
+msgstr "Buka dalam aplikasi lain"
+
+msgid "Buka foto"
+msgstr "Buka foto"
+
+msgid "Buka halaman unduhan"
+msgstr "Buka halaman muat turun"
+
+msgid "Buka link"
+msgstr "Buka pautan"
+
+msgid "Buka link "
+msgstr "Buka pautan "
+
+msgid "Buka lokasi di Google Maps"
+msgstr "Buka tempat ini di Google Maps"
+
+msgid "Bulat"
+msgstr "Bulat"
+
+msgid "Bunyikan lagi"
+msgstr "Nyahbisu"
+
+msgid "Butuh API key Gemini"
+msgstr "Memerlukan kunci API Gemini"
+
+msgid "Cabut admin"
+msgstr "Batalkan sebagai pentadbir"
+
+msgid "Cari"
+msgstr "Cari"
+
+msgid "Cari anggota"
+msgstr "Cari ahli"
+
+msgid "Cari chat"
+msgstr "Cari sembang"
+
+msgid "Cari chat atau pesan"
+msgstr "Cari sembang atau mesej"
+
+msgid "Cari di chat"
+msgstr "Cari dalam sembang"
+
+msgid "Cari di chat ini"
+msgstr "Cari dalam sembang ini"
+
+msgid "Cari emoji, misalnya senang"
+msgstr "Cari emoji, contohnya gembira"
+
+msgid "Cari kata di chat ini"
+msgstr "Cari perkataan dalam sembang ini"
+
+msgid "Cari kontak atau tulis nomor HP"
+msgstr "Cari kenalan atau taip nombor telefon"
+
+msgid "Cari nama atau nomor"
+msgstr "Cari nama atau nombor"
+
+msgid "Cari pengaturan"
+msgstr "Cari tetapan"
+
+msgid "Cari stiker, misalnya senang"
+msgstr "Cari pelekat, contohnya gembira"
+
+msgid "Cari tempat, atau pakai lokasi PC ini.\nSampai itu dilakukan, tidak ada peta yang diminta dari internet."
+msgstr "Cari tempat, atau gunakan lokasi PC ini.\nSehingga itu, tiada peta diminta daripada internet."
+
+msgid "Cari tempat, atau tempel link peta"
+msgstr "Cari tempat, atau tampal pautan peta"
+
+msgid "Cek pembaruan"
+msgstr "Semak kemas kini"
+
+msgid "Cek versi baru otomatis"
+msgstr "Semak versi baharu secara automatik"
+
+msgid "Chat baru"
+msgstr "Sembang baharu"
+
+msgid "Chat berikutnya"
+msgstr "Sembang seterusnya"
+
+msgid "Chat di PC ini terkunci untuk akun Windows lain, atau kuncinya hilang. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP."
+msgstr "Sembang pada PC ini dikunci untuk akaun Windows lain, atau kuncinya sudah hilang. Untuk bermula semula, padam folder {folder}, kemudian pautkan semula daripada telefon anda."
+
+msgid "Chat disimpan hanya di PC ini, di folder AppData\\Local\\Walrust. Keluar dari akun menghapus chat akun itu."
+msgstr "Sembang hanya disimpan pada PC ini, dalam folder AppData\\Local\\Walrust. Log keluar daripada akaun akan memadamkan sembang akaun itu."
+
+msgid "Chat hanya disimpan di PC ini. Walrust adalah aplikasi tidak resmi dan tidak berafiliasi dengan WhatsApp."
+msgstr "Sembang hanya disimpan pada PC ini. Walrust ialah aplikasi tidak rasmi dan tidak bergabung dengan WhatsApp."
+
+msgid "Chat ke "
+msgstr "Sembang dengan "
+
+msgid "Chat pribadi"
+msgstr "Sembang peribadi"
+
+msgid "Chat sebelumnya"
+msgstr "Sembang sebelumnya"
+
+msgid "Chat sedang dipakai program lain. Tutup dulu, lalu buka ulang Walrust."
+msgstr "Sembang sedang digunakan oleh program lain. Tutup program itu, kemudian buka semula Walrust."
+
+msgid "Chat sudah diekspor."
+msgstr "Sembang telah dieksport."
+
+msgid "Chat tidak bisa diekspor: {e}"
+msgstr "Sembang tidak dapat dieksport: {e}"
+
+msgid "Chat tidak bisa dienkripsi: salinannya tidak cocok. Data lamamu tidak diubah."
+msgstr "Sembang tidak dapat disulitkan: salinannya tidak sepadan. Data lama anda tidak diubah."
+
+msgid "Chat tidak bisa dienkripsi: {e}"
+msgstr "Sembang tidak dapat disulitkan: {e}"
+
+msgid "Chat yang dibisukan tetap diam."
+msgstr "Sembang yang dibisukan kekal senyap."
+
+msgid "Cinta"
+msgstr "Cinta"
+
+msgid "Coba lagi"
+msgstr "Cuba lagi"
+
+msgid "Coba notifikasi"
+msgstr "Cuba pemberitahuan"
+
+msgid "Cuplikan chat "
+msgstr "Pratonton sembang "
+
+msgid "Cuplikan saat kursor diam di chat"
+msgstr "Pratonton apabila penuding berada pada sembang"
+
+msgid "Daftar chat"
+msgstr "Senarai sembang"
+
+msgid "Dari chat"
+msgstr "Daripada sembang"
+
+msgid "Data di PC ini dihapus, tapi WhatsApp belum mengonfirmasi. Cek Perangkat tertaut di HP dan keluarkan Walrust dari sana."
+msgstr "Data pada PC ini telah dipadamkan, tetapi WhatsApp belum mengesahkannya. Semak Peranti dipaut pada telefon anda dan keluarkan Walrust di sana."
+
+msgid "Data lokal belum terhapus semua: {e}. Buka ulang Walrust."
+msgstr "Sebahagian data setempat tidak dapat dipadamkan: {e}. Mulakan semula Walrust."
+
+msgid "Database error: {e}"
+msgstr "Ralat pangkalan data: {e}"
+
+msgid "Des"
+msgstr "Dis"
+
+msgid "Deskripsi"
+msgstr "Perihalan"
+
+msgid "Deskripsi grup"
+msgstr "Perihalan kumpulan"
+
+msgid "Deskripsi, boleh kosong"
+msgstr "Perihalan, pilihan"
+
+msgid "Detail polling"
+msgstr "Butiran undian"
+
+msgid "Di chat "
+msgstr "Dalam sembang "
+
+msgid "Dibantu AI"
+msgstr "Ditulis oleh AI"
+
+msgid "Dibisukan"
+msgstr "Dibisukan"
+
+msgid "Diblokir"
+msgstr "Disekat"
+
+msgid "Dilihat"
+msgstr "Dilihat"
+
+msgid "Dilihat "
+msgstr "Dilihat oleh "
+
+msgid "Diteruskan"
+msgstr "Dimajukan"
+
+msgid "Ditolak"
+msgstr "Ditolak"
+
+msgid "Dokumen"
+msgstr "Dokumen"
+
+msgid "Dokumen: {text}"
+msgstr "Dokumen: {text}"
+
+msgid "Draf:"
+msgstr "Draf:"
+
+msgid "Edit"
+msgstr "Edit"
+
+msgid "Edit kontak"
+msgstr "Edit kenalan"
+
+msgid "Edit nama"
+msgstr "Edit nama"
+
+msgid "Edit nama dan deskripsi"
+msgstr "Edit nama dan perihalan"
+
+msgid "Edit pesan"
+msgstr "Edit mesej"
+
+msgid "Edit pesan terakhir"
+msgstr "Edit mesej terakhir"
+
+msgid "Ekspor chat"
+msgstr "Eksport sembang"
+
+msgid "Emoji dan stiker"
+msgstr "Emoji dan pelekat"
+
+msgid "Emoji yang kamu pakai muncul di sini."
+msgstr "Emoji yang anda gunakan dipaparkan di sini."
+
+msgid "Enkripsi"
+msgstr "Penyulitan"
+
+msgid "Enkripsi tidak bisa disiapkan ({code})."
+msgstr "Penyulitan tidak dapat disediakan ({code})."
+
+msgid "Enter membuat baris baru. Kirim dengan Ctrl+Enter."
+msgstr "Enter memulakan baris baharu. Hantar dengan Ctrl+Enter."
+
+msgid "Enter untuk mengirim"
+msgstr "Enter untuk menghantar"
+
+msgid "Favorit"
+msgstr "Kegemaran"
+
+msgid "Feb"
+msgstr "Feb"
+
+msgid "File berikutnya"
+msgstr "Fail seterusnya"
+
+msgid "File ini belum selesai dikirim. Teruskan setelah terkirim."
+msgstr "Fail ini masih dihantar. Majukan setelah ia selesai dihantar."
+
+msgid "File ini bukan font emoji berwarna yang bisa dipakai."
+msgstr "Fail ini bukan fon emoji berwarna yang boleh digunakan."
+
+msgid "File ini bukan foto."
+msgstr "Fail ini bukan foto."
+
+msgid "File ini sudah lama. Buka dulu, lalu teruskan lagi."
+msgstr "Fail ini sudah lama. Buka dahulu, kemudian majukan lagi."
+
+msgid "File ini sudah tidak ada di WhatsApp. Coba buka chat ini di HP."
+msgstr "Fail ini sudah tiada di WhatsApp. Cuba buka sembang ini pada telefon anda."
+
+msgid "File ini tidak bisa dibaca di sini. Mungkin rusak, belum terunduh, atau dikunci kata sandi."
+msgstr "Fail ini tidak dapat dibaca di sini. Mungkin rosak, belum dimuat turun atau dikunci dengan kata laluan."
+
+msgid "File ini tidak bisa dijadikan stiker. Pilih yang lain."
+msgstr "Fail ini tidak boleh dijadikan pelekat. Pilih yang lain."
+
+msgid "File sebelumnya"
+msgstr "Fail sebelumnya"
+
+msgid "File tidak bisa dibuka: {e}"
+msgstr "Fail tidak dapat dibuka: {e}"
+
+msgid "File tidak bisa disimpan: {e}"
+msgstr "Fail tidak dapat disimpan: {e}"
+
+msgid "File yang akan dikirim"
+msgstr "Fail yang akan dihantar"
+
+msgid "Folder Unduhan tidak ditemukan."
+msgstr "Folder Muat Turun tidak ditemui."
+
+msgid "Folder Walrust tidak bisa ditulis: {e}"
+msgstr "Folder Walrust tidak boleh ditulis: {e}"
+
+msgid "Folder data tidak bisa dibuat: {e}"
+msgstr "Folder data tidak dapat dibuat: {e}"
+
+msgid "Font"
+msgstr "Fon"
+
+msgid "Font "
+msgstr "Fon "
+
+msgid "Font emoji ini tidak bisa dipakai."
+msgstr "Fon emoji ini tidak boleh digunakan."
+
+msgid "Font emojiku"
+msgstr "Fon emoji saya"
+
+msgid "Font tidak bisa disimpan: {e}"
+msgstr "Fon tidak dapat disimpan: {e}"
+
+msgid "Foto"
+msgstr "Foto"
+
+msgid "Foto belum bisa dimuat. Coba lagi"
+msgstr "Foto belum dapat dimuatkan. Cuba lagi"
+
+msgid "Foto berikutnya"
+msgstr "Foto seterusnya"
+
+msgid "Foto dan video"
+msgstr "Foto dan video"
+
+msgid "Foto gagal dimuat, coba lagi"
+msgstr "Gagal memuatkan foto, cuba lagi"
+
+msgid "Foto profil"
+msgstr "Foto profil"
+
+msgid "Foto profil ukuran penuh tidak bisa dimuat."
+msgstr "Foto profil saiz penuh tidak dapat dimuatkan."
+
+msgid "Foto sebelumnya"
+msgstr "Foto sebelumnya"
+
+msgid "Foto tidak bisa dibaca: {e}"
+msgstr "Foto tidak dapat dibaca: {e}"
+
+msgid "Foto tidak bisa disiapkan: {e}"
+msgstr "Foto tidak dapat disediakan: {e}"
+
+msgid "Foto tidak bisa disimpan."
+msgstr "Foto tidak dapat disimpan."
+
+msgid "Foto tidak bisa disimpan: {e}"
+msgstr "Foto tidak dapat disimpan: {e}"
+
+msgid "Foto, GIF, atau video"
+msgstr "Foto, GIF atau video"
+
+msgid "Foto: {text}"
+msgstr "Foto: {text}"
+
+msgid "Foto…"
+msgstr "Foto…"
+
+msgid "Gabung"
+msgstr "Sertai"
+
+msgid "Gagal terkirim"
+msgstr "Tidak dihantar"
+
+msgid "Gambar ini belum bisa dimuat."
+msgstr "Imej ini tidak dapat dimuatkan."
+
+msgid "Gambar kecil di latar"
+msgstr "Lukisan kecil di latar belakang"
+
+msgid "Ganti dengan key lain"
+msgstr "Gantikan dengan kunci lain"
+
+msgid "Ganti foto grup"
+msgstr "Tukar foto kumpulan"
+
+msgid "Ganti foto…"
+msgstr "Tukar foto…"
+
+msgid "Ganti gambar…"
+msgstr "Tukar gambar…"
+
+msgid "Ganti huruf"
+msgstr "Tukar fon"
+
+msgid "Ganti kata sandi"
+msgstr "Tukar kata laluan"
+
+msgid "Ganti suara…"
+msgstr "Tukar bunyi…"
+
+msgid "Ganti warna"
+msgstr "Tukar warna"
+
+msgid "Ganti…"
+msgstr "Tukar…"
+
+msgid "Gelap"
+msgstr "Gelap"
+
+msgid "Gelap terang, latar wallpaper, iPhone"
+msgstr "Gelap cerah, latar kertas dinding, iPhone"
+
+msgid "GitHub sedang membatasi. Coba lagi nanti."
+msgstr "GitHub sedang mengehadkan permintaan. Cuba lagi nanti."
+
+msgid "GitHub tidak bisa dihubungi. Cek internetmu, lalu coba lagi."
+msgstr "GitHub tidak dapat dihubungi. Semak internet anda, kemudian cuba lagi."
+
+msgid "Google tidak bisa dihubungi. Cek internetmu, lalu coba lagi."
+msgstr "Google tidak dapat dihubungi. Semak internet anda, kemudian cuba lagi."
+
+msgid "Google tidak mau mengolah teks ini."
+msgstr "Google enggan memproses teks ini."
+
+msgid "Grup"
+msgstr "Kumpulan"
+
+msgid "Grup baru"
+msgstr "Kumpulan baharu"
+
+msgid "Grup baru di komunitas"
+msgstr "Kumpulan baharu dalam komuniti"
+
+msgid "Grup belum bisa dibuat. Coba lagi."
+msgstr "Kumpulan tidak dapat dibuat. Cuba lagi."
+
+msgid "Grup belum bisa dibuat. Mungkin hanya admin komunitas yang boleh."
+msgstr "Kumpulan tidak dapat dibuat. Mungkin hanya pentadbir komuniti dibenarkan."
+
+msgid "Grup di "
+msgstr "Kumpulan dalam "
+
+msgid "Grup di komunitas ini"
+msgstr "Kumpulan dalam komuniti ini"
+
+msgid "Grup lain yang bisa diikuti"
+msgstr "Kumpulan lain yang boleh anda sertai"
+
+msgid "Grup tanpa nama"
+msgstr "Kumpulan tanpa nama"
+
+msgid "HP belum berhasil ditautkan. Scan kodenya lagi."
+msgstr "Telefon anda belum dapat dipautkan. Imbas kod sekali lagi."
+
+msgid "Hai"
+msgstr "Hai"
+
+msgid "Halaman {} dari {}"
+msgstr "Halaman {} daripada {}"
+
+msgid "Hanya pesan sendiri yang bisa diubah."
+msgstr "Hanya mesej anda sendiri boleh diubah."
+
+msgid "Hanya saat kamu menekan Terjemahkan, Rangkum, atau Transkrip: teks pesan itu, pesan yang kamu pilih untuk dirangkum, atau rekaman suaranya. Nama pengirim diganti P1, P2, dan seterusnya. Nama atau nomor yang tertulis di dalam pesan tetap ikut."
+msgstr "Hanya apabila anda menekan Terjemah, Ringkaskan atau Transkrip: teks mesej itu, mesej yang anda pilih untuk diringkaskan, atau rakaman suaranya. Nama penghantar digantikan dengan P1, P2 dan seterusnya. Nama atau nombor yang ditulis di dalam mesej masih disertakan."
+
+msgid "Hanya yang dipilih"
+msgstr "Hanya yang dipilih"
+
+msgid "Hapus "
+msgstr "Padam "
+
+msgid "Hapus bintang"
+msgstr "Buang bintang"
+
+msgid "Hapus chat"
+msgstr "Padam sembang"
+
+msgid "Hapus chat dari PC ini"
+msgstr "Memadam sembang daripada PC ini"
+
+msgid "Hapus chat ini?"
+msgstr "Padam sembang ini?"
+
+msgid "Hapus chat…"
+msgstr "Padam sembang…"
+
+msgid "Hapus dari favorit"
+msgstr "Buang daripada kegemaran"
+
+msgid "Hapus dari favorit: "
+msgstr "Buang daripada kegemaran: "
+
+msgid "Hapus dari stikerku"
+msgstr "Buang daripada pelekat saya"
+
+msgid "Hapus foto"
+msgstr "Padam foto"
+
+msgid "Hapus foto grup"
+msgstr "Padam foto kumpulan"
+
+msgid "Hapus key"
+msgstr "Padam kunci"
+
+msgid "Hapus kontak"
+msgstr "Padam kenalan"
+
+msgid "Hapus pencarian"
+msgstr "Kosongkan carian"
+
+msgid "Hapus pesan ini?"
+msgstr "Padam mesej ini?"
+
+msgid "Hapus reaksiku"
+msgstr "Buang reaksi saya"
+
+msgid "Hapus status"
+msgstr "Padam status"
+
+msgid "Hapus suara"
+msgstr "Buang bunyi"
+
+msgid "Hapus untuk saya"
+msgstr "Padam untuk saya"
+
+msgid "Hapus untuk saya: hilang dari semua perangkatmu. Hapus untuk semua: hilang juga dari HP penerima."
+msgstr "Padam untuk saya: hilang daripada semua peranti anda. Padam untuk semua orang: turut hilang daripada telefon penerima."
+
+msgid "Hapus…"
+msgstr "Padam…"
+
+msgid "Hari ini"
+msgstr "Hari ini"
+
+msgid "Hasil pencarian pesan"
+msgstr "Mesej yang ditemui"
+
+msgid "Hemat"
+msgstr "Jimat data"
+
+msgid "Hemat kuota, HD, video, dokumen, suara, download"
+msgstr "Jimat data, HD, video, dokumen, audio, muat turun"
+
+msgid "Hewan dan alam"
+msgstr "Haiwan dan alam semula jadi"
+
+msgid "Hijau"
+msgstr "Hijau"
+
+msgid "Hilang sendiri setelah 24 jam"
+msgstr "Hilang selepas 24 jam"
+
+msgid "Ikon di dekat jam"
+msgstr "Ikon di sebelah jam"
+
+msgid "Ikon di taskbar berkedip"
+msgstr "Ikon bar tugas berkelip"
+
+msgid "Indonesia"
+msgstr "Indonesia"
+
+msgid "Info"
+msgstr "Perihal"
+
+msgid "Info "
+msgstr "Perihal "
+
+msgid "Info chat"
+msgstr "Maklumat sembang"
+
+msgid "Info grup"
+msgstr "Maklumat kumpulan"
+
+msgid "Info kontak"
+msgstr "Maklumat kenalan"
+
+msgid "Info saluran"
+msgstr "Maklumat saluran"
+
+msgid "Inggris"
+msgstr "Inggeris"
+
+msgid "Ini belum bisa diputar di sini."
+msgstr "Ini belum boleh dimainkan di sini."
+
+msgid "Ini versi terbaru."
+msgstr "Ini versi terkini."
+
+msgid "Intip chat"
+msgstr "Intai sembang"
+
+msgid "Intip chat tanpa membacanya"
+msgstr "Intai sembang tanpa membacanya"
+
+msgid "Isi pembaruan tidak dikenali, jadi tidak dipasang."
+msgstr "Kemas kini mengandungi sesuatu yang tidak dikenali, jadi ia tidak dipasang."
+
+msgid "Isinya dihapus dari PC ini."
+msgstr "Siarannya dipadamkan daripada PC ini."
+
+msgid "Izin"
+msgstr "Kebenaran"
+
+msgid "Izinkan"
+msgstr "Benarkan"
+
+msgid "Jadikan admin"
+msgstr "Jadikan pentadbir"
+
+msgid "Jan"
+msgstr "Jan"
+
+msgid "Jangan dulu"
+msgstr "Bukan sekarang"
+
+msgid "Jatah gratis Google habis. Coba lagi nanti."
+msgstr "Kuota percuma Google sudah habis. Cuba lagi nanti."
+
+msgid "Jawa"
+msgstr "Jawa"
+
+msgid "Jeda"
+msgstr "Jeda"
+
+msgid "Jepang"
+msgstr "Jepun"
+
+msgid "Jul"
+msgstr "Jul"
+
+msgid "Jumat"
+msgstr "Jumaat"
+
+msgid "Jun"
+msgstr "Jun"
+
+msgid "Kalau ini muncul di layar, notifikasi Walrust sudah jalan."
+msgstr "Jika ini dipaparkan pada skrin, pemberitahuan Walrust berfungsi."
+
+msgid "Kalau mati, menutup jendela juga menutup Walrust, dan pesan baru tidak masuk sampai dibuka lagi."
+msgstr "Jika dimatikan, menutup tetingkap turut menutup Walrust, dan mesej baharu tidak masuk sehingga ia dibuka semula."
+
+msgid "Kalau mati, notifikasi hanya menyebut siapa yang mengirim."
+msgstr "Jika dimatikan, pemberitahuan hanya menyatakan siapa yang menghantar."
+
+msgid "Kalau mati, yang tampil gambar buram kecil sampai kamu membukanya."
+msgstr "Jika dimatikan, gambar kecil yang kabur dipaparkan sehingga anda membukanya."
+
+msgid "Kamera"
+msgstr "Kamera"
+
+msgid "Kamera hanya menyala selama halaman kamera terbuka. Foto tetap di PC ini sampai kamu menekan kirim."
+msgstr "Kamera hanya dihidupkan semasa halaman kamera dibuka. Foto kekal pada PC ini sehingga anda menekan hantar."
+
+msgid "Kamera mati lagi begitu halaman ini ditutup. Foto baru terkirim setelah kamu menekan kirim."
+msgstr "Kamera dimatikan sebaik sahaja halaman ini ditutup. Foto hanya dihantar apabila anda menekan hantar."
+
+msgid "Kamera tidak bisa dipakai. Cek kabelnya, lalu izinkan aplikasi desktop di Pengaturan Windows, Privasi, Kamera."
+msgstr "Kamera tidak dapat digunakan. Semak kabelnya, dan benarkan aplikasi desktop di Tetapan Windows, Privasi, Kamera."
+
+msgid "Kamis"
+msgstr "Khamis"
+
+msgid "Kamu"
+msgstr "Anda"
+
+msgid "Kamu tidak menerima pesannya lagi. Untuk masuk lagi, kamu perlu diundang."
+msgstr "Anda tidak akan menerima mesejnya lagi. Untuk masuk semula, anda perlu dijemput."
+
+msgid "Kata sandi"
+msgstr "Kata laluan"
+
+msgid "Kata sandi baru"
+msgstr "Kata laluan baharu"
+
+msgid "Kata sandi lama tidak cocok."
+msgstr "Kata laluan lama tidak betul."
+
+msgid "Kata sandi salah."
+msgstr "Kata laluan salah."
+
+msgid "Kata sandi sekarang"
+msgstr "Kata laluan semasa"
+
+msgid "Kata sandi tidak bisa dilihat lagi. Keluar dari akun menghapus chat di PC ini, lalu kamu bisa menautkan HP lagi."
+msgstr "Kata laluan tidak dapat dipulihkan. Log keluar akan memadamkan sembang pada PC ini; selepas itu anda boleh memautkan telefon semula."
+
+msgid "Kata sandi, minimal 4 karakter"
+msgstr "Kata laluan, sekurang-kurangnya 4 aksara"
+
+msgid "Ke pesan terbaru"
+msgstr "Pergi ke mesej terbaharu"
+
+msgid "Kecepatan "
+msgstr "Kelajuan "
+
+msgid "Kecil"
+msgstr "Kecil"
+
+msgid "Kedua kata sandi belum sama."
+msgstr "Kedua-dua kata laluan tidak sama."
+
+msgid "Kegiatan"
+msgstr "Aktiviti"
+
+msgid "Keluar"
+msgstr "Keluar"
+
+msgid "Keluar dan hapus"
+msgstr "Log keluar dan padam"
+
+msgid "Keluar dan hapus data"
+msgstr "Log keluar dan padam data"
+
+msgid "Keluar dari Walrust?"
+msgstr "Log keluar daripada Walrust?"
+
+msgid "Keluar dari akun"
+msgstr "Log keluar"
+
+msgid "Keluar dari akun…"
+msgstr "Log keluar…"
+
+msgid "Keluar dari grup"
+msgstr "Keluar kumpulan"
+
+msgid "Keluar dari grup ini?"
+msgstr "Keluar daripada kumpulan ini?"
+
+msgid "Keluar dari layar penuh"
+msgstr "Keluar skrin penuh"
+
+msgid "Keluarkan dari arsip"
+msgstr "Nyaharkib"
+
+msgid "Keluarkan dari grup"
+msgstr "Keluarkan daripada kumpulan"
+
+msgid "Kemarin"
+msgstr "Semalam"
+
+msgid "Kembali"
+msgstr "Kembali"
+
+msgid "Kembali ke daftar chat"
+msgstr "Kembali ke senarai sembang"
+
+msgid "Kembali ke pengaturan"
+msgstr "Kembali ke tetapan"
+
+msgid "Kirim"
+msgstr "Hantar"
+
+msgid "Kirim acara"
+msgstr "Hantar acara"
+
+msgid "Kirim balasan"
+msgstr "Hantar balasan"
+
+msgid "Kirim foto dengan kualitas HD"
+msgstr "Hantar foto dalam kualiti HD"
+
+msgid "Kirim kontak"
+msgstr "Hantar kenalan"
+
+msgid "Kirim lokasi"
+msgstr "Hantar lokasi"
+
+msgid "Kirim polling"
+msgstr "Hantar undian"
+
+msgid "Kirim status"
+msgstr "Siarkan status"
+
+msgid "Kirim stiker"
+msgstr "Hantar pelekat"
+
+msgid "Kirim tanpa preview"
+msgstr "Hantar tanpa pratonton"
+
+msgid "Kirim ulang"
+msgstr "Hantar semula"
+
+msgid "Klik untuk membuat status"
+msgstr "Klik untuk menyiarkan status"
+
+msgid "Kode QR gagal dibuat: {e}"
+msgstr "Kod QR tidak dapat dibuat: {e}"
+
+msgid "Kode QR untuk menautkan perangkat"
+msgstr "Kod QR untuk memautkan peranti ini"
+
+msgid "Kode ini tidak dikenal. Contoh: #1DAA61 atau walrust-1DAA61-0-0-1"
+msgstr "Kod tidak dikenali. Contoh: #1DAA61 atau walrust-1DAA61-0-0-1"
+
+msgid "Kode sudah kedaluwarsa"
+msgstr "Kod telah tamat tempoh"
+
+msgid "Kode sumber"
+msgstr "Kod sumber"
+
+msgid "Kode tema berisi warna, mode terang atau gelap, dan latar. Kirim ke teman, atau tempel kode mereka di sini. Kode warna seperti #1DAA61 juga bisa."
+msgstr "Kod tema mengandungi warna, mod cerah atau gelap, dan latar belakang. Hantar kepada rakan, atau tampal kod mereka di sini. Kod warna seperti #1DAA61 juga boleh digunakan."
+
+msgid "Komunitas"
+msgstr "Komuniti"
+
+msgid "Komunitas "
+msgstr "Komuniti "
+
+msgid "Komunitas baru"
+msgstr "Komuniti baharu"
+
+msgid "Komunitas belum bisa dibuat. Coba lagi."
+msgstr "Komuniti tidak dapat dibuat. Cuba lagi."
+
+msgid "Komunitas ini belum bisa dibuka. Coba lagi."
+msgstr "Komuniti ini tidak dapat dibuka. Cuba lagi."
+
+msgid "Komunitas mengumpulkan beberapa grup di satu tempat, dengan grup pengumuman untuk semua anggota."
+msgstr "Komuniti menghimpunkan beberapa kumpulan di satu tempat, dengan kumpulan pengumuman untuk semua ahli."
+
+msgid "Kontak"
+msgstr "Kenalan"
+
+msgid "Kontak baru"
+msgstr "Kenalan baharu"
+
+msgid "Kontak belum terhapus. Coba lagi."
+msgstr "Kenalan tidak dapat dipadamkan. Cuba lagi."
+
+msgid "Kontak belum terkirim. Coba lagi."
+msgstr "Kenalan tidak dapat dihantar. Cuba lagi."
+
+msgid "Kontak belum tersimpan. Coba lagi."
+msgstr "Kenalan tidak dapat disimpan. Cuba lagi."
+
+msgid "Kontak dari HP belum masuk. Kamu tetap bisa menulis nomornya."
+msgstr "Kenalan daripada telefon anda belum masuk. Anda masih boleh menaip nombor."
+
+msgid "Kontak diperbarui, juga di HP kamu."
+msgstr "Kenalan dikemas kini, juga pada telefon anda."
+
+msgid "Kontak kecuali…"
+msgstr "Kenalan kecuali…"
+
+msgid "Kontak, dengan pengecualian"
+msgstr "Kenalan, dengan pengecualian"
+
+msgid "Kontak: {name}"
+msgstr "Kenalan: {name}"
+
+msgid "Kontak: {name}\n{number}"
+msgstr "Kenalan: {name}\n{number}"
+
+msgid "Korea"
+msgstr "Korea"
+
+msgid "Kotak"
+msgstr "Petak"
+
+msgid "Kualitas foto yang kamu kirim"
+msgstr "Kualiti foto yang anda hantar"
+
+msgid "Kualitas foto, unduh otomatis"
+msgstr "Kualiti foto, muat turun automatik"
+
+msgid "Kunci Walrust"
+msgstr "Kunci Walrust"
+
+msgid "Kunci aplikasi"
+msgstr "Kunci aplikasi"
+
+msgid "Kunci enkripsi tidak bisa disimpan: {e}"
+msgstr "Kunci penyulitan tidak dapat disimpan: {e}"
+
+msgid "Lampirkan"
+msgstr "Lampirkan"
+
+msgid "Langsung jalan di dekat jam, tanpa jendela."
+msgstr "Bermula di sebelah jam, tanpa tetingkap."
+
+msgid "Lanjutkan"
+msgstr "Teruskan"
+
+msgid "Laporan dibaca"
+msgstr "Resit dibaca"
+
+msgid "Laporan dibaca, info, online, izin kamera lokasi mikrofon, kunci kata sandi, preview link"
+msgstr "Resit dibaca, perihal, dalam talian, kebenaran kamera lokasi mikrofon, kunci kata laluan, pratonton pautan"
+
+msgid "Latar "
+msgstr "Latar belakang "
+
+msgid "Latar chat"
+msgstr "Latar belakang sembang"
+
+msgid "Layanan Google sedang bermasalah. Coba lagi nanti."
+msgstr "Perkhidmatan Google sedang bermasalah. Cuba lagi nanti."
+
+msgid "Layanan chat berhenti. Buka ulang Walrust."
+msgstr "Perkhidmatan sembang terhenti. Mulakan semula Walrust."
+
+msgid "Layar penuh"
+msgstr "Skrin penuh"
+
+msgid "Lebar daftar chat"
+msgstr "Lebar senarai sembang"
+
+msgid "Lebih baru"
+msgstr "Lebih baharu"
+
+msgid "Lebih lama"
+msgstr "Lebih lama"
+
+msgid "Lebih sedikit"
+msgstr "Paparkan kurang"
+
+msgid "Lepas sematan"
+msgstr "Nyahsemat"
+
+msgid "Lepas untuk dikirim ke "
+msgstr "Lepaskan untuk dihantar kepada "
+
+msgid "Lihat"
+msgstr "Lihat"
+
+msgid "Lihat foto profil"
+msgstr "Lihat foto profil"
+
+msgid "Lihat info"
+msgstr "Lihat maklumat"
+
+msgid "Lihat komunitas"
+msgstr "Lihat komuniti"
+
+msgid "Lihat komunitasnya"
+msgstr "Lihat komunitinya"
+
+msgid "Lihat semua"
+msgstr "Lihat semua"
+
+msgid "Lihat semua ({} lagi)"
+msgstr "Lihat semua ({} lagi)"
+
+msgid "Lihat suara"
+msgstr "Lihat undian"
+
+msgid "Link"
+msgstr "Pautan"
+
+msgid "Link ini tidak berisi koordinat. Tulis nama tempatnya saja."
+msgstr "Pautan ini tidak mengandungi koordinat. Taip nama tempatnya sahaja."
+
+msgid "Link tidak bisa dibuka: {e}"
+msgstr "Pautan tidak dapat dibuka: {e}"
+
+msgid "Link undangan disalin. Siapa pun yang punya link bisa bergabung."
+msgstr "Pautan jemputan disalin. Sesiapa yang mempunyai pautan boleh menyertai."
+
+msgid "Link undangan ini tidak bisa dipakai."
+msgstr "Pautan jemputan ini tidak boleh digunakan."
+
+msgid "Link undangan tidak bisa diambil. Mungkin hanya admin yang boleh."
+msgstr "Pautan jemputan tidak dapat diperoleh. Mungkin hanya pentadbir dibenarkan."
+
+msgid "Lokasi"
+msgstr "Lokasi"
+
+msgid "Lokasi PC ini"
+msgstr "Lokasi PC ini"
+
+msgid "Lokasi dipakai untuk menaruh pin di peta. Gambar peta dan tempat terdekat diminta ke OpenStreetMap, jadi mereka melihat daerah yang kamu buka. Lokasi baru terkirim ke chat setelah kamu menekan kirim."
+msgstr "Lokasi digunakan untuk meletakkan pin pada peta. Imej peta dan tempat berdekatan diminta daripada OpenStreetMap, jadi mereka dapat melihat kawasan yang anda buka. Lokasi hanya dihantar ke sembang apabila anda menekan hantar."
+
+msgid "Lokasi terkini (tidak diperbarui di sini)"
+msgstr "Lokasi langsung (tidak dikemas kini di sini)"
+
+msgid "Lokasi: {text}"
+msgstr "Lokasi: {text}"
+
+msgid "Lupa kata sandi?"
+msgstr "Terlupa kata laluan?"
+
+msgid "Makanan"
+msgstr "Makanan"
+
+msgid "Mandarin"
+msgstr "Mandarin"
+
+msgid "Mar"
+msgstr "Mac"
+
+msgid "Marah"
+msgstr "Marah"
+
+msgid "Masuk ke Perangkat tertaut"
+msgstr "Pergi ke Peranti dipaut"
+
+msgid "Mati"
+msgstr "Mati"
+
+msgid "Matikan kunci"
+msgstr "Matikan kunci"
+
+msgid "Matikan mikrofon"
+msgstr "Matikan mikrofon"
+
+msgid "Matikan suara"
+msgstr "Bisukan"
+
+msgid "Media"
+msgstr "Media"
+
+msgid "Media dan data"
+msgstr "Media dan data"
+
+msgid "Media, dokumen, dan link"
+msgstr "Media, dokumen dan pautan"
+
+msgid "Mei"
+msgstr "Mei"
+
+msgid "Melayu"
+msgstr "Melayu"
+
+msgid "Memuat anggota…"
+msgstr "Memuatkan ahli…"
+
+msgid "Memuat grup…"
+msgstr "Memuatkan kumpulan…"
+
+msgid "Memuat…"
+msgstr "Memuatkan…"
+
+msgid "Mencari tempat…"
+msgstr "Mencari tempat…"
+
+msgid "Menelepon…"
+msgstr "Memanggil…"
+
+msgid "Mengecek versi baru…"
+msgstr "Menyemak versi baharu…"
+
+msgid "Mengintip chat "
+msgstr "Mengintai sembang "
+
+msgid "Mengirim…"
+msgstr "Menghantar…"
+
+msgid "Mengunduh dan memasang…"
+msgstr "Memuat turun dan memasang…"
+
+msgid "Mengunduh…"
+msgstr "Memuat turun…"
+
+msgid "Menu"
+msgstr "Menu"
+
+msgid "Menunggu pesan ini. Cek WhatsApp di HP."
+msgstr "Menunggu mesej ini. Semak WhatsApp pada telefon anda."
+
+msgid "Menutup jendela tidak mengeluarkanmu. Keluar dari akun menghapus chat akun ini dari PC."
+msgstr "Menutup tetingkap tidak melog keluar anda. Log keluar akan memadamkan sembang akaun ini daripada PC."
+
+msgid "Menyalakan kamera…"
+msgstr "Menghidupkan kamera…"
+
+msgid "Menyambungkan…"
+msgstr "Menyambung…"
+
+msgid "Menyiapkan kode…"
+msgstr "Menyediakan kod…"
+
+msgid "Merah"
+msgstr "Merah"
+
+msgid "Merah muda"
+msgstr "Merah jambu"
+
+msgid "Merekam "
+msgstr "Merakam "
+
+msgid "Meta AI belum bisa dibuka. Coba lagi."
+msgstr "Meta AI tidak dapat dibuka. Cuba lagi."
+
+msgid "Mikrofon"
+msgstr "Mikrofon"
+
+msgid "Mikrofon hanya menyala saat kamu merekam pesan suara atau menelepon."
+msgstr "Mikrofon hanya dihidupkan semasa anda merakam mesej suara atau dalam panggilan."
+
+msgid "Minggu"
+msgstr "Ahad"
+
+msgid "Minta kata sandi setiap Walrust dibuka. Chat dan sesi login selalu tersimpan terenkripsi di PC ini, dengan atau tanpa kata sandi."
+msgstr "Minta kata laluan setiap kali Walrust dibuka. Sembang dan sesi log masuk sentiasa disimpan secara disulitkan pada PC ini, dengan atau tanpa kata laluan."
+
+msgid "Mulai dan tutup"
+msgstr "Permulaan dan penutupan"
+
+msgid "Mulai ulang"
+msgstr "Mulakan semula"
+
+msgid "Mulai ulang Walrust untuk memakainya. Chat dan akunmu tetap ada."
+msgstr "Mulakan semula Walrust untuk menggunakannya. Sembang dan akaun anda kekal."
+
+msgid "Mulai, tutup, bahasa, ukuran font"
+msgstr "Permulaan, penutupan, bahasa, saiz fon"
+
+msgid "Nama"
+msgstr "Nama"
+
+msgid "Nama acara"
+msgstr "Nama acara"
+
+msgid "Nama atau nomor"
+msgstr "Nama atau nombor"
+
+msgid "Nama folder data tidak didukung."
+msgstr "Nama folder data tidak disokong."
+
+msgid "Nama grup"
+msgstr "Nama kumpulan"
+
+msgid "Nama ini dilihat orang yang belum menyimpan nomormu."
+msgstr "Orang yang belum menyimpan nombor anda akan melihat nama ini."
+
+msgid "Nama ini langsung sama di WhatsApp di HP dan perangkatmu yang lain."
+msgstr "Nama ini turut berubah dalam WhatsApp pada telefon dan peranti anda yang lain."
+
+msgid "Nama komunitas"
+msgstr "Nama komuniti"
+
+msgid "Nama kontak atau nomor HP"
+msgstr "Nama kenalan atau nombor telefon"
+
+msgid "Nama kontak, nomor HP, atau link undangan"
+msgstr "Nama kenalan, nombor telefon atau pautan jemputan"
+
+msgid "Nama tempat, boleh kosong"
+msgstr "Nama tempat, pilihan"
+
+msgid "Nama tidak boleh kosong."
+msgstr "Nama tidak boleh kosong."
+
+msgid "Nanti saja"
+msgstr "Kemudian"
+
+msgid "Nila"
+msgstr "Nila"
+
+msgid "Nomor HP"
+msgstr "Nombor telefon"
+
+msgid "Nomor HP, misalnya +62 812 3456 7890"
+msgstr "Nombor telefon, contohnya +62 812 3456 7890"
+
+msgid "Nomor belum bisa dicek. Coba lagi."
+msgstr "Nombor tidak dapat disemak. Cuba lagi."
+
+msgid "Nomor ini tidak memakai WhatsApp."
+msgstr "Nombor ini tidak menggunakan WhatsApp."
+
+msgid "Nomor orang ini tidak dibagikan ke kamu, jadi belum bisa disimpan."
+msgstr "Nombor orang ini tidak dikongsi dengan anda, jadi ia tidak dapat disimpan."
+
+msgid "Notifikasi"
+msgstr "Pemberitahuan"
+
+msgid "Notifikasi tetap masuk, tapi hanya ke pusat notifikasi dan tanpa suara. Matikan Jangan Ganggu supaya muncul di layar."
+msgstr "Pemberitahuan masih diterima, tetapi hanya di pusat pemberitahuan dan tanpa bunyi. Matikan Jangan Ganggu untuk memaparkannya pada skrin."
+
+msgid "Nov"
+msgstr "Nov"
+
+msgid "Nyala"
+msgstr "Hidup"
+
+msgid "Nyalakan lagi untuk Walrust supaya notifikasi bisa muncul."
+msgstr "Hidupkan semula untuk Walrust supaya pemberitahuan boleh dipaparkan."
+
+msgid "Nyalakan mikrofon"
+msgstr "Hidupkan mikrofon"
+
+msgid "Nyalakan suara"
+msgstr "Nyahbisu"
+
+msgid "Okt"
+msgstr "Okt"
+
+msgid "Orang"
+msgstr "Orang"
+
+msgid "Oranye"
+msgstr "Jingga"
+
+msgid "Pada paket gratis, Google bisa memakai kiriman itu untuk mengembangkan produknya. Jangan pakai untuk chat rahasia."
+msgstr "Dalam pelan percuma, Google boleh menggunakan kandungan yang dihantar untuk menambah baik produknya. Jangan gunakannya untuk sembang rahsia."
+
+msgid "Pakai"
+msgstr "Guna"
+
+msgid "Pakai key milikmu sendiri. Key disimpan terenkripsi di PC ini dan hanya dikirim ke Google."
+msgstr "Gunakan kunci anda sendiri. Ia disimpan secara disulitkan pada PC ini dan hanya dihantar kepada Google."
+
+msgid "Paling banyak 12 pilihan."
+msgstr "Paling banyak 12 pilihan."
+
+msgid "Paling banyak 30 file sekali kirim."
+msgstr "Paling banyak 30 fail sekali hantar."
+
+msgid "Paling kecil dan cepat terkirim, sampai 1024 piksel."
+msgstr "Paling kecil dan cepat dihantar, sehingga 1024 piksel."
+
+msgid "Paling tajam, sampai 3200 piksel. Filenya lebih besar."
+msgstr "Paling tajam, sehingga 3200 piksel. Failnya lebih besar."
+
+msgid "Panel emoji"
+msgstr "Panel emoji"
+
+msgid "Panel stiker"
+msgstr "Panel pelekat"
+
+msgid "Panggilan"
+msgstr "Panggilan"
+
+msgid "Panggilan belum bisa ditolak. Tolak di HP kamu."
+msgstr "Panggilan tidak dapat ditolak. Tolak pada telefon anda."
+
+msgid "Panggilan keluar"
+msgstr "Panggilan keluar"
+
+msgid "Panggilan masuk"
+msgstr "Panggilan masuk"
+
+msgid "Panggilan suara masuk"
+msgstr "Panggilan suara masuk"
+
+msgid "Panggilan suara tak terjawab"
+msgstr "Panggilan suara terlepas"
+
+msgid "Panggilan tak terjawab"
+msgstr "Panggilan terlepas"
+
+msgid "Panggilan tidak tersambung."
+msgstr "Panggilan tidak bersambung."
+
+msgid "Panggilan tidak tersambung. Coba lagi, atau pakai HP kamu."
+msgstr "Panggilan tidak bersambung. Cuba lagi, atau gunakan telefon anda."
+
+msgid "Panggilan video masuk"
+msgstr "Panggilan video masuk"
+
+msgid "Panggilan video tak terjawab"
+msgstr "Panggilan video terlepas"
+
+msgid "Pasir"
+msgstr "Pasir"
+
+msgid "Pembaruan"
+msgstr "Kemas kini"
+
+msgid "Pembaruan siap dipakai"
+msgstr "Kemas kini sudah sedia"
+
+msgid "Pembaruan, versi, privasi data"
+msgstr "Kemas kini, versi, privasi data"
+
+msgid "Pengaturan"
+msgstr "Tetapan"
+
+msgid "Pengaturan notifikasi"
+msgstr "Tetapan pemberitahuan"
+
+msgid "Pengaturan privasi belum bisa dimuat. Coba lagi."
+msgstr "Tetapan privasi tidak dapat dimuatkan. Cuba lagi."
+
+msgid "Pengaturan privasi diambil dari WhatsApp. Tunggu sampai tersambung."
+msgstr "Tetapan privasi diambil daripada WhatsApp. Tunggu sehingga bersambung."
+
+msgid "Pengirim tidak tahu kamu melihat ini"
+msgstr "Penghantar tidak tahu anda melihatnya"
+
+msgid "Pengumuman"
+msgstr "Pengumuman"
+
+msgid "Perangkat ini dikeluarkan lewat HP atau oleh WhatsApp, jadi datanya di PC ini dihapus."
+msgstr "Peranti ini telah dilog keluar melalui telefon atau oleh WhatsApp, jadi datanya pada PC ini dipadamkan."
+
+msgid "Perangkat ini dilepas dari WhatsApp, dan semua chat akun ini di PC ini dihapus. Chat di HP tetap ada, tapi kamu harus memindai kode QR lagi."
+msgstr "Peranti ini dinyahpaut daripada WhatsApp, dan semua sembang akaun ini pada PC ini dipadamkan. Sembang pada telefon anda kekal, tetapi anda perlu mengimbas kod QR semula."
+
+msgid "Perbarui sekarang"
+msgstr "Kemas kini sekarang"
+
+msgid "Perbesar"
+msgstr "Zum masuk"
+
+msgid "Perbesar tampilan"
+msgstr "Besarkan paparan"
+
+msgid "Percepat pesan suara"
+msgstr "Percepatkan mesej suara"
+
+msgid "Perkecil"
+msgstr "Zum keluar"
+
+msgid "Perkecil tampilan"
+msgstr "Kecilkan paparan"
+
+msgid "Perlambat pesan suara"
+msgstr "Perlahankan mesej suara"
+
+msgid "Permintaan bergabung terkirim. Tunggu disetujui admin."
+msgstr "Permintaan untuk menyertai dihantar. Tunggu kelulusan pentadbir."
+
+msgid "Pertanyaan"
+msgstr "Soalan"
+
+msgid "Pesan"
+msgstr "Mesej"
+
+msgid "Pesan asli tidak tersedia"
+msgstr "Mesej asal tidak tersedia"
+
+msgid "Pesan baru"
+msgstr "Mesej baharu"
+
+msgid "Pesan baru dan isinya"
+msgstr "Mesej baharu dan kandungannya"
+
+msgid "Pesan berbintang"
+msgstr "Mesej berbintang"
+
+msgid "Pesan bisa diteruskan ke paling banyak 5 chat sekaligus."
+msgstr "Mesej boleh dimajukan kepada paling banyak 5 sembang sekali gus."
+
+msgid "Pesan dan panggilan terenkripsi dari ujung ke ujung. WhatsApp dan pembuat Walrust tidak bisa membacanya."
+msgstr "Mesej dan panggilan disulitkan hujung ke hujung. WhatsApp dan pembuat Walrust tidak dapat membacanya."
+
+msgid "Pesan dengan "
+msgstr "Mesej dengan "
+
+msgid "Pesan gagal diedit. WhatsApp hanya mengizinkannya dalam 15 menit setelah terkirim."
+msgstr "Mesej tidak dapat diedit. WhatsApp hanya membenarkannya dalam masa 15 minit selepas dihantar."
+
+msgid "Pesan gagal dihapus untuk semua orang."
+msgstr "Mesej tidak dapat dipadamkan untuk semua orang."
+
+msgid "Pesan hilang dari semua perangkatmu, tapi masih ada di HP orang lain."
+msgstr "Mesej hilang daripada semua peranti anda, tetapi kekal pada telefon orang lain."
+
+msgid "Pesan ini belum terkirim."
+msgstr "Mesej ini belum dihantar."
+
+msgid "Pesan ini dihapus"
+msgstr "Mesej ini telah dipadamkan"
+
+msgid "Pesan ini hanya bisa dibuka di HP"
+msgstr "Mesej ini hanya boleh dibuka pada telefon anda"
+
+msgid "Pesan ini sudah tidak ada, jadi tidak bisa diteruskan."
+msgstr "Mesej ini sudah tiada, jadi tidak boleh dimajukan."
+
+msgid "Pesan ini sudah tidak ada."
+msgstr "Mesej ini sudah tiada."
+
+msgid "Pesan ini tidak bisa diubah."
+msgstr "Mesej ini tidak boleh diubah."
+
+msgid "Pesan jenis ini belum bisa diteruskan."
+msgstr "Mesej jenis ini belum boleh dimajukan."
+
+msgid "Pesan sekali lihat. Buka di HP: demi privasi, isinya tidak disimpan di PC ini."
+msgstr "Mesej lihat sekali. Buka pada telefon anda: demi privasi, kandungannya tidak disimpan pada PC ini."
+
+msgid "Pesan sementara"
+msgstr "Mesej hilang sendiri"
+
+msgid "Pesan suara"
+msgstr "Mesej suara"
+
+msgid "Pesan suara ini terlalu besar atau tidak bisa dibaca."
+msgstr "Mesej suara ini terlalu besar atau tidak dapat dibaca."
+
+msgid "Pesan suara tidak bisa disimpan: {e}"
+msgstr "Mesej suara tidak dapat disimpan: {e}"
+
+msgid "Pesan suara, "
+msgstr "Mesej suara, "
+
+msgid "Pesan terakhir muncul sebentar tanpa membuka chatnya, dan tidak ditandai dibaca."
+msgstr "Mesej terakhir dipaparkan tanpa membuka sembang, dan tidak ditandakan sebagai dibaca."
+
+msgid "Pesan tetap masuk. Buka lagi dari ikon di dekat jam."
+msgstr "Mesej terus diterima. Buka semula daripada ikon di sebelah jam."
+
+msgid "Pesan yang dipilih"
+msgstr "Mesej yang dipilih"
+
+msgid "Pesan yang disematkan: "
+msgstr "Mesej disemat: "
+
+msgid "Pesan yang kamu pilih dikirim ke Google Gemini tanpa nama pengirimnya. Rangkuman AI bisa salah, jadi cek lagi pesannya untuk hal penting."
+msgstr "Mesej yang anda pilih dihantar kepada Google Gemini tanpa nama penghantarnya. Ringkasan AI boleh silap, jadi semak mesej untuk perkara penting."
+
+msgid "Peta"
+msgstr "Peta"
+
+msgid "Peta tidak bisa dimuat. Cek internetmu, lalu coba lagi."
+msgstr "Peta tidak dapat dimuatkan. Semak internet anda, kemudian cuba lagi."
+
+msgid "Peta tidak bisa dimuat. Cek internetnya."
+msgstr "Peta tidak dapat dimuatkan. Semak internet anda."
+
+msgid "Pilih Tautkan perangkat, lalu scan kode ini"
+msgstr "Pilih Pautkan peranti, kemudian imbas kod ini"
+
+msgid "Pilih chat"
+msgstr "Pilih sembang"
+
+msgid "Pilih chat untuk mulai"
+msgstr "Pilih sembang untuk bermula"
+
+msgid "Pilih foto, GIF, atau video.\nVideo dan GIF jadi stiker bergerak, paling lama 6 detik."
+msgstr "Pilih foto, GIF atau video.\nVideo dan GIF menjadi pelekat bergerak, paling lama 6 saat."
+
+msgid "Pilih gambar…"
+msgstr "Pilih gambar…"
+
+msgid "Pilih pesan"
+msgstr "Pilih mesej"
+
+msgid "Pilih satu"
+msgstr "Pilih satu"
+
+msgid "Pilih satu atau lebih"
+msgstr "Pilih satu atau lebih"
+
+msgid "Pilihan chat"
+msgstr "Pilihan sembang"
+
+msgid "Pilihan file tidak bisa dibuka."
+msgstr "Pemilih fail tidak dapat dibuka."
+
+msgid "Pilihan lain"
+msgstr "Pilihan lain"
+
+msgid "Pilihan untuk "
+msgstr "Pilihan untuk "
+
+msgid "Pilihan, satu per baris"
+msgstr "Pilihan, satu setiap baris"
+
+msgid "Polling"
+msgstr "Undian"
+
+msgid "Polling baru"
+msgstr "Undian baharu"
+
+msgid "Polling belum terkirim. Coba lagi."
+msgstr "Undian tidak dapat dihantar. Cuba lagi."
+
+msgid "Polling tidak bisa diteruskan."
+msgstr "Undian tidak boleh dimajukan."
+
+msgid "Polling: {text}"
+msgstr "Undian: {text}"
+
+msgid "Posisi video"
+msgstr "Kedudukan video"
+
+msgid "Pratinjau"
+msgstr "Pratonton"
+
+msgid "Preview link yang kamu kirim"
+msgstr "Pratonton untuk pautan yang anda hantar"
+
+msgid "Preview link, "
+msgstr "Pratonton pautan, "
+
+msgid "Privasi"
+msgstr "Privasi"
+
+msgid "Profil"
+msgstr "Profil"
+
+msgid "Profil dan info"
+msgstr "Profil dan perihal"
+
+msgid "Profil, "
+msgstr "Profil, "
+
+msgid "Putar"
+msgstr "Main"
+
+msgid "Putar suaranya"
+msgstr "Mainkan bunyinya"
+
+msgid "Putar video, "
+msgstr "Main video, "
+
+msgid "Rabu"
+msgstr "Rabu"
+
+msgid "Rangkum"
+msgstr "Ringkaskan"
+
+msgid "Rangkum chat"
+msgstr "Ringkaskan sembang"
+
+msgid "Rangkum rentang ini"
+msgstr "Ringkaskan julat ini"
+
+msgid "Rangkuman chat"
+msgstr "Ringkasan sembang"
+
+msgid "Rayakan"
+msgstr "Raikan"
+
+msgid "Reaksi gagal dikirim. Coba lagi."
+msgstr "Reaksi tidak dapat dihantar. Cuba lagi."
+
+msgid "Reaksi {}"
+msgstr "Beri reaksi {}"
+
+msgid "Rekam pesan suara"
+msgstr "Rakam mesej suara"
+
+msgid "Rekaman terlalu pendek."
+msgstr "Rakaman terlalu pendek."
+
+msgid "Riwayat chat tidak bisa dibuka: {e}"
+msgstr "Sejarah sembang tidak dapat dibuka: {e}"
+
+msgid "Saat ada pesan baru. Panggilan masuk selalu berkedip."
+msgstr "Apabila ada mesej baharu. Panggilan masuk sentiasa berkelip."
+
+msgid "Sabtu"
+msgstr "Sabtu"
+
+msgid "Salin"
+msgstr "Salin"
+
+msgid "Salin kode temaku"
+msgstr "Salin kod tema saya"
+
+msgid "Salin link"
+msgstr "Salin pautan"
+
+msgid "Salin teks"
+msgstr "Salin teks"
+
+msgid "Saluran"
+msgstr "Saluran"
+
+msgid "Saluran belum bisa dimuat. Coba lagi."
+msgstr "Saluran tidak dapat dimuatkan. Cuba lagi."
+
+msgid "Saluran ini tidak bisa diikuti."
+msgstr "Saluran ini tidak boleh diikuti."
+
+msgid "Sambungkan"
+msgstr "Sambung semula"
+
+msgid "Sangat besar"
+msgstr "Sangat besar"
+
+msgid "Sebelumnya"
+msgstr "Sebelumnya"
+
+msgid "Sebentar…"
+msgstr "Sebentar…"
+
+msgid "Sebut anggota grup"
+msgstr "Sebut ahli kumpulan"
+
+msgid "Sedang merangkum…"
+msgstr "Meringkaskan…"
+
+msgid "Sedang offline. Coba lagi setelah tersambung."
+msgstr "Anda di luar talian. Cuba lagi setelah bersambung."
+
+msgid "Sedih"
+msgstr "Sedih"
+
+msgid "Seimbang, sampai 1600 piksel."
+msgstr "Seimbang, sehingga 1600 piksel."
+
+msgid "Sekali sehari ke GitHub. Tidak ada data tentangmu yang dikirim."
+msgstr "Sekali sehari ke GitHub. Tiada data tentang anda dihantar."
+
+msgid "Selasa"
+msgstr "Selasa"
+
+msgid "Sematan gagal diubah. Di grup, mungkin hanya admin yang boleh."
+msgstr "Semat tidak dapat diubah. Dalam kumpulan, mungkin hanya pentadbir dibenarkan."
+
+msgid "Sematkan"
+msgstr "Semat"
+
+msgid "Sematkan chat"
+msgstr "Semat sembang"
+
+msgid "Sematkan pesan"
+msgstr "Semat mesej"
+
+msgid "Semua"
+msgstr "Semua"
+
+msgid "Semua orang"
+msgstr "Semua orang"
+
+msgid "Semua pesannya dihapus dari PC ini dan dari HP kamu. Ini tidak bisa dibatalkan."
+msgstr "Semua mesejnya dipadamkan daripada PC ini dan daripada telefon anda. Ini tidak boleh dibuat asal."
+
+msgid "Semua pesannya, juga yang berbintang, dihapus dari PC ini dan dari HP kamu. Chatnya tetap ada di daftar."
+msgstr "Semua mesejnya, termasuk yang berbintang, dipadamkan daripada PC ini dan daripada telefon anda. Sembang kekal dalam senarai."
+
+msgid "Semua sudah dibaca."
+msgstr "Semua sudah dibaca."
+
+msgid "Senada"
+msgstr "Sepadan"
+
+msgid "Senang"
+msgstr "Gembira"
+
+msgid "Senin"
+msgstr "Isnin"
+
+msgid "Sep"
+msgstr "Sep"
+
+msgid "Sesi WhatsApp tidak bisa dibuka: {e}"
+msgstr "Sesi WhatsApp tidak dapat dibuka: {e}"
+
+msgid "Sesi ini dipakai aplikasi lain, jadi Walrust terputus."
+msgstr "Aplikasi lain sedang menggunakan sesi ini, jadi Walrust diputuskan."
+
+msgid "Sesi lama tidak bisa dihapus: {e}"
+msgstr "Sesi lama tidak dapat dipadamkan: {e}"
+
+msgid "Shift+Enter membuat baris baru."
+msgstr "Shift+Enter memulakan baris baharu."
+
+msgid "Simbol"
+msgstr "Simbol"
+
+msgid "Simpan"
+msgstr "Simpan"
+
+msgid "Simpan API key"
+msgstr "Simpan kunci API"
+
+msgid "Simpan dan kirim"
+msgstr "Simpan dan hantar"
+
+msgid "Simpan info"
+msgstr "Simpan perihal"
+
+msgid "Simpan juga ke buku telepon HP"
+msgstr "Simpan juga ke buku telefon"
+
+msgid "Simpan ke Unduhan"
+msgstr "Simpan ke Muat Turun"
+
+msgid "Simpan kontak"
+msgstr "Simpan kenalan"
+
+msgid "Simpan nama"
+msgstr "Simpan nama"
+
+msgid "Simpan sebagai"
+msgstr "Simpan sebagai"
+
+msgid "Simpan sebagai…"
+msgstr "Simpan sebagai…"
+
+msgid "Simpan semua ke Unduhan"
+msgstr "Simpan semua ke Muat Turun"
+
+msgid "Simpan stiker"
+msgstr "Simpan pelekat"
+
+msgid "Spanyol"
+msgstr "Sepanyol"
+
+msgid "Standar"
+msgstr "Standard"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Status "
+msgstr "Status "
+
+msgid "Status foto dan video"
+msgstr "Status foto dan video"
+
+msgid "Status gagal dihapus. Coba lagi."
+msgstr "Status tidak dapat dipadamkan. Cuba lagi."
+
+msgid "Status hanya bisa berisi foto (JPG, PNG, WebP) dan video MP4."
+msgstr "Status hanya boleh mengandungi foto (JPG, PNG, WebP) dan video MP4."
+
+msgid "Status teks"
+msgstr "Status teks"
+
+msgid "Status teks paling panjang 700 huruf."
+msgstr "Status teks paling panjang 700 aksara."
+
+msgid "Status: "
+msgstr "Status: "
+
+msgid "Statusku"
+msgstr "Status saya"
+
+msgid "Stiker"
+msgstr "Pelekat"
+
+msgid "Stiker baru"
+msgstr "Pelekat baharu"
+
+msgid "Stiker belum\nbisa dimuat"
+msgstr "Pelekat tidak\ndapat dimuatkan"
+
+msgid "Stiker bersuara, putar"
+msgstr "Pelekat berbunyi, main"
+
+msgid "Stiker tidak bisa dibuat."
+msgstr "Pelekat tidak dapat dibuat."
+
+msgid "Stiker tidak bisa disimpan: {e}"
+msgstr "Pelekat tidak dapat disimpan: {e}"
+
+msgid "Suara"
+msgstr "Bunyi"
+
+msgid "Suara dari {name} tidak bisa dibaca."
+msgstr "Bunyi {name} tidak dapat dibaca."
+
+msgid "Suara stiker ini tidak bisa diambil."
+msgstr "Bunyi pelekat ini tidak dapat dimuatkan."
+
+msgid "Suara tidak bisa diputar: {e}"
+msgstr "Bunyi tidak dapat dimainkan: {e}"
+
+msgid "Suara untuk polling ini hanya bisa dikirim dari HP."
+msgstr "Anda hanya boleh mengundi dalam undian ini daripada telefon."
+
+msgid "Suara, taskbar berkedip, jangan ganggu"
+msgstr "Bunyi, bar tugas berkelip, jangan ganggu"
+
+msgid "Suara, video, dan dokumen diunduh saat pesannya masuk, paling besar 64 MB. Yang lain diunduh saat dibuka."
+msgstr "Audio, video dan dokumen dimuat turun apabila mesej diterima, sehingga 64 MB. Yang lain dimuat turun apabila dibuka."
+
+msgid "Suaramu belum terkirim. Coba lagi."
+msgstr "Undi anda tidak dapat dihantar. Cuba lagi."
+
+msgid "Sunda"
+msgstr "Sunda"
+
+msgid "Tak terjawab"
+msgstr "Terlepas"
+
+msgid "Tambah"
+msgstr "Tambah"
+
+msgid "Tambah anggota"
+msgstr "Tambah ahli"
+
+msgid "Tambah favorit"
+msgstr "Tambah kegemaran"
+
+msgid "Tambah file"
+msgstr "Tambah fail"
+
+msgid "Tambah grup"
+msgstr "Tambah kumpulan"
+
+msgid "Tambah status"
+msgstr "Tambah status"
+
+msgid "Tambah suara…"
+msgstr "Tambah bunyi…"
+
+msgid "Tambahkan ke favorit"
+msgstr "Tambah ke kegemaran"
+
+msgid "Tambahkan keterangan"
+msgstr "Tambah kapsyen"
+
+msgid "Tampilan"
+msgstr "Penampilan"
+
+msgid "Tampilan 100%"
+msgstr "Paparkan pada 100%"
+
+msgid "Tampilkan di chat"
+msgstr "Tunjukkan dalam sembang"
+
+msgid "Tampilkan isi pesan"
+msgstr "Tunjukkan teks mesej"
+
+msgid "Tampilkan notifikasi"
+msgstr "Tunjukkan pemberitahuan"
+
+msgid "Tampilkan peta"
+msgstr "Tunjukkan peta"
+
+msgid "Tampilkan satu per satu"
+msgstr "Tunjukkan satu demi satu"
+
+msgid "Tampilkan {} lagi"
+msgstr "Tunjukkan {} lagi"
+
+msgid "Tandai belum dibaca"
+msgstr "Tandakan belum dibaca"
+
+msgid "Tandai sudah dibaca"
+msgstr "Tandakan sudah dibaca"
+
+msgid "Tanggal dan jam mulai"
+msgstr "Tarikh dan masa mula"
+
+msgid "Tanggal ditulis seperti 31/12/2026, jam seperti 19.30."
+msgstr "Tulis tarikh seperti 31/12/2026 dan masa seperti 19.30."
+
+msgid "Tanpa nama"
+msgstr "Tanpa nama"
+
+msgid "Tautkan ke HP kamu"
+msgstr "Pautkan telefon anda"
+
+msgid "Tautkan perangkat"
+msgstr "Pautkan peranti"
+
+msgid "Teks"
+msgstr "Teks"
+
+msgid "Telepon"
+msgstr "Panggil"
+
+msgid "Telepon "
+msgstr "Panggil "
+
+msgid "Telepon baru"
+msgstr "Panggilan baharu"
+
+msgid "Telepon siapa?"
+msgstr "Panggil siapa?"
+
+msgid "Tema"
+msgstr "Tema"
+
+msgid "Tema chat"
+msgstr "Tema sembang"
+
+msgid "Tema, warna, font, emoji"
+msgstr "Tema, warna, fon, emoji"
+
+msgid "Tempat"
+msgstr "Tempat"
+
+msgid "Tempat terdekat"
+msgstr "Tempat berdekatan"
+
+msgid "Tempat tidak bisa dicari. Cek internetnya."
+msgstr "Tempat tidak dapat dicari. Semak internet anda."
+
+msgid "Tempat, boleh kosong"
+msgstr "Tempat, pilihan"
+
+msgid "Tempel API key"
+msgstr "Tampal kunci API"
+
+msgid "Tempel dulu API key-nya."
+msgstr "Tampal kunci API dahulu."
+
+msgid "Tempel kode tema atau warna"
+msgstr "Tampal kod tema atau warna"
+
+msgid "Tentang"
+msgstr "Perihal"
+
+msgid "Terakhir"
+msgstr "Terkini"
+
+msgid "Terakhir dikirim"
+msgstr "Terakhir dihantar"
+
+msgid "Terakhir dilihat"
+msgstr "Terakhir dilihat"
+
+msgid "Terakhir dilihat, foto, blokir"
+msgstr "Terakhir dilihat, foto, disekat"
+
+msgid "Terakhir dipakai"
+msgstr "Terakhir digunakan"
+
+msgid "Terang"
+msgstr "Cerah"
+
+msgid "Terbaru"
+msgstr "Terbaharu"
+
+msgid "Terenkripsi dari ujung ke ujung, dan tersimpan terenkripsi di PC ini"
+msgstr "Disulitkan hujung ke hujung, dan disimpan secara disulitkan pada PC ini"
+
+msgid "Terjemahan dan rangkuman"
+msgstr "Terjemahan dan ringkasan"
+
+msgid "Terjemahan dan rangkuman butuh API key Google Gemini. Isi dulu di sini."
+msgstr "Terjemahan dan ringkasan memerlukan kunci API Google Gemini. Masukkan di sini dahulu."
+
+msgid "Terjemahkan"
+msgstr "Terjemah"
+
+msgid "Terlalu banyak salah. Coba lagi dalam {left} detik."
+msgstr "Terlalu banyak cubaan salah. Cuba lagi dalam {left} saat."
+
+msgid "Tersimpan: {to}"
+msgstr "Disimpan: {to}"
+
+msgid "Teruskan"
+msgstr "Majukan"
+
+msgid "Teruskan ke"
+msgstr "Majukan kepada"
+
+msgid "Teruskan ke "
+msgstr "Majukan kepada "
+
+msgid "Teruskan pesan"
+msgstr "Majukan mesej"
+
+msgid "Tes notifikasi"
+msgstr "Pemberitahuan ujian"
+
+msgid "Tetap jalan saat jendela ditutup"
+msgstr "Terus berjalan apabila tetingkap ditutup"
+
+msgid "Tidak ada"
+msgstr "Tiada sesiapa"
+
+msgid "Tidak ada anggota yang cocok."
+msgstr "Tiada ahli yang sepadan."
+
+msgid "Tidak ada di kontak. Kalau ini nomor HP, chat bisa langsung dimulai."
+msgstr "Tiada dalam kenalan anda. Jika ini nombor telefon, anda boleh terus memulakan sembang."
+
+msgid "Tidak ada emoji yang cocok."
+msgstr "Tiada emoji ditemui."
+
+msgid "Tidak ada kontak yang cocok.\nTulis nomor lengkap untuk memilih yang belum disimpan."
+msgstr "Tiada kenalan ditemui.\nTaip nombor penuh untuk memilih orang yang belum disimpan."
+
+msgid "Tidak ada stiker yang cocok.\nStiker dikelompokkan dari emoji yang ditulis pembuatnya."
+msgstr "Tiada pelekat yang sepadan.\nPelekat dikumpulkan mengikut emoji yang ditulis oleh pembuatnya."
+
+msgid "Tidak ada tempat yang ditemukan."
+msgstr "Tiada tempat ditemui."
+
+msgid "Tidak ada yang cocok."
+msgstr "Tiada apa-apa ditemui."
+
+msgid "Tidak dipakai di atas foto."
+msgstr "Tidak digunakan di atas foto."
+
+msgid "Tidak otomatis"
+msgstr "Tidak sekali-kali"
+
+msgid "Tidak tersambung"
+msgstr "Tidak bersambung"
+
+msgid "Tolak"
+msgstr "Tolak"
+
+msgid "Tombol cepat"
+msgstr "Pintasan"
+
+msgid "Toska"
+msgstr "Hijau kebiruan"
+
+msgid "Transkrip"
+msgstr "Transkrip"
+
+msgid "Transkrip pesan suara"
+msgstr "Transkrip mesej suara"
+
+msgid "Tulis dulu nama acaranya."
+msgstr "Tulis nama acara dahulu."
+
+msgid "Tulis dulu nama komunitasnya."
+msgstr "Tulis nama komuniti dahulu."
+
+msgid "Tulis dulu namanya."
+msgstr "Masukkan nama dahulu."
+
+msgid "Tulis dulu pertanyaannya."
+msgstr "Tulis soalan dahulu."
+
+msgid "Tulis keterangan"
+msgstr "Tulis kapsyen"
+
+msgid "Tulis nomor dengan kode negara, misalnya +62 812 3456 7890."
+msgstr "Taip nombor dengan kod negaranya, contohnya +62 812 3456 7890."
+
+msgid "Tulis paling sedikit 2 pilihan, satu per baris."
+msgstr "Tulis sekurang-kurangnya 2 pilihan, satu setiap baris."
+
+msgid "Tulis pesan"
+msgstr "Taip mesej"
+
+msgid "Tulis sesuatu tentangmu"
+msgstr "Tulis sesuatu tentang anda"
+
+msgid "Tulis status"
+msgstr "Taip status"
+
+msgid "Tulis tanggal seperti 31/12/2026 dan jam seperti 19.30."
+msgstr "Tulis tarikh seperti 31/12/2026 dan masa seperti 19.30."
+
+msgid "Tutup"
+msgstr "Tutup"
+
+msgid "Tutup chat"
+msgstr "Tutup sembang"
+
+msgid "Tutup dulu aplikasi Enteng, lalu buka ulang Walrust. ({e})"
+msgstr "Tutup aplikasi Enteng dahulu, kemudian mulakan semula Walrust. ({e})"
+
+msgid "Tutup pencarian"
+msgstr "Tutup carian"
+
+msgid "Tutup pengaturan"
+msgstr "Tutup tetapan"
+
+msgid "Ukuran font"
+msgstr "Saiz fon"
+
+msgid "Ukuran teks chat"
+msgstr "Saiz teks sembang"
+
+msgid "Ukuran teks, tombol Enter"
+msgstr "Saiz teks, kekunci Enter"
+
+msgid "Ulangi kata sandi"
+msgstr "Ulang kata laluan"
+
+msgid "Umum"
+msgstr "Umum"
+
+msgid "Undangan grup: {name}"
+msgstr "Jemputan kumpulan: {name}"
+
+msgid "Unduh otomatis"
+msgstr "Muat turun automatik"
+
+msgid "Unduhan gagal. Coba lagi."
+msgstr "Muat turun gagal. Cuba lagi."
+
+msgid "Unduhan rusak, jadi tidak dipasang. Coba lagi."
+msgstr "Muat turun rosak, jadi ia tidak dipasang. Cuba lagi."
+
+msgid "Ungu"
+msgstr "Ungu"
+
+msgid "Untuk bergabung, buka di HP."
+msgstr "Untuk menyertai, buka pada telefon anda."
+
+msgid "Untuk menaruh lokasi PC ini di peta."
+msgstr "Untuk meletakkan lokasi PC ini pada peta."
+
+msgid "Untuk mengambil foto di chat."
+msgstr "Untuk mengambil foto dalam sembang."
+
+msgid "Untuk pesan suara dan telepon."
+msgstr "Untuk mesej suara dan panggilan."
+
+msgid "Untuk semua"
+msgstr "Untuk semua orang"
+
+msgid "Utuh"
+msgstr "Penuh"
+
+msgid "Video"
+msgstr "Video"
+
+msgid "Video "
+msgstr "Video "
+
+msgid "Video dikirim dengan kualitas aslinya. Foto asli tanpa diubah bisa dikirim sebagai dokumen."
+msgstr "Video dihantar dalam kualiti asalnya. Hantar foto sebagai dokumen untuk mengekalkannya tanpa diubah."
+
+msgid "Video ini tidak bisa diputar di sini."
+msgstr "Video ini tidak boleh dimainkan di sini."
+
+msgid "Video: {text}"
+msgstr "Video: {text}"
+
+msgid "Volume"
+msgstr "Kelantangan"
+
+msgid "Wajah"
+msgstr "Muka"
+
+msgid "Waktu mulai harus sebelum waktu selesai."
+msgstr "Masa mula mestilah sebelum masa tamat."
+
+msgid "Walrus"
+msgstr "Walrus"
+
+msgid "Walrust belum tahu siapa yang boleh melihat statusmu. Buka privasi status di HP, simpan sekali, lalu coba lagi."
+msgstr "Walrust belum tahu siapa yang boleh melihat status anda. Buka privasi status pada telefon anda, simpan sekali, kemudian cuba lagi."
+
+msgid "Walrust membuka halaman link yang kamu tulis untuk mengambil judul dan gambarnya, jadi situs itu melihat alamat IP kamu. Link dari orang lain tidak pernah dibuka sendiri."
+msgstr "Walrust membuka halaman pautan yang anda tulis untuk mendapatkan tajuk dan gambarnya, jadi laman itu dapat melihat alamat IP anda. Pautan daripada orang lain tidak pernah dibuka sendiri."
+
+msgid "Walrust meminta kata sandi saat dibuka. Kunci kapan saja dengan Ctrl+L."
+msgstr "Walrust meminta kata laluan apabila dibuka. Kunci pada bila-bila masa dengan Ctrl+L."
+
+msgid "Walrust sudah terbuka di jendela lain. Tutup salah satunya."
+msgstr "Walrust sudah dibuka dalam tetingkap lain. Tutup salah satu."
+
+msgid "Walrust terkunci"
+msgstr "Walrust dikunci"
+
+msgid "Walrust {} sudah ada"
+msgstr "Walrust {} sudah tersedia"
+
+msgid "Walrust: "
+msgstr "Walrust: "
+
+msgid "Warna "
+msgstr "Warna "
+
+msgid "Warna utama"
+msgstr "Warna utama"
+
+msgid "WhatsApp belum membuka Meta AI untuk akun ini."
+msgstr "WhatsApp belum membuka Meta AI untuk akaun ini."
+
+msgid "WhatsApp belum menerima perubahan ini. Coba lagi."
+msgstr "WhatsApp tidak menerima perubahan ini. Cuba lagi."
+
+msgid "WhatsApp di HP terlalu lama. Perbarui dulu, lalu scan lagi."
+msgstr "WhatsApp pada telefon anda terlalu lama. Kemas kininya, kemudian imbas semula."
+
+msgid "WhatsApp memblokir nomor ini untuk sementara. Tutup Walrust dan cek WhatsApp di HP."
+msgstr "WhatsApp menyekat nombor ini buat sementara waktu. Tutup Walrust dan semak WhatsApp pada telefon anda."
+
+msgid "WhatsApp menolak versi ini. Pakai Walrust versi terbaru."
+msgstr "WhatsApp menolak versi ini. Gunakan Walrust versi terkini."
+
+msgid "WhatsApp tidak menjawab. Coba lagi."
+msgstr "WhatsApp tidak menjawab. Cuba lagi."
+
+msgid "WhatsApp versi lama mungkin menampilkan stiker bersuara sebagai pesan yang belum didukung."
+msgstr "WhatsApp versi lama mungkin memaparkan pelekat berbunyi sebagai mesej yang tidak disokong."
+
+msgid "Windows tidak memberi lokasi. Nyalakan di Pengaturan Windows, Privasi, Lokasi, atau cari tempatnya di atas."
+msgstr "Windows tidak memberikan lokasi. Hidupkannya di Tetapan Windows, Privasi, Lokasi, atau cari tempat di atas."
+
+msgid "Yang boleh menambahkanku ke grup"
+msgstr "Siapa yang boleh menambah saya ke kumpulan"
+
+msgid "Yang dikirim ke Google"
+msgstr "Apa yang dihantar kepada Google"
+
+msgid "diedit "
+msgstr "diedit "
+
+msgid "iPhone, dari file font…"
+msgstr "iPhone, daripada fail fon…"
+
+msgid "online"
+msgstr "dalam talian"
+
+msgid "terakhir dilihat {day} pukul {time}"
+msgstr "terakhir dilihat {day} pada {time}"
+
+msgid "{at} (ketelitian {metres} m)"
+msgstr "{at} (dalam lingkungan {metres} m)"
+
+msgid "{count} anggota"
+msgstr "{count} ahli"
+
+msgid "{count} halaman"
+msgstr "{count} halaman"
+
+msgid "{count} orang mengetik…"
+msgstr "{count} orang sedang menaip…"
+
+msgid "{count} pesan baru dari {chats} chat"
+msgstr "{count} mesej baharu daripada {chats} sembang"
+
+msgid "{count} pesan belum dibaca"
+msgstr "{count} mesej belum dibaca"
+
+msgid "{day} pukul {time}"
+msgstr "{day} pada {time}"
+
+msgid "{name} bukan foto yang bisa dibaca."
+msgstr "{name} bukan foto yang boleh dibaca."
+
+msgid "{name} kosong atau lebih besar dari 2 GB."
+msgstr "{name} kosong atau lebih besar daripada 2 GB."
+
+msgid "{name} mengetik…"
+msgstr "{name} sedang menaip…"
+
+msgid "mengetik…"
+msgstr "menaip…"
+
+msgid "{name} tidak bisa dijadikan stiker."
+msgstr "{name} tidak boleh dijadikan pelekat."
+
+msgid "{name} tidak bisa diproses."
+msgstr "{name} tidak dapat diproses."
+
+msgid "{shown} lebih besar dari 100 MB. Kirim sebagai dokumen."
+msgstr "{shown} lebih besar daripada 100 MB. Hantar sebagai dokumen."
+
+msgid "{what} dari {who}"
+msgstr "{what} daripada {who}"
+
+msgid "{what}\nAngkat di HP kamu."
+msgstr "{what}\nJawab pada telefon anda."
+
+msgid "{what}\nBuka Walrust untuk mengangkat."
+msgstr "{what}\nBuka Walrust untuk menjawab."
+
+msgid "{which} ({count} orang)"
+msgstr "{which} ({count} orang)"
+
+msgid "{who} bereaksi"
+msgstr "{who} memberi reaksi"
+
+msgid "{} grup"
+msgstr "{} kumpulan"
+
+msgid "{} grup yang sama"
+msgstr "{} kumpulan yang sama"
+
+msgid "{} pesan berbintang lain belum ada di PC ini. Buka di HP untuk melihatnya."
+msgstr "{} lagi mesej berbintang tiada pada PC ini. Buka pada telefon anda untuk melihatnya."
+
+msgid " · Terenkripsi end-to-end"
+msgstr " · Disulitkan hujung ke hujung"
+
+msgid "Angkat dengan kamera"
+msgstr "Jawab dengan kamera"
+
+msgid "Angkat tanpa kamera"
+msgstr "Jawab tanpa kamera"
+
+msgid "Kamera kamu"
+msgstr "Kamera anda"
+
+msgid "Kameranya mati"
+msgstr "Kamera mereka dimatikan"
+
+msgid "Lihat saja"
+msgstr "Lihat sahaja"
+
+msgid "Matikan kamera"
+msgstr "Matikan kamera"
+
+msgid "Mengajak panggilan video"
+msgstr "Mengajak panggilan video"
+
+msgid "Nyalakan kamera"
+msgstr "Hidupkan kamera"
+
+msgid "Panggilan video"
+msgstr "Panggilan video"
+
+msgid "Perkecil, sambil chat"
+msgstr "Kecilkan, sambil bersembang"
+
+msgid "Stiker bersuara, bisukan"
+msgstr "Pelekat berbunyi, bisukan"
+
+msgid "Kamera hanya menyala selama panggilan video, dan bisa kamu matikan kapan saja. Gambarnya terenkripsi end-to-end untuk lawan bicaramu, dan tidak pernah direkam."
+msgstr "Kamera hanya dihidupkan semasa panggilan video, dan anda boleh mematikannya pada bila-bila masa. Gambarnya disulitkan hujung ke hujung untuk orang yang anda panggil, dan tidak pernah dirakam."
+
+msgid "Kamera belum bisa dinyalakan. Coba lagi."
+msgstr "Kamera tidak dapat dihidupkan. Cuba lagi."
+
+msgid "Videonya belum bisa dibuka. Coba lagi."
+msgstr "Video tidak dapat dibuka. Cuba lagi."
+
+msgid "Video tidak diterima. Panggilannya tetap jalan."
+msgstr "Video tidak diterima. Panggilan diteruskan."
+
+msgid "Kamera tidak bisa dipakai. Cek kabelnya, dan pastikan akunmu boleh memakai kamera."
+msgstr "Kamera tidak dapat digunakan. Semak kabelnya, dan pastikan akaun anda dibenarkan menggunakannya."
+
+msgid "Lokasi tidak didapat. Nyalakan di pengaturan privasi sistem, atau cari tempatnya di atas."
+msgstr "Lokasi tidak diperoleh. Hidupkannya dalam tetapan privasi sistem anda, atau cari tempat di atas."
+
+msgid "Desktop ini tidak menampilkan notifikasi"
+msgstr "Desktop ini tidak memaparkan pemberitahuan"
+
+msgid "Chat di PC ini terkunci untuk akun lain, atau kuncinya hilang atau keyring masih terkunci. Untuk mulai lagi, hapus folder {folder}, lalu hubungkan ulang dari HP."
+msgstr "Sembang pada PC ini dikunci untuk akaun lain, kuncinya sudah hilang, atau keyring masih terkunci. Untuk bermula semula, padam folder {folder}, kemudian pautkan semula daripada telefon anda."
+
+msgid "Salin gambar"
+msgstr "Salin gambar"
+
+msgid "Gambar tidak bisa disalin: {e}"
+msgstr "Gambar tidak dapat disalin: {e}"
+
+msgid "Chat disimpan hanya di PC ini, di folder ~/.local/share/Walrust. Keluar dari akun menghapus chat akun itu."
+msgstr "Sembang hanya disimpan pada PC ini, dalam folder ~/.local/share/Walrust. Log keluar daripada akaun akan memadamkan sembang akaun itu."
+
+msgid "Hanya akun yang dipakai yang menerima pesan dan notifikasi. Berganti akun memulai ulang Walrust."
+msgstr "Hanya akaun yang sedang digunakan menerima mesej dan pemberitahuan. Menukar akaun memulakan semula Walrust."
+
+msgid "Belum ditautkan"
+msgstr "Belum dipautkan"
+
+msgid "Sedang dipakai"
+msgstr "Sedang digunakan"
+
+msgid "Akun {number}"
+msgstr "Akaun {number}"
+
+msgid "Tambah akun"
+msgstr "Tambah akaun"
+
+msgid "Akun tidak bisa diganti: {e}"
+msgstr "Akaun tidak dapat ditukar: {e}"
+
+msgid "Berlaku sekitar 3 menit. Jangan berikan kode ini ke siapa pun."
+msgstr "Sah selama kira-kira 3 minit. Jangan sekali-kali berikan kod ini kepada sesiapa."
+
+msgid "Biarkan WhatsApp di HP terbuka dan tersambung ke internet."
+msgstr "Biarkan WhatsApp pada telefon anda terbuka dan bersambung ke internet."
+
+msgid "Ganti nomor atau minta kode baru"
+msgstr "Tukar nombor atau dapatkan kod baharu"
+
+msgid "Ketik kode ini di HP"
+msgstr "Taip kod ini pada telefon anda"
+
+msgid "Kode belum bisa dibuat"
+msgstr "Kod tidak dapat dibuat"
+
+msgid "Kode belum bisa dibuat. Coba lagi, atau pakai kode QR."
+msgstr "Kod tidak dapat dibuat. Cuba lagi, atau gunakan kod QR."
+
+msgid "Kode ini tidak berlaku lagi. Minta kode baru."
+msgstr "Kod ini tidak sah lagi. Dapatkan yang baharu."
+
+msgid "Lewati, buka chat sekarang"
+msgstr "Langkau, buka sembang sekarang"
+
+msgid "Masuk ke Perangkat tertaut, lalu Tautkan perangkat"
+msgstr "Pergi ke Peranti dipaut, kemudian Pautkan peranti"
+
+msgid "Membuka chat"
+msgstr "Membuka sembang"
+
+msgid "Mengambil chat dari HP"
+msgstr "Mendapatkan sembang daripada telefon anda"
+
+msgid "Minta kode"
+msgstr "Dapatkan kod"
+
+msgid "Nomor WhatsApp kamu"
+msgstr "Nombor WhatsApp anda"
+
+msgid "Nomor ini belum bisa ditautkan dengan kode. Pakai kode QR."
+msgstr "Nombor ini belum boleh dipautkan dengan kod. Gunakan kod QR."
+
+msgid "Nomornya tidak dikenali WhatsApp, atau terlalu sering minta kode. Cek nomornya, atau tunggu beberapa menit."
+msgstr "WhatsApp tidak mengenali nombor ini, atau kod terlalu kerap diminta. Semak nombor, atau tunggu beberapa minit."
+
+msgid "Pakai kode QR"
+msgstr "Gunakan kod QR"
+
+msgid "Suara pesan masuk"
+msgstr "Bunyi mesej"
+
+msgid "Nada pendek khas Walrust."
+msgstr "Deringan pendek khas Walrust."
+
+msgid "Edit info"
+msgstr "Edit perihal"
+
+msgid "Hapus dari Favorit"
+msgstr "Buang daripada Kegemaran"
+
+msgid "Tambah ke Favorit"
+msgstr "Tambah ke Kegemaran"
+
+msgid "Salin {}"
+msgstr "Salin {}"
+
+msgid "Suka status"
+msgstr "Sukai status"
+
+msgid "Tentang kamu"
+msgstr "Perihal anda"
+
+msgid "Saran emoji"
+msgstr "Cadangan emoji"
+
+msgid "Pilih reaksi"
+msgstr "Pilih reaksi"
+
+msgid "Kembali ke akun lain"
+msgstr "Kembali ke akaun lain"
+
+msgid "Cari status"
+msgstr "Cari status"
+
+msgid "Info komunitas"
+msgstr "Maklumat komuniti"
+
+msgid "Pakai nomor HP"
+msgstr "Gunakan nombor telefon"
+
+msgid "Pilih Tautkan dengan nomor telepon, lalu ketik kodenya"
+msgstr "Pilih Pautkan dengan nombor telefon, kemudian taip kodnya"
+
+msgid "Terenkripsi end-to-end"
+msgstr "Disulitkan hujung ke hujung"
+
+msgid "Tidak bisa?"
+msgstr "Tidak berfungsi?"
+
+msgid "WhatsApp menolak akun ini untuk sementara. Chat di PC ini tetap disimpan. Cek WhatsApp di HP, lalu coba sambungkan lagi."
+msgstr "WhatsApp menolak akaun ini buat masa ini. Sembang pada PC ini disimpan. Semak WhatsApp pada telefon anda, kemudian cuba sambung semula."
+
+msgid "Yang sering jadi sebab: perangkat tertaut di HP sudah penuh, jadi keluarkan satu yang tidak dipakai. WhatsApp di HP belum versi terbaru. Tanggal dan jam di PC salah. HP sedang tidak ada internet."
+msgstr "Punca biasa: telefon anda sudah mencapai had peranti dipaut, jadi keluarkan satu yang tidak digunakan. WhatsApp pada telefon anda bukan versi terkini. Tarikh dan masa pada PC salah. Telefon tiada internet."
+
+msgid "semua"
+msgstr "semua"
+
+msgid "Beri tahu semua anggota"
+msgstr "Maklumkan semua ahli"
+
+msgid "{who} menyebut kamu: {body}"
+msgstr "{who} menyebut anda: {body}"
+
+msgid "{who} menyebut kamu"
+msgstr "{who} menyebut anda"
+
+msgid ", kamu disebut"
+msgstr ", anda disebut"
+
+msgid "Ke pesan yang menyebut kamu"
+msgstr "Pergi ke mesej yang menyebut anda"
+
+msgid "Izin grup"
+msgstr "Kebenaran kumpulan"
+
+msgid "Anggota boleh"
+msgstr "Ahli boleh"
+
+msgid "Mengubah info grup"
+msgstr "Edit maklumat kumpulan"
+
+msgid "Nama, foto, dan deskripsi"
+msgstr "Nama, foto dan perihalan"
+
+msgid "Mengirim pesan"
+msgstr "Menghantar mesej"
+
+msgid "Kalau mati, hanya admin yang bisa menulis"
+msgstr "Jika dimatikan, hanya pentadbir boleh menulis"
+
+msgid "Menambah anggota"
+msgstr "Tambah ahli"
+
+msgid "Admin"
+msgstr "Pentadbir"
+
+msgid "Menyetujui anggota baru"
+msgstr "Luluskan ahli baharu"
+
+msgid "Yang mau bergabung harus disetujui admin dulu"
+msgstr "Pentadbir mesti meluluskan sesiapa yang ingin menyertai"
+
+msgid "Belum ada permintaan bergabung"
+msgstr "Belum ada permintaan untuk menyertai"
+
+msgid "Minta bergabung"
+msgstr "Meminta untuk menyertai"
+
+msgid "Tolak "
+msgstr "Tolak "
+
+msgid "Setujui "
+msgstr "Luluskan "
+
+msgid "{} orang minta bergabung"
+msgstr "{} orang meminta untuk menyertai"
+
+msgid "Siapa boleh menulis, mengubah info, dan menambah anggota"
+msgstr "Siapa yang boleh menulis, mengedit maklumat dan menambah ahli"
+
+msgid "Hanya admin yang bisa mengirim pesan di grup ini"
+msgstr "Hanya pentadbir boleh menghantar mesej dalam kumpulan ini"
+
+msgid "Hanya admin yang bisa mengirim pesan di grup ini."
+msgstr "Hanya pentadbir boleh menghantar mesej dalam kumpulan ini."
+
+msgid "Belum ada suara. Cek mikrofonmu."
+msgstr "Belum ada bunyi. Semak mikrofon anda."
+
+msgid "Masih ada chat terkunci. Buka dulu kunci chat itu satu per satu."
+msgstr "Masih ada sembang berkunci. Buka kunci sembang itu satu demi satu dahulu."
+
+msgid "Pesan baru di chat terkunci"
+msgstr "Mesej baharu dalam sembang berkunci"
+
+msgid "Chat terkunci"
+msgstr "Sembang berkunci"
+
+msgid "Masukkan kata sandi Walrust untuk membukanya."
+msgstr "Masukkan kata laluan Walrust untuk membukanya."
+
+msgid "Buka kunci chat"
+msgstr "Buka kunci sembang"
+
+msgid "Kunci chat"
+msgstr "Kunci sembang"
+
+msgid "Tertutup lagi begitu kamu ke bagian lain, atau tidak memakai Walrust."
+msgstr "Ditutup semula apabila anda beralih ke bahagian lain atau berhenti menggunakan Walrust."
+
+msgid "Tidak ada chat terkunci."
+msgstr "Tiada sembang berkunci."
+
+msgid "Pindah ke folder Chat terkunci, dibuka dengan kata sandi"
+msgstr "Dialihkan ke folder Sembang berkunci, dibuka dengan kata laluan anda"
+
+msgid "Masuk"
+msgstr "Masuk"
+
+msgid "Minimal 4 karakter."
+msgstr "Sekurang-kurangnya 4 aksara."
+
+msgid "Buat kata sandi"
+msgstr "Buat kata laluan"
+
+msgid "Walrust bisa dibuka siapa saja yang memakai PC ini."
+msgstr "Sesiapa yang menggunakan PC ini boleh membuka Walrust."
+
+msgid "Diminta setiap Walrust dibuka, dan untuk membuka Chat terkunci. Kata sandi yang lupa tidak bisa dilihat lagi."
+msgstr "Diminta setiap kali Walrust dibuka, dan untuk membuka Sembang berkunci. Kata laluan yang terlupa tidak dapat dipulihkan."
+
+msgid "Minta kata sandi"
+msgstr "Minta kata laluan"
+
+msgid "Terkunci sendiri setelah tidak dipakai:"
+msgstr "Terkunci sendiri apabila tidak digunakan selama:"
+
+msgid "Speaker panggilan"
+msgstr "Pembesar suara panggilan"
+
+msgid "Mikrofon, speaker, dan kamera"
+msgstr "Mikrofon, pembesar suara dan kamera"
+
+msgid "Mikrofon, speaker, kamera"
+msgstr "Mikrofon, pembesar suara, kamera"
+
+msgid "Telepon, video call, matikan panggilan, jendela kecil, headset"
+msgstr "Panggilan suara, panggilan video, matikan panggilan, tetingkap kecil, set kepala"
+
+msgid "Kembali ke Walrust"
+msgstr "Kembali ke Walrust"
+
+msgid "Pilihanmu (sedang tidak terpasang)"
+msgstr "Pilihan anda (tidak disambungkan sekarang)"
+
+msgid "Panggilan ini dimatikan di Pengaturan, Panggilan."
+msgstr "Panggilan ini dimatikan di Tetapan, Panggilan."
+
+msgid "Jendela kecil di atas aplikasi lain"
+msgstr "Tetingkap kecil di atas aplikasi lain"
+
+msgid "Panggilan di PC ini"
+msgstr "Panggilan pada PC ini"
+
+msgid "Panggilan suara"
+msgstr "Panggilan suara"
+
+msgid "Kalau dimatikan, PC ini tidak berdering. HP kamu tetap berdering."
+msgstr "Jika dimatikan, PC ini tidak berdering. Telefon anda masih berdering."
+
+msgid "Jendela kecil"
+msgstr "Tetingkap kecil"
+
+msgid "Video call tetap terlihat di atas aplikasi lain saat Walrust diperkecil."
+msgstr "Panggilan video kekal kelihatan di atas aplikasi lain semasa Walrust diminimumkan."
+
+msgid "Yang dipakai"
+msgstr "Sedang digunakan"
+
+msgid "Bisa diganti juga di tengah panggilan. Mikrofon ini dipakai untuk pesan suara juga."
+msgstr "Boleh juga ditukar semasa panggilan. Mikrofon ini turut digunakan untuk mesej suara."
+
+msgid "Selesai"
+msgstr "Selesai"
+
+msgid "Belum ada suara"
+msgstr "Belum ada bunyi"
+
+msgid "Tutup teleponnya dulu, lalu ganti akun."
+msgstr "Tamatkan panggilan dahulu, kemudian tukar akaun."
+
+msgid "Akun itu belum bisa dibuka. Coba lagi."
+msgstr "Akaun itu belum dapat dibuka. Cuba lagi."
+
+msgid "Menyiapkan akun baru…"
+msgstr "Menyediakan akaun baharu…"
+
+msgid "Membuka {}…"
+msgstr "Membuka {}…"
+
+msgid "Selesai, membuka chat…"
+msgstr "Selesai, membuka sembang…"
+
+msgid "Menunggu HP menyiapkan chat…"
+msgstr "Menunggu telefon menyediakan sembang…"
+
+msgid "{} chat tersimpan"
+msgstr "{} sembang disimpan"
+
+msgid "{name} ({count} pesan)"
+msgstr "{name} ({count} mesej)"
+
+msgid "Saat ada pesan baru. Tidak berlaku di GNOME."
+msgstr "Apabila ada mesej baharu. Tiada kesan pada GNOME."
+
+msgid "Ikuti {}"
+msgstr "Ikuti {}"
+
+msgid "Bawaan {}"
+msgstr "Daripada {}"
+
+msgid "Mikrofon tidak bisa dipakai. Cek pengaturan mikrofon {platform}."
+msgstr "Mikrofon tidak dapat digunakan. Semak tetapan mikrofon {platform}."
+
+msgid "Mikrofon atau speaker tidak bisa dipakai. Cek pengaturan suara {platform}."
+msgstr "Mikrofon atau pembesar suara tidak dapat digunakan. Semak tetapan bunyi {platform}."
+
+msgid "Jalan di latar, buka bersama {}, zoom persen, ukuran tampilan"
+msgstr "Berjalan di latar belakang, mula bersama {}, peratus zum, saiz paparan"
+
+msgid "Buka bersama {}"
+msgstr "Mula bersama {}"
+
+msgid "Emoji iPhone milik Apple, jadi tidak boleh ikut di Walrust. Kalau file font-nya (Apple Color Emoji) ada di folder Unduhan atau terpasang di {}, Walrust langsung memakainya. Kalau tidak, pilih filenya. File itu hanya disalin di PC ini."
+msgstr "Emoji iPhone milik Apple, jadi Walrust tidak boleh menyertakannya. Jika fail fonnya (Apple Color Emoji) ada dalam folder Muat Turun atau dipasang dalam {}, Walrust terus menggunakannya. Jika tidak, pilih failnya. Fail itu hanya disalin pada PC ini."
+
+msgid "Jangan Ganggu di {} sedang menyala"
+msgstr "Jangan Ganggu dihidupkan dalam {}"
+
+msgid "Buka pengaturan {}"
+msgstr "Buka tetapan {}"
+
+msgid "Key sudah tersimpan, terenkripsi untuk akun {} ini."
+msgstr "Kunci sudah disimpan, disulitkan untuk akaun {} ini."
+
+msgid "Notifikasi Walrust dimatikan di {}"
+msgstr "Pemberitahuan Walrust dimatikan dalam {}"
+
+msgid "{platform} tidak bisa memutar suara ini. Simpan dulu, lalu buka di aplikasi lain."
+msgstr "{platform} tidak dapat memainkan bunyi ini. Simpan dahulu, kemudian buka dalam aplikasi lain."
+
+msgid "{platform} menolak notifikasi dari Walrust."
+msgstr "{platform} menolak pemberitahuan daripada Walrust."
+
+msgid "Pengaturan {platform} tidak bisa dibuka."
+msgstr "Tetapan {platform} tidak dapat dibuka."
+
+msgid "Pengaturan {platform} tidak bisa diubah: {e}"
+msgstr "Tetapan {platform} tidak dapat diubah: {e}"
+
+msgid "{platform} tidak memberi angka acak."
+msgstr "{platform} tidak memberikan nombor rawak."
+
+msgid "Sedang mengetik…"
+msgstr "Sedang menaip…"
+
+msgid "Pilih chat untuk mengirim file."
+msgstr "Pilih sembang untuk menghantar fail."
+
+msgid "Lepas, lalu pilih chatnya"
+msgstr "Lepaskan, kemudian pilih sembang"
+
+msgid "Klik untuk menelepon balik"
+msgstr "Klik untuk memanggil semula"
+
+msgid "Berhenti membagikan layar"
+msgstr "Berhenti berkongsi skrin"
+
+msgid "Bagikan layar"
+msgstr "Kongsi skrin"
+
+msgid "Angkat tangan"
+msgstr "Angkat tangan"
+
+msgid "Bagikan linknya supaya orang lain bisa bergabung."
+msgstr "Kongsi pautan supaya orang lain boleh menyertai."
+
+msgid "Bagikan yang mana?"
+msgstr "Apa yang anda mahu kongsi?"
+
+msgid "Batal pilih semua"
+msgstr "Batalkan semua pilihan"
+
+msgid "Beberapa orang"
+msgstr "Beberapa orang"
+
+msgid "Chat ini tidak bisa ditelepon."
+msgstr "Sembang ini tidak boleh dipanggil."
+
+msgid "Dengan kamera"
+msgstr "Dengan kamera"
+
+msgid "Di panggilan"
+msgstr "Dalam panggilan"
+
+msgid "Eksperimen"
+msgstr "Percubaan"
+
+msgid "Gabung ke panggilan suara ini?"
+msgstr "Sertai panggilan suara ini?"
+
+msgid "Gabung ke panggilan video ini?"
+msgstr "Sertai panggilan video ini?"
+
+msgid "Gabung sekarang"
+msgstr "Sertai sekarang"
+
+msgid "Halaman berikutnya"
+msgstr "Halaman seterusnya"
+
+msgid "Halaman sebelumnya"
+msgstr "Halaman sebelumnya"
+
+msgid "Kamu masuk setelah diizinkan."
+msgstr "Anda akan masuk setelah dibenarkan."
+
+msgid "Keraskan {}"
+msgstr "Kuatkan {}"
+
+msgid "Kirim reaksi"
+msgstr "Hantar reaksi"
+
+msgid "Layar belum bisa dibagikan. Coba lagi."
+msgstr "Skrin anda tidak dapat dikongsi. Cuba lagi."
+
+msgid "Layar {number}"
+msgstr "Skrin {number}"
+
+msgid "Layarmu sedang dibagikan"
+msgstr "Anda sedang berkongsi skrin"
+
+msgid "Layarmu sedang dilihat semua orang di panggilan ini"
+msgstr "Semua orang dalam panggilan ini melihat skrin anda"
+
+msgid "Link ini dibuat oleh {name}."
+msgstr "Pautan ini dibuat oleh {name}."
+
+msgid "Link panggilan"
+msgstr "Pautan panggilan"
+
+msgid "Link panggilan belum bisa dibuat. Coba lagi."
+msgstr "Pautan panggilan tidak dapat dibuat. Cuba lagi."
+
+msgid "Link panggilan ini tidak bisa dipakai."
+msgstr "Pautan panggilan ini tidak boleh digunakan."
+
+msgid "Link panggilan ini tidak dikenal."
+msgstr "Pautan panggilan ini tidak dikenali."
+
+msgid "Membagikan layar"
+msgstr "Berkongsi skrin"
+
+msgid "Membuat link…"
+msgstr "Membuat pautan…"
+
+msgid "Memuat anggota grup…"
+msgstr "Memuatkan ahli…"
+
+msgid "Mencari layar dan jendela…"
+msgstr "Mencari skrin dan tetingkap…"
+
+msgid "Menunggu diizinkan masuk…"
+msgstr "Menunggu dibenarkan masuk…"
+
+msgid "Menunggu izin masuk"
+msgstr "Menunggu kebenaran masuk"
+
+msgid "Menunggu orang lain bergabung…"
+msgstr "Menunggu orang lain menyertai…"
+
+msgid "Mikrofon mati"
+msgstr "Mikrofon dimatikan"
+
+msgid "Orang di panggilan"
+msgstr "Orang dalam panggilan"
+
+msgid "Orang di panggilan, ada yang menunggu izin"
+msgstr "Orang dalam panggilan, ada yang menunggu kebenaran masuk"
+
+msgid "Orang yang ada di panggilan langsung melihat dan mendengarmu."
+msgstr "Orang dalam panggilan terus melihat dan mendengar anda."
+
+msgid "Paling banyak 31 orang dalam satu panggilan."
+msgstr "Satu panggilan memuatkan paling ramai 31 orang."
+
+msgid "Panggilan grup"
+msgstr "Panggilan kumpulan"
+
+msgid "Panggilan lewat link"
+msgstr "Panggilan melalui pautan"
+
+msgid "Panggilan suara grup masuk"
+msgstr "Panggilan suara kumpulan masuk"
+
+msgid "Panggilan video grup masuk"
+msgstr "Panggilan video kumpulan masuk"
+
+msgid "Panggilan video ke siapa?"
+msgstr "Panggilan video dengan siapa?"
+
+msgid "Pelankan {}"
+msgstr "Perlahankan {}"
+
+msgid "Pilih semua"
+msgstr "Pilih semua"
+
+msgid "Reaksi belum terkirim. Coba lagi."
+msgstr "Reaksi tidak dihantar. Cuba lagi."
+
+msgid "Ruang tunggu belum bisa diubah. Coba lagi."
+msgstr "Bilik menunggu tidak dapat diubah. Cuba lagi."
+
+msgid "Semua orang di panggilan melihat isinya sampai kamu berhenti. Jendela Walrust tidak ikut terlihat, dan isi notifikasinya disembunyikan."
+msgstr "Semua orang dalam panggilan melihat kandungannya sehingga anda berhenti. Tetingkap Walrust sendiri tidak dipaparkan, dan kandungan pemberitahuannya disembunyikan."
+
+msgid "Siapa pun yang punya linknya bisa bergabung, juga yang tidak ada di kontakmu."
+msgstr "Sesiapa yang mempunyai pautan boleh menyertai, termasuk yang tiada dalam kenalan anda."
+
+msgid "Tambah ke panggilan"
+msgstr "Tambah ke panggilan"
+
+msgid "Tambah orang"
+msgstr "Tambah orang"
+
+msgid "Tangan belum bisa diangkat. Coba lagi."
+msgstr "Tangan anda tidak dapat diangkat. Cuba lagi."
+
+msgid "Tanpa kamera"
+msgstr "Tanpa kamera"
+
+msgid "Telepon lagi"
+msgstr "Panggil lagi"
+
+msgid "Tersalin"
+msgstr "Disalin"
+
+msgid "Tidak di panggilan"
+msgstr "Tidak dalam panggilan"
+
+msgid "Tidak semua orang bisa ditelepon. Coba lagi."
+msgstr "Tidak semua orang dapat dipanggil. Cuba lagi."
+
+msgid "Tulis ke chat ini"
+msgstr "Tulis dalam sembang ini"
+
+msgid "Turunkan tangan"
+msgstr "Turunkan tangan"
+
+msgid "Video grup"
+msgstr "Video kumpulan"
+
+msgid "Volume hanya berubah di PC ini."
+msgstr "Kelantangan hanya berubah pada PC ini."
+
+msgid "WhatsApp menolak permintaan itu. Panggilannya tetap jalan."
+msgstr "WhatsApp menolak permintaan itu. Panggilan diteruskan."
+
+msgid "Yang bergabung lewat link harus diizinkan dulu"
+msgstr "Orang yang menyertai melalui pautan mesti dibenarkan masuk dahulu"
+
+msgid "Yang kamu bagikan sudah tertutup. Panggilannya tetap jalan."
+msgstr "Apa yang anda kongsi telah ditutup. Panggilan diteruskan."
+
+msgid "Yang menunggu belum bisa dijawab. Coba lagi."
+msgstr "Mereka yang menunggu tidak dapat dijawab. Cuba lagi."
+
+msgid "{0} · {1} orang"
+msgstr "{0} · {1} orang"
+
+msgid "{0} · {1} orang · Terenkripsi end-to-end"
+msgstr "{0} · {1} orang · Disulitkan hujung ke hujung"
+
+msgid "{one} dan {two}"
+msgstr "{one} dan {two}"
+
+msgid "{one}, {two}, dan {more} lainnya"
+msgstr "{one}, {two} dan {more} lagi"
+
+msgid "{} orang menunggu izin masuk"
+msgstr "{} orang menunggu kebenaran masuk"
+
+msgid "Ada yang tidak bisa ditelepon lewat WhatsApp. Pilih orang lain."
+msgstr "Ada yang tidak boleh dipanggil melalui WhatsApp. Pilih orang lain."
+
+msgid "Pilih layar atau jendela"
+msgstr "Pilih skrin atau tetingkap"
+
+msgid "Seluruh layar"
+msgstr "Seluruh skrin"
+
+msgid "Semua orang di panggilan melihat isinya sampai kamu berhenti. Jendela lain ikut terlihat kalau yang dibagikan seluruh layar; isi notifikasi Walrust disembunyikan."
+msgstr "Semua orang dalam panggilan melihat kandungannya sehingga anda berhenti. Tetingkap lain turut kelihatan jika anda berkongsi seluruh skrin; kandungan pemberitahuan Walrust disembunyikan."
+
+msgid "Terpasang"
+msgstr "Dipasang"
+
+msgid "Catatan perubahan"
+msgstr "Log perubahan"
+
+msgid "Dari rilis dan riwayat git, dalam bahasa Inggris."
+msgstr "Daripada keluaran dan sejarah git, dalam bahasa Inggeris."
+
+msgid "Tautan"
+msgstr "Pautan"
+
+msgid "Situs web"
+msgstr "Laman web"
+
+msgid "Laporkan masalah"
+msgstr "Laporkan masalah"
+
+msgid "Privasi data"
+msgstr "Privasi data"
+
+msgid "Lisensi GPL-3.0"
+msgstr "Lesen GPL-3.0"
+
+msgid "Keluar Walrust"
+msgstr "Keluar Walrust"
+
+msgid "Buka {}"
+msgstr "Buka {}"

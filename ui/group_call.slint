@@ -479,7 +479,7 @@ export component ScreenSheet inherits Card {
     init => { Bridge.look-for-screens(); }
     // Windows open and close while this is open.
     Timer { interval: 4s; running: true; triggered => { Bridge.look-for-screens(); } }
-    Text { text: @tr("Semua orang di panggilan melihat isinya sampai kamu berhenti. Jendela Walrust tidak ikut terlihat, dan isi notifikasinya disembunyikan."); color: Theme.muted; font-size: 13.5px; wrap: word-wrap; }
+    Text { text: Bridge.linux ? @tr("Semua orang di panggilan melihat isinya sampai kamu berhenti. Jendela lain ikut terlihat kalau yang dibagikan seluruh layar; isi notifikasi Walrust disembunyikan.") : @tr("Semua orang di panggilan melihat isinya sampai kamu berhenti. Jendela Walrust tidak ikut terlihat, dan isi notifikasinya disembunyikan."); color: Theme.muted; font-size: 13.5px; wrap: word-wrap; }
     if Bridge.screens.length == 0: Text { vertical-stretch: 1; text: @tr("Mencari layar dan jendela…"); color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
     if Bridge.screens.length > 0: scroll := ScrollView {
         vertical-stretch: 1;

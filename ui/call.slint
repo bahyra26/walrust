@@ -221,6 +221,7 @@ export component CallPage inherits Rectangle {
         spacing: 14px;
         Mute { width: 50px; height: 50px; border-radius: 25px; fill: root.call.muted ? white : #3a4046; ink: root.call.muted ? #101214 : white; }
         Film { width: 50px; height: 50px; border-radius: 25px; fill: root.call.camera ? #3a4046 : white; ink: root.call.camera ? white : #101214; }
+        if root.call.can-share && root.call.stage == 4: Round { width: 50px; height: 50px; border-radius: 25px; fill: root.call.shares ? white : #3a4046; ink: root.call.shares ? #101214 : white; icon: Glyphs.screen; label: root.call.shares ? @tr("Berhenti membagikan layar") : @tr("Bagikan layar"); clicked => { if root.call.shares { Bridge.share-screen(-1); } else { Bridge.screens-open = true; } } }
         HangUp { width: 50px; height: 50px; border-radius: 25px; }
     }
 }

@@ -1,8 +1,10 @@
 //! What the user does in the window.
+use super::more::Ask;
 use super::updates::replace;
 use super::*;
-use crate::lang::{here, t};
+use crate::lang::t;
 use crate::say;
+use image::{RgbaImage, imageops};
 
 /// So long after the window was left.
 const ALONE: std::time::Duration = std::time::Duration::from_secs(60);
@@ -488,9 +490,9 @@ impl State {
     pub(super) fn show_playing(&mut self) {
         if self.player.as_ref().is_some_and(|(_, p)| p.failed()) {
             self.player = None;
-            self.error(here(
-                t("Windows tidak bisa memutar suara ini. Simpan dulu, lalu buka di aplikasi lain."),
-                t("Suara ini tidak bisa diputar. Simpan dulu, lalu buka di aplikasi lain."),
+            self.error(&crate::say!(
+                "{platform} tidak bisa memutar suara ini. Simpan dulu, lalu buka di aplikasi lain.",
+                platform = crate::lang::platform()
             ));
         }
         if self.player.as_ref().is_some_and(|(_, p)| p.ended()) {
@@ -573,6 +575,8 @@ impl State {
         let _ = self.commands.send(Command::Focus(focused));
         self.visits = self.visits.wrapping_add(1);
         if !focused {
+            // What comes while nobody looks gets a mark of its own.
+            self.marks.unread = None;
             self.leave_hovered();
             let (queue, visit) = (self.queue.clone(), self.visits);
             slint::Timer::single_shot(ALONE, move || queue.send(UiUpdate::Alone(visit)));
@@ -620,7 +624,64 @@ impl State {
         } else if is_group {
             body = format!("{}: {body}", m.sender_name);
         }
-        self.notice(&m.key.chat, chat_name, &body);
+        // Several unread messages of one chat share a notification.
+        let chat = m.key.chat.clone();
+        if !self.notified.contains_key(&chat) {
+            self.lines.remove(&chat);
+        }
+        let (count, lines) = self.lines.entry(chat.clone()).or_default();
+        *count += 1;
+        lines.push(body.chars().take(70).collect());
+        if lines.len() > 4 {
+            lines.remove(0);
+        }
+        let (count, body) = (*count, lines.join("\n"));
+        let title = match count {
+            1 => chat_name.to_string(),
+            _ => say!("{name} ({count} pesan)", name = chat_name, count),
+        };
+        self.notice(&chat, &title, &body);
+    }
+
+    /// The photo of a chat with our logo in its corner. One that has no photo, or whose
+    /// photo is still on its way (it is asked for), gets the outline of a person.
+    fn face_of(&self, chat: &str) -> Option<model::Face> {
+        let image = self.avatars.borrow_mut().get(chat);
+        let photo = image
+            .to_rgba8()
+            .and_then(|p| RgbaImage::from_raw(p.width(), p.height(), p.as_bytes().to_vec()));
+        let picture = badged(photo)?;
+        Some(model::Face {
+            width: picture.width(),
+            height: picture.height(),
+            rgba: picture.into_raw(),
+        })
+    }
+
+    pub(super) fn tapped(&mut self, chat: String, call: String, tap: model::Tap) {
+        if self.guard.locked {
+            return self.show_window();
+        }
+        match tap {
+            model::Tap::Open => self.show_window(),
+            model::Tap::Read => {
+                self.take_back(&chat);
+                self.send(Command::MarkRead { chat });
+            }
+            model::Tap::Answer => {
+                let ringing = self.rings.last().filter(|(id, _)| *id == call);
+                if let Some(video) = ringing.map(|(_, card)| card.video) {
+                    self.show_window();
+                    self.with_permission(Ask::Answer(call, video));
+                }
+            }
+            model::Tap::Decline => {
+                if self.rings.iter().any(|(id, _)| *id == call) {
+                    self.stop_ringing(&call);
+                    self.send(Command::DeclineCall(call));
+                }
+            }
+        }
     }
 
     /// Whether notifications may say what was written.
@@ -648,14 +709,32 @@ impl State {
         let Some(toasts) = &self.toasts else {
             return self.plain_notice(false);
         };
+        // Behind a password there is no photo and nothing to press.
+        let about_chat = !locked.0 && !locked.1 && self.chats.iter().any(|c| c.id == chat);
+        let face = about_chat.then(|| self.face_of(chat)).flatten();
+        let taps: &[model::Tap] = match about_chat && chat != model::STATUS {
+            true => &[model::Tap::Read],
+            false => &[],
+        };
         let (queue, target) = (self.queue.clone(), chat.to_string());
-        let clicked = move || {
-            queue.send(UiUpdate::Show(
-                Some(target.clone()).filter(|c| !c.is_empty()),
-            ));
+        let clicked = move |tap| {
+            queue.send(match tap {
+                model::Tap::Open => UiUpdate::Show(Some(target.clone()).filter(|c| !c.is_empty())),
+                _ => UiUpdate::Tapped {
+                    chat: target.clone(),
+                    call: String::new(),
+                    tap,
+                },
+            });
         };
         // Notifications can be turned off in Windows; the unread count still shows.
-        if toasts.show(chat, title, body, clicked).is_ok() {
+        let note = model::Note {
+            title,
+            body,
+            face: face.as_ref(),
+            taps,
+        };
+        if toasts.show(chat, note, clicked).is_ok() {
             self.notified.insert(chat.into(), false);
         }
     }
@@ -679,6 +758,11 @@ impl State {
     /// Lets the button in the taskbar blink until the window is used.
     fn call_attention(&self, urgent: bool) {
         use slint::winit_030::winit::window::UserAttentionType as Kind;
+        // GNOME does not blink: it puts up "Walrust is ready" beside the notification.
+        #[cfg(target_os = "linux")]
+        if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d == "GNOME")) {
+            return;
+        }
         if let (false, Some(w)) = (self.focused, self.window.upgrade()) {
             let kind = if urgent {
                 Kind::Critical
@@ -800,15 +884,39 @@ impl State {
             return self.plain_notice(true);
         };
         let queue = self.queue.clone();
-        let clicked = move || queue.send(UiUpdate::Show(Some(chat.clone())));
         // Nor do those learn it who see our screen.
         let hidden = self.guard.locked || self.crowd.shares;
+        let locked = hidden || self.is_locked(&chat);
+        let face = (!locked).then(|| self.face_of(&chat)).flatten();
+        let taps: &[model::Tap] = match (self.guard.locked, can_answer) {
+            (false, true) => &[model::Tap::Answer, model::Tap::Decline],
+            _ => &[],
+        };
+        let id = call.clone();
+        let clicked = move |tap| {
+            queue.send(match tap {
+                model::Tap::Open => UiUpdate::Show(Some(chat.clone())),
+                _ => UiUpdate::Tapped {
+                    chat: chat.clone(),
+                    call: id.clone(),
+                    tap,
+                },
+            });
+        };
         let name = if hidden { "Walrust" } else { name };
+        // With buttons there is nothing more to explain.
         let body = match can_answer {
+            true if !taps.is_empty() => what.to_string(),
             true => say!("{what}\nBuka Walrust untuk mengangkat.", what),
             false => say!("{what}\nAngkat di HP kamu.", what),
         };
-        if toasts.ring(&call, name, &body, clicked).is_ok() {
+        let note = model::Note {
+            title: name,
+            body: &body,
+            face: face.as_ref(),
+            taps,
+        };
+        if toasts.ring(&call, note, clicked).is_ok() {
             self.ringing.insert(call);
         } else {
             // On Linux there may be a session bus and nothing that shows notifications.
@@ -846,12 +954,18 @@ impl State {
         }
         let shown = self.toasts.as_ref().map(|toasts| {
             let body = t("Kalau ini muncul di layar, notifikasi Walrust sudah jalan.");
-            toasts.show("tes", t("Tes notifikasi"), body, || {})
+            let note = model::Note {
+                title: t("Tes notifikasi"),
+                body,
+                face: None,
+                taps: &[],
+            };
+            toasts.show("tes", note, |_| {})
         });
         if !matches!(shown, Some(Ok(()))) {
-            self.error(here(
-                t("Windows menolak notifikasi dari Walrust."),
-                t("Notifikasi tidak bisa ditampilkan."),
+            self.error(&crate::say!(
+                "{platform} menolak notifikasi dari Walrust.",
+                platform = crate::lang::platform()
             ));
         }
     }
@@ -1319,6 +1433,19 @@ impl State {
         }
     }
 
+    pub(super) fn dropped_file(&mut self, file: PathBuf) {
+        // A folder cannot be sent.
+        if !file.is_file() {
+            return;
+        }
+        if self.current.is_empty() {
+            self.dropped.push(file);
+            self.error("Pilih chat untuk mengirim file.");
+        } else {
+            self.picked(vec![file], true);
+        }
+    }
+
     pub(super) fn picked(&mut self, files: Vec<PathBuf>, shown: bool) {
         let room = ATTACH_LIMIT.saturating_sub(self.attachments.len());
         if files.len() > room {
@@ -1465,10 +1592,46 @@ impl State {
                 view::presence_text(online, seen, &chrono::Local::now())
             }
         };
+        // Three say enough; the header counts them all.
+        let typists: Vec<ui::Typist> = typing
+            .into_iter()
+            .flatten()
+            .take(3)
+            .map(|name| {
+                // In a group their photo is found by who wrote under this name before.
+                let id = match chat.is_group {
+                    false => chat.id.clone(),
+                    true => self.address_of(name),
+                };
+                ui::Typist {
+                    initials: view::face(name).into(),
+                    tint: view::tint(&id),
+                    id: id.into(),
+                    name: match chat.is_group {
+                        true => name.as_str().into(),
+                        false => "".into(),
+                    },
+                }
+            })
+            .collect();
         self.bridge(|b| {
+            b.set_typists(ModelRc::new(VecModel::from(typists)));
             b.set_typing(typing.is_some());
             b.set_current_kind(text.into());
         });
+    }
+
+    /// The address of a member of the open group, or nothing: then initials are shown.
+    fn address_of(&self, name: &str) -> String {
+        let wrote = self.messages.iter().rev().find(|m| m.sender_name == name);
+        let listed = || {
+            let members = self.members.as_deref().unwrap_or_default();
+            members.iter().find(|m| m.name == name)
+        };
+        wrote
+            .map(|m| m.key.sender.clone())
+            .or_else(|| listed().map(|m| m.address.clone()))
+            .unwrap_or_default()
     }
 
     pub(super) fn at(&self, row: i32) -> Option<&Message> {
@@ -1562,6 +1725,11 @@ impl State {
         }
         if let Some(w) = self.window.upgrade() {
             w.invoke_focus_composer();
+        }
+        // Those dropped while no chat was open.
+        if !self.dropped.is_empty() {
+            let files = std::mem::take(&mut self.dropped);
+            self.picked(files, true);
         }
         self.scroll_to_end = target.is_none();
         self.send(match target {
@@ -1779,4 +1947,38 @@ pub(super) fn read_since(notified: &mut HashMap<String, bool>, chats: &[Chat]) -
         true
     });
     read
+}
+
+/// Side of the picture of a notification, and of the logo in its corner.
+const FACE: u32 = 96;
+const BADGE: u32 = 38;
+
+fn badged(photo: Option<RgbaImage>) -> Option<RgbaImage> {
+    let mut picture = match photo {
+        Some(photo) => imageops::resize(&photo, FACE, FACE, imageops::FilterType::Triangle),
+        None => nobody(),
+    };
+    let logo = image::load_from_memory(include_bytes!("../../assets/logo.png")).ok()?;
+    let logo = imageops::resize(&logo, BADGE, BADGE, imageops::FilterType::Triangle);
+    // Not quite in the corner: Windows cuts the picture round.
+    let at = i64::from(FACE * 72 / 100 - BADGE / 2);
+    imageops::overlay(&mut picture, &logo, at, at);
+    Some(picture)
+}
+
+/// Head and shoulders, light on grey.
+fn nobody() -> RgbaImage {
+    let within = |x: u32, y: u32, cx: i64, cy: i64, r: i64| {
+        (i64::from(x) - cx).pow(2) + (i64::from(y) - cy).pow(2) <= r * r
+    };
+    let middle = i64::from(FACE / 2);
+    RgbaImage::from_fn(FACE, FACE, |x, y| {
+        if !within(x, y, middle, middle, middle) {
+            image::Rgba([0, 0, 0, 0])
+        } else if within(x, y, middle, 36, 17) || within(x, y, middle, 92, 34) {
+            image::Rgba([235, 238, 240, 255])
+        } else {
+            image::Rgba([135, 148, 156, 255])
+        }
+    })
 }

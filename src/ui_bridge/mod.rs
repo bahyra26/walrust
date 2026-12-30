@@ -2,7 +2,6 @@
 //! update callback, which only queues and wakes it.
 use crate::backend::Backend;
 use crate::model::{self, Chat, Command, Cursor, Mention, Message, MessageKey, UiUpdate};
-use crate::say;
 use crate::toast::Toasts;
 use crate::voice::{Player, Recorder};
 use crate::{media, view};
@@ -138,6 +137,10 @@ struct State {
     /// Chats with a notification that may still be on screen.
     /// Chats with a notification, and whether their messages were seen as unread since.
     notified: HashMap<String, bool>,
+    /// Files dropped while no chat was open, for the one opened next.
+    dropped: Vec<PathBuf>,
+    /// How many messages the notification of each chat stands for, and the last of them.
+    lines: HashMap<String, (usize, Vec<String>)>,
     pictures: Rc<RefCell<Pictures>>,
     avatars: Rc<RefCell<Avatars>>,
     stickers: Rc<RefCell<Stickers>>,
@@ -416,6 +419,15 @@ impl State {
             photo: face(&a.photo),
         });
         let rows: Vec<_> = rows.collect();
+        let others = || rows.iter().filter(|a| !a.current);
+        let before = crate::accounts::before().map(|id| id as i32);
+        let last = others().find(|a| Some(a.id) == before);
+        let last = last.or_else(|| others().next()).cloned();
+        let last = last.unwrap_or_else(|| ui::AccountRow {
+            id: -1,
+            ..Default::default()
+        });
+        self.bridge(|b| b.set_last_account(last));
         let row = |label: &str, detail: &str, action: String, icon: &str| ui::MenuRow {
             label: label.into(),
             detail: detail.into(),
@@ -427,6 +439,25 @@ impl State {
             "M 12 4.5 A 3.7 3.7 0 1 0 12 11.9 A 3.7 3.7 0 1 0 12 4.5 M 5 19.5 A 7 7 0 0 1 19 19.5";
         self.bridge(|b| {
             let (mut name, number) = (b.get_me_name(), b.get_me_number());
+            if let Some(tray) = self.tray.as_ref().and_then(|t| t.upgrade()) {
+                let rows = accounts.iter().map(|a| {
+                    let own = if a.current {
+                        number.as_str()
+                    } else {
+                        &a.number
+                    };
+                    let known = [own, &a.name].into_iter().find(|s| !s.is_empty());
+                    ui::TrayAccount {
+                        id: a.id as i32,
+                        label: known
+                            .unwrap_or_else(|| crate::lang::t("Belum ditautkan"))
+                            .into(),
+                    }
+                });
+                // With one account there is nothing to choose from.
+                let rows: Vec<_> = rows.filter(|_| accounts.len() > 1).collect();
+                tray.set_accounts(ModelRc::new(VecModel::from(rows)));
+            }
             if name.is_empty() {
                 name = crate::lang::t("Profil").into();
             }
@@ -443,7 +474,10 @@ impl State {
                 },
             ];
             for account in accounts.iter().filter(|a| !a.current) {
-                let label = say!("Pakai {name}", name = account.name);
+                let label = match account.name.is_empty() {
+                    true => crate::lang::t("Belum ditautkan").to_string(),
+                    false => account.name.clone(),
+                };
                 let action = format!("switch:{}", account.id);
                 menu.push(ui::MenuRow {
                     photo: face(&account.photo),
@@ -476,10 +510,47 @@ fn face(jpeg: &[u8]) -> Image {
     picture.map(|p| round_image(&p)).unwrap_or_default()
 }
 
+/// The window library takes dropped files only through X11, so under Wayland XWayland is
+/// used. `WALRUST_WAYLAND=1` keeps Wayland, without dragging files in.
+#[cfg(target_os = "linux")]
+fn through_x11() {
+    use slint::winit_030::winit::{event_loop::EventLoop, platform::x11::EventLoopBuilderExtX11};
+
+    let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    if !set("WAYLAND_DISPLAY") || !set("DISPLAY") || set("WALRUST_WAYLAND") {
+        return;
+    }
+    let mut events = EventLoop::<slint::winit_030::SlintEvent>::with_user_event();
+    events.with_x11();
+    // Failing leaves what Slint would choose by itself.
+    let _ = slint::BackendSelector::new()
+        .with_winit_event_loop_builder(events)
+        .select();
+}
+
+fn show_changes(window: &AppWindow) {
+    let rows = crate::changelog::all().into_iter().map(|v| ui::ChangeRow {
+        version: v.version.into(),
+        date: v.date.into(),
+        body: slint::StyledText::from_markdown(&v.body)
+            .unwrap_or_else(|_| slint::StyledText::from_plain_text(&v.body)),
+    });
+    let rows: Vec<_> = rows.collect();
+    window
+        .global::<ui::Bridge>()
+        .set_changes(slint::ModelRc::new(slint::VecModel::from(rows)));
+}
+
 /// Creates the window and starts `backend` on its own thread, which ends after the
 /// window is dropped. `desktop` adds the tray icon and notifications.
 pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn std::error::Error>> {
+    // Before there is any window.
+    #[cfg(target_os = "linux")]
+    if desktop {
+        through_x11();
+    }
     let window = AppWindow::new()?;
+    show_changes(&window);
     // Wayland and X11 find the icon and the name of the window by this.
     #[cfg(target_os = "linux")]
     if desktop {
@@ -520,6 +591,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
         // Without them everything else still works.
         toasts: desktop.then(Toasts::new).and_then(Result::ok),
         notified: HashMap::new(),
+        lines: HashMap::new(),
+        dropped: vec![],
         pictures: pictures.clone(),
         avatars: avatars.clone(),
         stickers: stickers.clone(),
@@ -661,6 +734,7 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     bridge.set_story_fonts(ModelRc::new(VecModel::from(crate::story::FONTS.to_vec())));
     let fonts = extras::FONTS.map(slint::SharedString::from);
     bridge.set_linux(cfg!(target_os = "linux"));
+    bridge.set_platform(crate::lang::platform().into());
     state.borrow().show_accounts();
     bridge.set_fonts(ModelRc::new(VecModel::from(fonts.to_vec())));
     state.borrow().name_choices();
@@ -671,6 +745,8 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
     if let Some(tray) = &tray {
         let show = queue.clone();
         tray.on_open(move || show.send(UiUpdate::Show(None)));
+        let choosing = state.clone();
+        tray.on_open_account(move |id| choosing.borrow_mut().open_account(id));
         tray.on_quit(|| {
             let _ = slint::quit_event_loop();
         });
@@ -809,10 +885,10 @@ pub fn start(backend: Box<dyn Backend>, desktop: bool) -> Result<App, Box<dyn st
             let (state, event) = (focus.clone(), event.clone());
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                 let mut state = state.borrow_mut();
-                let open = !state.current.is_empty() && !state.guard.locked;
+                let open = !state.guard.locked;
                 state.bridge(|b| b.set_dropping(hovering && open));
                 if let (WindowEvent::DroppedFile(file), true) = (event, open) {
-                    state.picked(vec![file], true);
+                    state.dropped_file(file);
                 }
             });
         }

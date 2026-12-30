@@ -17,7 +17,7 @@ WhatsApp Desktop runs a website inside a browser engine. Walrust draws its own w
 | **Windows, not sure which** | **[walrust-setup.exe](https://github.com/bahyra26/walrust/releases/latest/download/walrust-setup.exe)** picks the right program, and needs no administrator |
 | Windows 10 and 11, without installing | [walrust-windows-x64.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows-x64.zip) |
 | Windows 7, 8 and 32-bit, as a trial | [walrust-windows7-x86.zip](https://github.com/bahyra26/walrust/releases/latest/download/walrust-windows7-x86.zip) |
-| Debian, Ubuntu and the like | [Build it yourself](#linux-debian-ubuntu) |
+| Debian 13, Ubuntu and their derivatives | [.deb or AppImage](#linux-debian-ubuntu) |
 
 Then open Walrust and link your phone, with the QR code or with a short code for your number.
 
@@ -74,6 +74,14 @@ Something odd, or something missing? [Tell us](https://github.com/bahyra26/walru
 [Everything in detail](guide/privacy.md): what is stored where, and who sees your IP address.
 
 ## Linux (Debian, Ubuntu)
+
+The releases do not carry Linux files yet. GitHub Actions builds them: open the [latest build of `main`](https://github.com/bahyra26/walrust/actions/workflows/build.yml?query=branch%3Amain), sign in to GitHub, and take **walrust-linux-x86_64** under Artifacts. It was ported and tried on Ubuntu 26.10, and every build installs it on Debian 12 and 13 and Ubuntu 22.04, 24.04, 26.04 and 26.10. Derivatives are not tried.
+
+```bash
+sudo apt install ./walrust_*.deb
+```
+
+Or build it yourself:
 
 ```bash
 make deps       # build tools, ffmpeg and poppler (uses sudo apt)
