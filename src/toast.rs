@@ -222,7 +222,6 @@ fn tag(chat: &str) -> HSTRING {
 mod tests {
     use super::*;
 
-    /// Shows a real notification for a moment: `cargo test toast -- --ignored`.
     #[test]
     fn a_picture_is_found_whatever_the_user_is_called() {
         let file = Path::new(r"C:\Users\Si Ayu #1\é\a.png");
@@ -232,10 +231,18 @@ mod tests {
         );
     }
 
+    /// Shows a real notification for a moment: `cargo test toast -- --ignored`.
     #[test]
     #[ignore = "visible on the desktop"]
     fn a_notification_appears_and_goes_away() {
+        let own = std::env::temp_dir().join(format!("walrust tés #{}", std::process::id()));
+        crate::accounts::start(own.clone());
         let toasts = Toasts::new().unwrap();
+        let face = Face {
+            rgba: [240, 120, 40, 255].repeat(96 * 96),
+            width: 96,
+            height: 96,
+        };
         let count = || {
             let all = history().unwrap().GetHistoryWithId(&APP.into()).unwrap();
             all.Size().unwrap()
@@ -245,7 +252,7 @@ mod tests {
         let note = |body: &'static str| Note {
             title,
             body,
-            face: None,
+            face: Some(&face),
             taps: &[Tap::Read],
         };
         toasts
@@ -254,13 +261,16 @@ mod tests {
         toasts
             .show("tes", note("Diganti, bukan ditambah"), |_| {})
             .unwrap();
-        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert!(picture_path("tes").unwrap().is_file());
+        std::thread::sleep(std::time::Duration::from_secs(4));
         assert_eq!(count(), before + 1);
         toasts.remove("tes");
+        assert!(!picture_path("tes").unwrap().exists());
         toasts.ring("telepon", note("Tes telepon"), |_| {}).unwrap();
         std::thread::sleep(std::time::Duration::from_secs(1));
         toasts.remove("telepon");
         std::thread::sleep(std::time::Duration::from_secs(1));
         assert_eq!(count(), before);
+        std::fs::remove_dir_all(own).unwrap();
     }
 }
