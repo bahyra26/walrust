@@ -58,8 +58,10 @@ impl State {
         self.bridge(|b| match update {
             Update::Newest => b.set_update_state(if asked { 2 } else { 0 }),
             Update::Found(release) => {
-                if b.get_update_version() != release.version.as_str() {
-                    b.set_update_later(false);
+                // Whoever asked reads the answer where they asked. The demo has no accounts,
+                // and nothing to update.
+                if !asked && crate::accounts::root().is_some() {
+                    b.set_update_popup(true);
                 }
                 b.set_update_version(release.version.as_str().into());
                 b.set_update_notes(view::one_text(&release.notes).into());

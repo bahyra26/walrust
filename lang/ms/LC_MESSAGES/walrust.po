@@ -160,6 +160,9 @@ msgstr "Atau dari tarikh dan masa hingga tarikh dan masa"
 msgid "Atur privasi status di HP dulu"
 msgstr "Tetapkan privasi status pada telefon anda dahulu"
 
+msgid "Ayo perbarui Walrust!"
+msgstr "Jom kemas kini Walrust!"
+
 msgid "Baca selengkapnya"
 msgstr "Baca lagi"
 
@@ -1278,6 +1281,9 @@ msgstr "Kurangkan gema"
 
 msgid "Lampirkan"
 msgstr "Lampirkan"
+
+msgid "Langsung dari sini, tanpa mengunduh installer lagi. Chat dan akunmu tetap ada."
+msgstr "Terus dari sini, tanpa memuat turun pemasang lagi. Sembang dan akaun anda kekal."
 
 msgid "Langsung jalan di dekat jam, tanpa jendela."
 msgstr "Bermula di sebelah jam, tanpa tetingkap."
@@ -2475,6 +2481,9 @@ msgstr "Jemputan kumpulan: {name}"
 
 msgid "Unduh otomatis"
 msgstr "Muat turun automatik"
+
+msgid "Unduh paketnya, lalu pasang seperti biasa. Chat dan akunmu tetap ada."
+msgstr "Muat turun pakej, kemudian pasang seperti biasa. Sembang dan akaun anda kekal."
 
 msgid "Unduhan gagal. Coba lagi."
 msgstr "Muat turun gagal. Cuba lagi."

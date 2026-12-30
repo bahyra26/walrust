@@ -336,7 +336,8 @@ export global Bridge {
     in property <string> update-version;
     in property <string> update-notes;
     in property <string> update-problem;
-    in-out property <bool> update-later;
+    // Asks in the middle of the window, until it is put off.
+    in-out property <bool> update-popup;
     callback look-for-update();
     callback install-update();
     callback restart();

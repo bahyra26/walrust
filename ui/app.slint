@@ -22,6 +22,7 @@ import { StartPage, PickPage, PollPage, DigestPage } from "pages.slint";
 import { PeekHint, PeekPage } from "peek.slint";
 import { FilmPage } from "film.slint";
 import { PaperPage } from "paper.slint";
+import { UpdatePage } from "update.slint";
 import { MakerPage, CameraPage, VotesPage, NewCommunityPage } from "extras.slint";
 import { AskPage, PlacePage, EventPage } from "places.slint";
 
@@ -183,6 +184,9 @@ export component AppWindow inherits Window {
     // A call with video or several people is on screen.
     property <bool> filmed: Bridge.calling && (Bridge.call.video || Bridge.call.group) && Bridge.call.stage > 0 && !Bridge.call-small;
     changed filmed => { Bridge.call-watched(root.filmed); }
+    // Neither over a call or the password, nor in the middle of a message.
+    property <bool> urged: Bridge.update-popup && Bridge.update-state >= 3 && !Bridge.calling && !Bridge.locked && Bridge.lock-known
+        && Bridge.connection != Connection.logged-out && !Bridge.recording && conversation.draft == "";
     property <bool> talking: Bridge.calling && Bridge.call.stage == 4;
     changed talking => { CallTime.seconds = 0; }
     Timer { interval: 1s; running: root.talking; triggered => { CallTime.seconds += 1; } }
@@ -263,7 +267,7 @@ export component AppWindow inherits Window {
             x: root.narrow ? 0px : chats.x + chats.width + 1px;
             width: root.width - self.x - (Bridge.info-open && root.beside ? root.side-width : 0px);
             show-back: root.narrow;
-            covered: Bridge.locked || !Bridge.lock-known || root.filmed || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.rules-open || Bridge.making-event || Bridge.asking > 0 || Bridge.folder-asks || Bridge.devices-open || Bridge.screens-open || Bridge.link-sheet > 0 || Bridge.linked-url != "" || Bridge.lock-form > 0 || Bridge.attachments.length > 0 || Bridge.sticker-open;
+            covered: Bridge.locked || !Bridge.lock-known || root.filmed || root.urged || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.emoji-open || Bridge.community-sheet || Bridge.members-open || Bridge.rules-open || Bridge.making-event || Bridge.asking > 0 || Bridge.folder-asks || Bridge.devices-open || Bridge.screens-open || Bridge.link-sheet > 0 || Bridge.linked-url != "" || Bridge.lock-form > 0 || Bridge.attachments.length > 0 || Bridge.sticker-open;
             ask-revoke(r) => { root.revoke-all = Bridge.rows[r].mine; Bridge.ask-revoke(r); root.confirm-revoke = true; }
             copy-text(t) => { root.copy(t); }
             ask-delete-selected => { root.confirm-selected = true; }
@@ -388,6 +392,7 @@ export component AppWindow inherits Window {
         if Bridge.pick-open && root.filmed: PickPage { }
         if Bridge.devices-open && Bridge.calling: DeviceSheet { }
         if Bridge.screens-open && Bridge.calling: ScreenSheet { }
+        if root.urged: UpdatePage { left => { if root.chat-open { root.focus-composer(); } else { root.focus-window(); } } }
         // Above a call: it can ask for the camera.
         if Bridge.asking > 0: AskPage { }
         if Bridge.error != "": Rectangle {

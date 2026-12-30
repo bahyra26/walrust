@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use walrust::backend::demo::{DemoBackend, portrait};
 use walrust::faces::Faces;
-use walrust::model::{Call, Caller, HistoryPart, Presence, Stage, UiUpdate};
+use walrust::model::{Call, Caller, HistoryPart, Presence, Release, Stage, UiUpdate, Update};
 use walrust::{ui_bridge, ui_bridge::ui::*};
 
 fn save(w: &AppWindow, path: PathBuf) {
@@ -2140,7 +2140,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 b.invoke_change_settings(new);
                 b.invoke_close_settings();
                 assert_eq!(b.get_changes().row_count(), 0);
+                // The daily look finds a newer version, while somebody writes.
+                let id = b.get_current_id();
+                assert!(!id.is_empty());
+                w.invoke_set_composer("Sebentar".into());
+                assert!(!b.get_update_popup());
+                tell(UiUpdate::Update(Update::Found(Release {
+                    version: "9.9.9".into(),
+                    notes: "- Telepon grup lebih lancar\n- Foto tidak muncul dua kali lagi".into(),
+                    ..Release::default()
+                })));
             }
+            670 => {
+                assert!(b.get_update_popup());
+                save(&w, dir.join("655-update-waits.ppm"));
+                w.invoke_set_composer("".into());
+            }
+            671 => {
+                save(&w, dir.join("656-update.ppm"));
+                w.window().set_size(LogicalSize::new(420., 700.));
+            }
+            672 => {
+                save(&w, dir.join("657-update-small.ppm"));
+                b.invoke_install_update();
+            }
+            673 => {
+                assert_eq!(b.get_update_state(), 5);
+                save(&w, dir.join("658-update-ready.ppm"));
+                w.window().set_size(LogicalSize::new(1080., 720.));
+                b.set_update_popup(false);
+            }
+            674 => save(&w, dir.join("659-update-bar.ppm")),
             606 | 609 | 612 | 646..=650 | 652 | 654..=658 => {}
             424 | 425 | 427 | 432 | 436 | 438 | 450 | 452 | 453 | 458 => {}
             _ => slint::quit_event_loop().expect("event loop is running"),

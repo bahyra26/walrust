@@ -563,16 +563,16 @@ export component ChatList inherits Rectangle {
             Tab { label: @tr("Belum dibaca"); filter: 1; count: Bridge.unread-chats; }
             Tab { label: @tr("Grup"); filter: 2; count: Bridge.unread-groups; }
         }
-        if (Bridge.update-state == 3 || Bridge.update-state == 5) && !Bridge.update-later: Rectangle {
-            height: 46px;
-            background: Theme.mine;
+        // Stays until Walrust is up to date.
+        if Bridge.update-state == 3 || Bridge.update-state == 5: Rectangle {
+            height: 50px;
+            background: Theme.accent;
             HorizontalLayout {
-                padding: 6px;
+                padding: 8px;
                 padding-left: 16px;
-                spacing: 4px;
-                Text { horizontal-stretch: 1; text: Bridge.update-state == 5 ? @tr("Pembaruan siap dipakai") : @tr("Walrust {} sudah ada", Bridge.update-version); color: Theme.ink; font-size: 13.5px; font-weight: 600; overflow: elide; vertical-alignment: center; }
-                TextButton { height: 34px; label: Bridge.update-state == 5 ? @tr("Mulai ulang") : @tr("Lihat"); fill: Theme.accent; ink: Theme.on-accent; clicked => { if Bridge.update-state == 5 { Bridge.restart(); } else { Bridge.open-settings(); Bridge.settings-page = 8; } } }
-                IconButton { height: 34px; label: @tr("Nanti saja"); icon: Glyphs.close; clicked => { Bridge.update-later = true; } }
+                spacing: 8px;
+                Text { horizontal-stretch: 1; min-width: 0px; text: Bridge.update-state == 5 ? @tr("Pembaruan siap dipakai") : @tr("Walrust {} sudah ada", Bridge.update-version); color: Theme.on-accent; font-size: 14px; font-weight: 700; overflow: elide; vertical-alignment: center; }
+                TextButton { height: 34px; label: Bridge.update-state == 5 ? @tr("Mulai ulang") : @tr("Perbarui sekarang"); fill: Theme.on-accent; ink: Theme.accent; clicked => { if Bridge.update-state == 5 { Bridge.restart(); } else { Bridge.update-popup = true; if !Bridge.linux { Bridge.install-update(); } } } }
             }
         }
         if Bridge.connection != Connection.online: Offline { }

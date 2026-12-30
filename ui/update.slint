@@ -1,0 +1,88 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Logo, TextButton } from "theme.slint";
+import { Bridge } from "bridge.slint";
+import { ToAndFro } from "loading.slint";
+
+// A newer version, in the middle of the window: a bar above the chats is easily overlooked.
+// Put off, it comes back with the next look, a day later or at the next start.
+export component UpdatePage inherits Rectangle {
+    property <int> state: Bridge.update-state;
+    // Under Linux a package is the business of apt.
+    property <bool> here: !Bridge.linux;
+    callback left();
+    function leave() { Bridge.update-popup = false; root.left(); }
+    background: #000000.with-alpha(0.6);
+    accessible-role: groupbox;
+    accessible-label: @tr("Ayo perbarui Walrust!");
+    init => { later.focus(); }
+    // A click beside it is no answer.
+    TouchArea { }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { root.leave(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(420px, parent.width - 32px);
+            height: min(content.preferred-height, parent.height - 32px);
+            border-radius: 18px;
+            background: Theme.panel;
+            clip: true;
+            content := VerticalLayout {
+                Rectangle {
+                    height: 104px;
+                    background: Theme.accent;
+                    HorizontalLayout {
+                        padding: 20px;
+                        spacing: 16px;
+                        Logo { width: 64px; height: 64px; }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 4px;
+                            Text { text: @tr("Ayo perbarui Walrust!"); color: Theme.on-accent; font-size: 19px; font-weight: 700; wrap: word-wrap; }
+                            Text { text: Bridge.version + "  →  " + Bridge.update-version; color: Theme.on-accent; font-size: 15px; font-weight: 600; overflow: elide; }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 14px;
+                    Text {
+                        text: root.state == 4 ? @tr("Mengunduh dan memasang…")
+                            : root.state == 5 ? @tr("Mulai ulang Walrust untuk memakainya. Chat dan akunmu tetap ada.")
+                            : root.state == 6 ? Bridge.update-problem
+                            : root.here ? @tr("Langsung dari sini, tanpa mengunduh installer lagi. Chat dan akunmu tetap ada.")
+                            : @tr("Unduh paketnya, lalu pasang seperti biasa. Chat dan akunmu tetap ada.");
+                        color: root.state == 6 ? Theme.danger : Theme.ink;
+                        font-size: 14.5px;
+                        wrap: word-wrap;
+                    }
+                    if root.state == 4: ToAndFro { height: 3px; }
+                    if root.state == 3 && Bridge.update-notes != "": Rectangle {
+                        height: min(notes.preferred-height + 24px, 170px);
+                        border-radius: 12px;
+                        background: Theme.field;
+                        ScrollView {
+                            x: 12px;
+                            y: 12px;
+                            width: parent.width - 16px;
+                            height: parent.height - 24px;
+                            viewport-width: self.width - 12px;
+                            viewport-height: notes.preferred-height;
+                            notes := Text { width: parent.viewport-width; text: Bridge.update-notes; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        later := TextButton { label: root.state == 4 || root.state == 6 ? @tr("Tutup") : @tr("Nanti saja"); clicked => { root.leave(); } }
+                        if root.state == 6 || (root.state == 3 && !root.here): TextButton { label: @tr("Buka halaman unduhan"); fill: root.here ? Theme.field : Theme.accent; ink: root.here ? Theme.ink : Theme.on-accent; clicked => { Bridge.open-link("https://github.com/bahyra26/walrust/releases/latest"); root.leave(); } }
+                        if root.here && (root.state == 3 || root.state == 6): TextButton { label: root.state == 6 ? @tr("Coba lagi") : @tr("Perbarui sekarang"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.install-update(); } }
+                        if root.state == 5: TextButton { label: @tr("Mulai ulang"); fill: Theme.accent; ink: Theme.on-accent; clicked => { Bridge.restart(); } }
+                    }
+                }
+            }
+        }
+    }
+}

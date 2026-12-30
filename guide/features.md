@@ -69,7 +69,7 @@ What they cannot do: a voice call cannot become a video call when there are seve
 - Keyboard shortcuts for most things, listed in Settings, and a search in Settings
 - Notifications for messages, reactions, missed and incoming calls, with the photo of the chat and buttons to mark as read, answer or decline; tray icon
 - Says when there is no connection and why, and connects again by itself
-- Tells you when a new version is out, and installs it if you want
+- Asks you to update when a new version is out, and installs it with one click; under Linux it opens the download page
 - Indonesian, English and Spanish, and by machine translation Malay and Traditional Chinese
 
 ## Helpers

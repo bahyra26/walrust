@@ -14,6 +14,7 @@ Most of this version is the work of [cakadi190](https://github.com/cakadi190). T
 - **Save a status update**, or watch it without its sound.
 - **Malay and Traditional Chinese.** Both were translated by a machine: tell us what sounds odd.
 - **What changed in each version**, under Settings, Help and about.
+- **Updates are hard to miss.** From this version on, Walrust asks in the middle of the window when there is a newer one, and updates itself with one click. It waits until you have finished your message or your call.
 
 ### Better
 - **Calls sound smoother** when the network is uneven. "Reduce echo", under Settings, Calls, turns your microphone down while the other side speaks. It is off unless you want it.

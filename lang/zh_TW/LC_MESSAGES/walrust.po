@@ -160,6 +160,9 @@ msgstr "或指定起訖日期和時間"
 msgid "Atur privasi status di HP dulu"
 msgstr "請先在手機上設定限時動態隱私"
 
+msgid "Ayo perbarui Walrust!"
+msgstr "快來更新 Walrust！"
+
 msgid "Baca selengkapnya"
 msgstr "顯示更多"
 
@@ -1278,6 +1281,9 @@ msgstr "減少回音"
 
 msgid "Lampirkan"
 msgstr "附加"
+
+msgid "Langsung dari sini, tanpa mengunduh installer lagi. Chat dan akunmu tetap ada."
+msgstr "直接在這裡更新，不必再下載安裝程式。您的聊天和帳號都會保留。"
 
 msgid "Langsung jalan di dekat jam, tanpa jendela."
 msgstr "啟動時僅顯示於時鐘旁，不開啟視窗。"
@@ -2475,6 +2481,9 @@ msgstr "群組邀請：{name}"
 
 msgid "Unduh otomatis"
 msgstr "自動下載"
+
+msgid "Unduh paketnya, lalu pasang seperti biasa. Chat dan akunmu tetap ada."
+msgstr "下載套件，然後照常安裝。您的聊天和帳號都會保留。"
 
 msgid "Unduhan gagal. Coba lagi."
 msgstr "下載失敗，請再試一次。"

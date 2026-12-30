@@ -3,7 +3,7 @@ import { Glyphs } from "menu.slint";
 import { Bridge } from "bridge.slint";
 
 // In a bar, for as long as nobody knows how much is left.
-component ToAndFro inherits Rectangle {
+export component ToAndFro inherits Rectangle {
     Rectangle {
         x: (parent.width - self.width) * (0.5 - 0.5 * cos(360deg * mod(animation-tick() / 1ms, 2600) / 2600));
         width: parent.width * 0.3;

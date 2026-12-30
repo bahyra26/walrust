@@ -160,6 +160,9 @@ msgstr "O desde una fecha y hora hasta otra"
 msgid "Atur privasi status di HP dulu"
 msgstr "Configura primero la privacidad del estado en el teléfono"
 
+msgid "Ayo perbarui Walrust!"
+msgstr "¡Es hora de actualizar Walrust!"
+
 msgid "Baca selengkapnya"
 msgstr "Leer más"
 
@@ -1278,6 +1281,9 @@ msgstr "Reducir el eco"
 
 msgid "Lampirkan"
 msgstr "Adjuntar"
+
+msgid "Langsung dari sini, tanpa mengunduh installer lagi. Chat dan akunmu tetap ada."
+msgstr "Directamente desde aquí, sin volver a descargar un instalador. Tus chats y tu cuenta se conservan."
 
 msgid "Langsung jalan di dekat jam, tanpa jendela."
 msgstr "Se inicia junto al reloj, sin ventana."
@@ -2475,6 +2481,9 @@ msgstr "Invitación a un grupo: {name}"
 
 msgid "Unduh otomatis"
 msgstr "Descargas automáticas"
+
+msgid "Unduh paketnya, lalu pasang seperti biasa. Chat dan akunmu tetap ada."
+msgstr "Descarga el paquete e instálalo como siempre. Tus chats y tu cuenta se conservan."
 
 msgid "Unduhan gagal. Coba lagi."
 msgstr "La descarga falló. Inténtalo de nuevo."
