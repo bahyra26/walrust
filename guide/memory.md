@@ -16,10 +16,12 @@ With the sample chats of `--demo`, on the same PC on 30 December 2026:
 | Window there after | 0.47 s | 0.43 s |
 | At rest, private memory | 12.2 MB | 12.3 MB |
 | At rest, CPU | 0% | 0% |
+| At most while in use, committed | 70 MB | 72 MB |
+| Everything closed again, committed | 21.3 MB | 21.6 MB |
 
-Median of 3 starts, taking turns: `bench\start.ps1`.
+The first three are the median of 3 starts, taking turns: `bench\start.ps1`. The others are from the test below.
 
-**It does not keep growing.** The same things were done 19 times over: open eight chats, scroll back, look at photos and stickers, search, open the settings, start a call. After each round, with everything closed, Walrust had 21.6 MB (committed), in the first rounds as in the last. The most it took in between was 72 MB. Measure it with `bench\laps.ps1`.
+**It does not keep growing.** The same things were done 19 times over: open eight chats, scroll back, look at photos and stickers, search, open the settings, start a call. After each round, with everything closed, Walrust had as much memory as after the first ones. Measure it with `bench\laps.ps1`.
 
 **In a group video call** only the people you see are drawn. With 31 people sending and nine of them on the page, Walrust took about 60 MB and 6% of the processor (the same PC, `--demo`, made-up pictures of 640 × 480, 15 a second). A few seconds after hanging up it was back at 17 MB. Measure it with `cargo run --release --example crowd -- 9 20 window`.
 
@@ -39,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File bench\compare.ps1
 |---|---|---|
 | Idle RAM | 38.0 MB on Windows 11 (private memory) | about 200 MB on Linux (PSS) |
 | Runs on | Windows, Linux (new, to build yourself) | Windows, macOS, Linux |
-| Windows download (zip) | 22.6 MB | 34.8 MB |
+| Windows download (zip) | 22.7 MB | 34.8 MB |
 | Graphics card | not needed | OpenGL 2.1 |
 | Post status, create communities | yes, communities are experimental | not yet |
 | Voice and video calls | yes, experimental | yes, groups are experimental |
