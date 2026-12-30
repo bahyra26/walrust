@@ -28,7 +28,8 @@ LicenseFile=LICENSE
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+; Asking is not enough for a Walrust that waits in the tray.
+CloseApplications=force
 RestartApplications=no
 ShowLanguageDialog=auto
 

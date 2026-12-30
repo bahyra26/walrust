@@ -1,0 +1,11 @@
+#!/bin/sh
+# A Walrust that is running is still the old one, and starting it again would only show
+# its window. So it is ended; the new one starts the next time it is opened.
+set -e
+[ "$1" = configure ] && [ -n "$2" ] || exit 0
+for process in /proc/[0-9]*; do
+    # Its file has been replaced by now, which the link says after the name.
+    case "$(readlink "$process/exe" 2>/dev/null)" in
+        "/usr/bin/walrust" | "/usr/bin/walrust (deleted)") kill "${process#/proc/}" 2>/dev/null || true ;;
+    esac
+done
