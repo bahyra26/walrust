@@ -20,7 +20,9 @@ export struct MenuRow { label: string, action: string, icon: string, danger: boo
     // In place of the icon, when there is one.
     photo: image }
 // What changed in one version.
-export struct ChangeRow { version: string, date: string, body: styled-text }
+// kind: 0 a paragraph, 1 the heading of a part, 2 a point of its list
+export struct ChangeBlock { kind: int, text: styled-text }
+export struct ChangeRow { version: string, date: string, blocks: [ChangeBlock] }
 // Somebody who is writing in the open chat; the name is empty outside groups.
 export struct Typist {
     id: string,

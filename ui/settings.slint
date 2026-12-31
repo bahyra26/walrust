@@ -65,16 +65,36 @@ component Version inherits VerticalLayout {
             }
         }
     }
-    if root.open: HorizontalLayout {
+    if root.open: VerticalLayout {
         padding-left: 10px;
         padding-right: 10px;
-        padding-bottom: 8px;
-        StyledText {
-            text: root.change.body;
-            default-color: Theme.ink;
-            default-font-size: 13.5px;
-            link-color: Theme.link;
-            link-clicked(url) => { Bridge.open-link(url); }
+        padding-top: 4px;
+        padding-bottom: 14px;
+        spacing: 10px;
+        for block in root.change.blocks: VerticalLayout {
+            // A part stands apart from the one before it.
+            padding-top: block.kind == 1 ? 8px : 0px;
+            if block.kind == 1: HorizontalLayout {
+                alignment: start;
+                StyledText { text: block.text; default-color: Theme.muted; default-font-size: 14px; }
+            }
+            if block.kind != 1: HorizontalLayout {
+                spacing: 10px;
+                if block.kind == 2: VerticalLayout {
+                    alignment: start;
+                    padding-top: 7px;
+                    padding-left: 4px;
+                    Rectangle { width: 5px; height: 5px; border-radius: 2.5px; background: Theme.muted; }
+                }
+                StyledText {
+                    horizontal-stretch: 1;
+                    text: block.text;
+                    default-color: Theme.ink;
+                    default-font-size: 13.5px;
+                    link-color: Theme.link;
+                    link-clicked(url) => { Bridge.open-link(url); }
+                }
+            }
         }
     }
 }

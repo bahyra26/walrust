@@ -4,12 +4,31 @@
 
 const ALL: &str = include_str!("../assets/changelog.md");
 
+/// How a line of a version is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Text,
+    Heading,
+    Point,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Version {
     pub version: &'static str,
     pub date: &'static str,
-    /// Markdown without headings, which the window cannot draw: they are bold lines.
-    pub body: String,
+    /// One for each line, without its Markdown mark for a heading or a point of a list: the
+    /// window draws those itself. What is left is Markdown, in bold for a heading.
+    pub blocks: Vec<(Kind, String)>,
+}
+
+fn block(line: &str) -> (Kind, String) {
+    if let Some(heading) = line.strip_prefix("### ") {
+        (Kind::Heading, format!("**{heading}**"))
+    } else if let Some(point) = line.strip_prefix("- ") {
+        (Kind::Point, point.into())
+    } else {
+        (Kind::Text, line.into())
+    }
 }
 
 /// The newest one first.
@@ -22,18 +41,11 @@ pub fn all() -> Vec<Version> {
             let (head, rest) = part.split_once('\n')?;
             // Under Windows git may end lines in its way.
             let (version, date) = head.trim_end().split_once(' ')?;
-            let lines = rest
-                .trim()
-                .lines()
-                .map(|line| match line.strip_prefix("### ") {
-                    Some(heading) => format!("**{heading}**"),
-                    None => line.to_string(),
-                });
-            let body = lines.collect::<Vec<_>>().join("\n");
+            let lines = rest.lines().map(str::trim).filter(|line| !line.is_empty());
             Some(Version {
                 version,
                 date,
-                body,
+                blocks: lines.map(block).collect(),
             })
         })
         .collect()
@@ -51,11 +63,10 @@ mod tests {
         assert!(all.iter().any(|v| v.version == env!("CARGO_PKG_VERSION")));
         for version in all {
             assert_eq!(version.date.len(), 10, "{}", version.version);
-            assert!(
-                StyledText::from_markdown(&version.body).is_ok(),
-                "{}",
-                version.version
-            );
+            assert!(!version.blocks.is_empty(), "{}", version.version);
+            for (_, line) in version.blocks {
+                assert!(StyledText::from_markdown(&line).is_ok(), "{line}");
+            }
         }
     }
 }
