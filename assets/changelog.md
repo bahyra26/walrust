@@ -1,3 +1,18 @@
+## 0.9.1 2027-01-01
+
+What businesses write and tell about themselves, and a question before something is lost.
+
+### New
+- **Business profiles.** The info page of a business shows what kind it is, its address, opening hours, e-mail and website. A button opens its catalog in WhatsApp Web or the WhatsApp app: only WhatsApp itself can show the catalog of others.
+- **Read what businesses write.** Goods with their picture and price, orders, and messages with buttons no longer say "open on your phone". You see where each button leads. To choose an answer you still need your phone.
+- **Are you sure?** Walrust asks before you lose files, a recording, a poll, an event or a status you have not sent, and before you remove a member or a photo, or block someone.
+- **Open a PDF in another app** from its menu.
+
+### Fixed
+- **Pasting a picture** works with Caps Lock on, and when the text field is not active. It no longer lands behind a page that is open.
+- Some stickers had black patches where they should be see-through, or did not open at all.
+- Linux: on computers without a keyring the first start could fail, saying that the key file is damaged.
+
 ## 0.9.0 2026-12-30
 
 Most of this version is the work of [cakadi190](https://github.com/cakadi190). Thank you!
