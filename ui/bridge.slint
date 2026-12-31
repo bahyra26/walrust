@@ -88,6 +88,8 @@ export struct CallRow { kind: int, chat: string, name: string, initials: string,
 export struct AttachRow { name: string, detail: string, kind: int, picture: image }
 // A group that someone else is in too, with its community if it has one.
 export struct CommonRow { id: string, name: string, initials: string, tint: int, people: string, parent: string, parent-name: string, parent-initials: string, parent-tint: int }
+// What a business tells about itself: 0 in words, 1 address, 2 when it is open, 3 e-mail, 4 website.
+export struct FactRow { kind: int, words: styled-text, plain: string }
 export struct SpotRow { name: string, address: string }
 // One photo or video of an album.
 export struct AlbumTile { id: int, video: bool, info: string }
@@ -639,6 +641,11 @@ export global Bridge {
     callback view-photo-of(id: string, name: string);
     in property <string> info-about;
     in property <styled-text> info-about-styled;
+    // Of a business, with what kind it is, and where WhatsApp shows what it sells.
+    in property <bool> info-business;
+    in property <string> info-trade;
+    in property <string> info-catalog;
+    in property <[FactRow]> info-facts;
     // Of an existing chat, or with "" a new one.
     in property <bool> contact-open;
     in property <string> contact-id;

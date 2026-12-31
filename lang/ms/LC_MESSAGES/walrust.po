@@ -3450,3 +3450,45 @@ msgstr "Keluarkan"
 
 msgid "Hapus"
 msgstr "Padam"
+
+msgid "Produk: {name}"
+msgstr "Produk: {name}"
+
+msgid "Katalog: {name}"
+msgstr "Katalog: {name}"
+
+msgid "{now} (harga biasa {usual})"
+msgstr "{now} (harga biasa {usual})"
+
+msgid "Pesanan: {name}"
+msgstr "Pesanan: {name}"
+
+msgid "{n} barang"
+msgstr "{n} barang"
+
+msgid "Total: {total}"
+msgstr "Jumlah: {total}"
+
+msgid "Isi pesanannya bisa dilihat di HP."
+msgstr "Isi pesanan boleh dilihat di telefon."
+
+msgid "Untuk memilih, buka di HP."
+msgstr "Untuk memilih, buka di telefon."
+
+msgid "Buka 24 jam"
+msgstr "Buka 24 jam"
+
+msgid "Dengan janji"
+msgstr "Dengan janji temu"
+
+msgid "Libur"
+msgstr "Tutup"
+
+msgid "Akun bisnis"
+msgstr "Akaun perniagaan"
+
+msgid "Katalog"
+msgstr "Katalog"
+
+msgid "Dibuka di WhatsApp Web atau aplikasi WhatsApp"
+msgstr "Dibuka di WhatsApp Web atau apl WhatsApp"

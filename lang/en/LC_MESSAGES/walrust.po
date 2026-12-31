@@ -3450,3 +3450,45 @@ msgstr "Remove"
 
 msgid "Hapus"
 msgstr "Delete"
+
+msgid "Produk: {name}"
+msgstr "Product: {name}"
+
+msgid "Katalog: {name}"
+msgstr "Catalog: {name}"
+
+msgid "{now} (harga biasa {usual})"
+msgstr "{now} (usually {usual})"
+
+msgid "Pesanan: {name}"
+msgstr "Order: {name}"
+
+msgid "{n} barang"
+msgstr "Items: {n}"
+
+msgid "Total: {total}"
+msgstr "Total: {total}"
+
+msgid "Isi pesanannya bisa dilihat di HP."
+msgstr "What was ordered can be seen on your phone."
+
+msgid "Untuk memilih, buka di HP."
+msgstr "Open it on your phone to choose."
+
+msgid "Buka 24 jam"
+msgstr "Open 24 hours"
+
+msgid "Dengan janji"
+msgstr "By appointment"
+
+msgid "Libur"
+msgstr "Closed"
+
+msgid "Akun bisnis"
+msgstr "Business account"
+
+msgid "Katalog"
+msgstr "Catalog"
+
+msgid "Dibuka di WhatsApp Web atau aplikasi WhatsApp"
+msgstr "Opens in WhatsApp Web or the WhatsApp app"

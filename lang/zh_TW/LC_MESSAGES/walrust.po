@@ -3450,3 +3450,45 @@ msgstr "移除"
 
 msgid "Hapus"
 msgstr "刪除"
+
+msgid "Produk: {name}"
+msgstr "商品：{name}"
+
+msgid "Katalog: {name}"
+msgstr "型錄：{name}"
+
+msgid "{now} (harga biasa {usual})"
+msgstr "{now}（原價 {usual}）"
+
+msgid "Pesanan: {name}"
+msgstr "訂單：{name}"
+
+msgid "{n} barang"
+msgstr "{n} 件商品"
+
+msgid "Total: {total}"
+msgstr "總計：{total}"
+
+msgid "Isi pesanannya bisa dilihat di HP."
+msgstr "訂單內容可在手機上查看。"
+
+msgid "Untuk memilih, buka di HP."
+msgstr "若要選擇，請在手機上開啟。"
+
+msgid "Buka 24 jam"
+msgstr "24 小時營業"
+
+msgid "Dengan janji"
+msgstr "需預約"
+
+msgid "Libur"
+msgstr "休息"
+
+msgid "Akun bisnis"
+msgstr "商業帳號"
+
+msgid "Katalog"
+msgstr "商品型錄"
+
+msgid "Dibuka di WhatsApp Web atau aplikasi WhatsApp"
+msgstr "在 WhatsApp Web 或 WhatsApp 應用程式開啟"
