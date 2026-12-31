@@ -517,7 +517,8 @@ export global Bridge {
     callback story-start();
     callback story-hold(held: bool);
     // Stays as it was chosen, from one update to the next.
-    in-out property <bool> story-muted;
+    // A video of a status begins without sound, until somebody asks for it.
+    in-out property <bool> story-muted: true;
     callback story-mute(muted: bool);
     callback story-save();
     callback story-tick();
