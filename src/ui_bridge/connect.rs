@@ -414,6 +414,26 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let done = view::list_break(&text, at(cursor));
         done.map_or(-1, |(_, cursor)| cursor as i32)
     });
+    let own = state.clone();
+    bridge.on_highlight(move |text, color| {
+        let color = format!(
+            "#{:02x}{:02x}{:02x}",
+            color.red(),
+            color.green(),
+            color.blue()
+        );
+        // While the state is busy the names are left out for this once.
+        let state = own.try_borrow();
+        let names: Vec<&str> = state.as_ref().map_or_else(
+            |_| vec![],
+            |s| {
+                let members = s.members.iter().flatten();
+                let all = s.mentioned.iter().chain(members);
+                all.map(|m| m.name.trim_start_matches('~')).collect()
+            },
+        );
+        view::highlight(&text, &names, &color).unwrap_or_default()
+    });
     bridge.on_menu_step(|rows, from, delta| {
         let rows: Vec<_> = rows.iter().collect();
         let usable = |i: &i32| !rows[*i as usize].line && !rows[*i as usize].hidden;
