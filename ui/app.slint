@@ -204,6 +204,9 @@ export component AppWindow inherits Window {
         key-pressed(e) => {
             // Only while nothing is being written.
             if Bridge.playing-id >= 0 && (e.text == ">" || e.text == "<") { Bridge.step-speed(e.text == ">"); return accept; }
+            // A picture goes to the open chat, also when its text field does not have the keys.
+            if e.modifiers.control && !e.modifiers.alt && (e.text == "v" || e.text == "V") && root.chat-open
+                && !Bridge.settings-open && !Bridge.read-only && !Bridge.recording && !Bridge.selecting && Bridge.paste() { return accept; }
             if e.text == Key.Escape && Bridge.info-open { Bridge.close-info(); return accept; }
             if e.text == Key.Escape && Bridge.selecting { Bridge.stop-select(); return accept; }
             if e.text == Key.Escape && Bridge.finding { Bridge.close-find(); return accept; }

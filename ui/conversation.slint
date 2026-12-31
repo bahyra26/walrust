@@ -792,6 +792,8 @@ component MessageItem inherits Rectangle {
             { label: @tr("Salin gambar"), action: "copy-image", icon: Glyphs.copy, hidden: m.media != 1 && (m.media != 7 || root.photo == 0) },
             { label: @tr("Kirim ulang"), action: "retry", icon: Glyphs.again, hidden: !m.mine || m.status >= 0 },
             { label: @tr("Buka"), action: "open", icon: Glyphs.open, hidden: m.media != 2 && m.media != 3 },
+            // Others open there anyway.
+            { label: @tr("Buka di aplikasi lain"), action: "outside", icon: Glyphs.open, hidden: m.media != 2 || m.file-kind != "PDF" },
             { label: m.media == 7 ? @tr("Simpan semua ke Unduhan") : @tr("Simpan ke Unduhan"), action: "keep-file", icon: Glyphs.save, hidden: m.media == 0 || m.media == 5 || m.media == 6 || m.media == 8 },
             { label: @tr("Simpan sebagai…"), action: "save", icon: Glyphs.save, hidden: m.media == 0 || m.media == 6 || m.media == 7 || m.media == 8 },
             { label: @tr("Tampilkan satu per satu"), action: "unfold", icon: Glyphs.open, hidden: m.media != 7 },
@@ -817,6 +819,7 @@ component MessageItem inherits Rectangle {
             else if action == "copy-image" { Bridge.copy-image(root.row-index); }
             else if action == "retry" { Bridge.retry(root.row-index); }
             else if action == "open" { Bridge.open-media(root.row-index); }
+            else if action == "outside" { Bridge.open-outside(root.row-index); }
             else if action == "keep-file" { Bridge.keep-media(root.row-index); }
             else if action == "save" { Bridge.save-media(root.row-index); }
             else if action == "unfold" { Bridge.unfold(root.row-index); }

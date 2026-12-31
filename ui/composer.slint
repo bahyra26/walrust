@@ -234,7 +234,7 @@ export component Composer inherits Rectangle {
                             self.offset = clamp(self.offset, p.y + 40px - field.height, max(0px, p.y));
                         }
                         key-pressed(e) => {
-                            if e.modifiers.control && e.text == "v" && Bridge.paste() { return accept; }
+                            if e.modifiers.control && (e.text == "v" || e.text == "V") && Bridge.paste() { return accept; }
                             if root.offered == 0 && root.codes.length > 0 {
                                 if e.text == Key.Return || e.text == Key.Tab { root.put(root.codes[root.code]); return accept; }
                                 if e.text == Key.RightArrow { root.code = mod(root.code + 1, root.codes.length); return accept; }

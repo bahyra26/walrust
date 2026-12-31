@@ -909,6 +909,8 @@ export global Bridge {
     callback attach-files(paths: [string]);
     callback detach(index: int);
     callback open-media(row: int);
+    // The same in the program that this PC opens such files with.
+    callback open-outside(row: int);
     callback save-media(row: int);
     callback save-viewed();
     callback close-viewer();
