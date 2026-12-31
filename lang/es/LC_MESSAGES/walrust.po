@@ -3384,3 +3384,69 @@ msgstr "Salir de Walrust"
 
 msgid "Buka {}"
 msgstr "Abrir {}"
+
+msgid "Buang file ini?"
+msgstr "¿Descartar este archivo?"
+
+msgid "Buang {} file ini?"
+msgstr "¿Descartar estos {} archivos?"
+
+msgid "Buang rekaman ini?"
+msgstr "¿Descartar esta grabación?"
+
+msgid "Buang polling ini?"
+msgstr "¿Descartar esta encuesta?"
+
+msgid "Buang acara ini?"
+msgstr "¿Descartar este evento?"
+
+msgid "Buang status ini?"
+msgstr "¿Descartar este estado?"
+
+msgid "Hapus status ini?"
+msgstr "¿Eliminar este estado?"
+
+msgid "Keluarkan {} dari grup ini?"
+msgstr "¿Quitar a {} de este grupo?"
+
+msgid "Hapus foto grup ini?"
+msgstr "¿Eliminar la foto de este grupo?"
+
+msgid "Hapus foto profilmu?"
+msgstr "¿Eliminar tu foto de perfil?"
+
+msgid "Blokir {}?"
+msgstr "¿Bloquear a {}?"
+
+msgid "Belum ada yang terkirim. Kalau dibuang, kamu perlu memilihnya lagi."
+msgstr "Aún no se ha enviado nada. Si lo descartas, tendrás que elegirlo de nuevo."
+
+msgid "Rekamannya belum terkirim dan tidak bisa dikembalikan."
+msgstr "La grabación no se ha enviado y no se puede recuperar."
+
+msgid "Belum terkirim. Yang sudah kamu tulis akan hilang."
+msgstr "Aún no se ha enviado. Se perderá lo que has escrito."
+
+msgid "Statusnya hilang untuk semua orang. Ini tidak bisa dibatalkan."
+msgstr "El estado desaparece para todos. No se puede deshacer."
+
+msgid "Untuk masuk lagi, orang ini perlu diundang."
+msgstr "Para volver, esta persona tiene que ser invitada."
+
+msgid "Fotonya hilang untuk semua anggota."
+msgstr "La foto desaparece para todos los miembros."
+
+msgid "Fotonya hilang juga dari WhatsApp di HP kamu."
+msgstr "La foto también desaparece de WhatsApp en tu teléfono."
+
+msgid "Orang ini tidak bisa lagi mengirim pesan atau meneleponmu. Blokirnya bisa kamu buka kapan saja."
+msgstr "Esta persona ya no podrá escribirte ni llamarte. Puedes desbloquearla cuando quieras."
+
+msgid "Buang"
+msgstr "Descartar"
+
+msgid "Keluarkan"
+msgstr "Quitar"
+
+msgid "Hapus"
+msgstr "Eliminar"
