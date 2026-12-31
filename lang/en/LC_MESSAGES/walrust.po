@@ -1864,9 +1864,6 @@ msgstr "More options"
 msgid "Pilihan untuk "
 msgstr "Options for "
 
-msgid "Pilihan, satu per baris"
-msgstr "Options, one per line"
-
 msgid "Polling"
 msgstr "Poll"
 
@@ -2431,8 +2428,8 @@ msgstr "Write a caption"
 msgid "Tulis nomor dengan kode negara, misalnya +62 812 3456 7890."
 msgstr "Type the number with its country code, for example +62 812 3456 7890."
 
-msgid "Tulis paling sedikit 2 pilihan, satu per baris."
-msgstr "Write at least 2 options, one per line."
+msgid "Tulis paling sedikit 2 pilihan."
+msgstr "Write at least 2 options."
 
 msgid "Tulis pesan"
 msgstr "Type a message"
@@ -3492,3 +3489,12 @@ msgstr "Catalog"
 
 msgid "Dibuka di WhatsApp Web atau aplikasi WhatsApp"
 msgstr "Opens in WhatsApp Web or the WhatsApp app"
+
+msgid "Pilihan {}"
+msgstr "Option {}"
+
+msgid "Hapus pilihan {}"
+msgstr "Remove option {}"
+
+msgid "+ Tambah pilihan"
+msgstr "+ Add option"
