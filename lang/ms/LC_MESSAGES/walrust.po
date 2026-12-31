@@ -2089,9 +2089,6 @@ msgstr "Simpan dan hantar"
 msgid "Simpan info"
 msgstr "Simpan perihal"
 
-msgid "Simpan juga ke buku telepon HP"
-msgstr "Simpan juga ke buku telefon"
-
 msgid "Simpan ke Unduhan"
 msgstr "Simpan ke Muat Turun"
 
@@ -3522,3 +3519,12 @@ msgstr "Buang pilihan {}"
 
 msgid "+ Tambah pilihan"
 msgstr "+ Tambah pilihan"
+
+msgid "Nama depan"
+msgstr "Nama pertama"
+
+msgid "Nama belakang"
+msgstr "Nama akhir"
+
+msgid "Sinkronkan nomor ke HP"
+msgstr "Segerakkan nombor ke telefon"

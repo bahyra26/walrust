@@ -2520,9 +2520,10 @@ impl<'a> Engine<'a> {
         match command {
             Command::SaveContact {
                 who,
-                name,
+                first,
+                last,
                 on_phone,
-            } => self.save_contact(&who, name, on_phone)?,
+            } => self.save_contact(&who, &first, &last, on_phone)?,
             Command::ForgetContact(id) => self.forget_contact(&id)?,
             Command::StartMeta => self.start_meta(),
             Command::StartCall { chat, video } => self.start_call(&chat, video)?,

@@ -57,8 +57,15 @@ impl Engine<'_> {
     }
 
     /// `who` is an id, or a phone number as people write it.
-    pub(super) fn save_contact(&mut self, who: &str, name: String, on_phone: bool) -> Result<()> {
-        let name = name.trim().to_string();
+    pub(super) fn save_contact(
+        &mut self,
+        who: &str,
+        first: &str,
+        last: &str,
+        on_phone: bool,
+    ) -> Result<()> {
+        let first = first.trim().to_string();
+        let name = format!("{first} {}", last.trim()).trim().to_string();
         let id = match who.contains('@') {
             true => self.store.canonical(who)?,
             false => match full_number(who, &self.own_number()) {
@@ -84,7 +91,8 @@ impl Engine<'_> {
             return Ok(());
         }
         self.ask(move |client| async move {
-            let first = name.split_whitespace().next().map(str::to_string);
+            // With only a last name there is no first one to tell.
+            let first = Some(first).filter(|f| !f.is_empty());
             let actions = client.chat_actions();
             let saved = actions.save_contact(&jid, Some(name.clone()), first, on_phone);
             Some(match saved.await {

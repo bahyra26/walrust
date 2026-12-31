@@ -1,6 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, Icon, IconButton, TextButton, Avatar, StackedAvatar, Field, Sheet, Fine } from "theme.slint";
 import { Bridge, Doubt, CommonRow, FactRow, MenuRow, PictureView, ShelfRow } from "bridge.slint";
+import { Switch } from "settings.slint";
 import { ActionMenu, Glyphs } from "menu.slint";
 
 component Choice inherits Rectangle {
@@ -565,31 +566,13 @@ export component ContactPage inherits Sheet {
         padding: 24px;
         padding-top: 4px;
         spacing: 14px;
-        name := Field { hint: @tr("Nama"); text: Bridge.contact-name; init => { self.take-focus(); } accepted => { root.save(); } }
+        // A saved name comes as one: it stands whole in the first field until it is changed.
+        first := Field { hint: @tr("Nama depan"); text: Bridge.contact-name; init => { self.take-focus(); } accepted => { root.save(); } }
+        last := Field { hint: @tr("Nama belakang"); accepted => { root.save(); } }
         number := Field { visible: Bridge.contact-id == ""; height: Bridge.contact-id == "" ? 40px : 0px; hint: @tr("Nomor HP, misalnya +62 812 3456 7890"); accepted => { root.save(); } }
+        if Bridge.contact-id != "" && Bridge.contact-id == Bridge.info-id && Bridge.info-number != "": Text { text: Bridge.info-number; color: Theme.ink; font-size: 15px; }
+        Switch { title: @tr("Sinkronkan nomor ke HP"); on: root.on-phone; toggled(on) => { root.on-phone = on; } }
         Text { text: @tr("Nama ini langsung sama di WhatsApp di HP dan perangkatmu yang lain."); color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-        Rectangle {
-            height: 44px;
-            border-radius: 12px;
-            background: toggle.has-hover ? Theme.hover : transparent;
-            accessible-role: checkbox;
-            accessible-label: @tr("Simpan juga ke buku telepon HP");
-            accessible-checkable: true;
-            accessible-checked: root.on-phone;
-            accessible-action-default => { toggle.clicked(); }
-            toggle := TouchArea { mouse-cursor: pointer; clicked => { root.on-phone = !root.on-phone; } }
-            Rectangle {
-                x: 4px;
-                width: 22px;
-                height: 22px;
-                border-radius: 7px;
-                border-width: root.on-phone ? 0px : 1.5px;
-                border-color: Theme.muted;
-                background: root.on-phone ? Theme.accent : transparent;
-                if root.on-phone: Path { width: 12px; height: 9px; viewbox-width: 12; viewbox-height: 9; stroke: Theme.on-accent; stroke-width: 2px; commands: "M 1 4.5 L 4.5 8 L 11 1"; }
-            }
-            Text { x: 38px; text: @tr("Simpan juga ke buku telepon HP"); color: Theme.ink; font-size: 14.5px; accessible-role: none; }
-        }
         HorizontalLayout {
             alignment: start;
             spacing: 8px;
@@ -597,5 +580,5 @@ export component ContactPage inherits Sheet {
             if Bridge.contact-name != "": TextButton { label: @tr("Hapus kontak"); ink: Theme.danger; clicked => { Bridge.forget-contact(Bridge.contact-id); } }
         }
     }
-    function save() { Bridge.save-contact(Bridge.contact-id == "" ? number.text : Bridge.contact-id, name.text, root.on-phone); }
+    function save() { Bridge.save-contact(Bridge.contact-id == "" ? number.text : Bridge.contact-id, first.text, last.text, root.on-phone); }
 }

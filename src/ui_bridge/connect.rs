@@ -565,10 +565,11 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.bridge(|b| b.set_contact_open(false));
         s.focus_back();
     });
-    on!(on_save_contact, |s, who, name, on_phone| {
+    on!(on_save_contact, |s, who, first, last, on_phone| {
         s.send(Command::SaveContact {
             who: who.into(),
-            name: name.into(),
+            first: first.into(),
+            last: last.into(),
             on_phone,
         });
     });

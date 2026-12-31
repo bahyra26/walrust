@@ -949,7 +949,10 @@ impl DemoBackend {
                 });
                 return Ok(());
             }
-            Command::SaveContact { who, name, .. } => {
+            Command::SaveContact {
+                who, first, last, ..
+            } => {
+                let name = format!("{first} {last}").trim().to_string();
                 let id = match who.contains('@') {
                     true => who,
                     false => format!("{who}@s.whatsapp.net"),
