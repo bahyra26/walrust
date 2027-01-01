@@ -864,7 +864,9 @@ impl State {
 
     pub(super) fn end_call(&mut self) {
         if self.talking {
-            return self.send(Command::HangUp);
+            self.send(Command::HangUp);
+            // Gone from the screen at once, also while the engine of the call is busy.
+            return self.call_changed(None);
         }
         if let Some((call, _)) = self.rings.pop() {
             self.show_call(self.rings.last().map(|(_, card)| card.clone()));
