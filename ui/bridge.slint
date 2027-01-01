@@ -547,6 +547,8 @@ export global Bridge {
     // A new line in a list; the cursor is -1 where there is none.
     pure callback list-break(text: string, cursor: int) -> string;
     pure callback list-cursor(text: string, cursor: int) -> int;
+    // Mentions, links, mail addresses and numbers in what is being written, in `color`.
+    pure callback highlight(text: string, color: color) -> styled-text;
     // Photos and videos before they are posted.
     callback pick-story-files();
     in property <int> story-files;
