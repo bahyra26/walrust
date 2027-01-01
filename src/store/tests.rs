@@ -195,8 +195,10 @@ fn wipe_leaves_no_text_on_disk() {
     s.upsert_chat("a", "Ayu", false).unwrap();
     s.insert_message(&msg("x", "1", 1, "rahasiabanget"))
         .unwrap();
+    s.queue_view("1", "628000@s.whatsapp.net").unwrap();
     s.wipe().unwrap();
     assert!(s.chats().unwrap().is_empty());
+    assert!(s.unsent_views().unwrap().is_empty());
     let wal = std::fs::read(path.with_extension("db-wal")).unwrap_or_default();
     let db = std::fs::read(&path).unwrap();
     drop(s);
@@ -255,7 +257,7 @@ fn loading_from_a_target_includes_it_and_the_newest() {
 
 #[test]
 fn a_database_of_the_earlier_linux_port_gets_what_it_missed() {
-    let steps = schema::MIGRATIONS.len();
+    let steps = schema::STATUS_STEP + 1;
     let (released, ours) = (
         &schema::MIGRATIONS[..steps - 2],
         schema::MIGRATIONS[steps - 1],
@@ -279,7 +281,7 @@ fn a_database_of_the_earlier_linux_port_gets_what_it_missed() {
 
 #[test]
 fn a_database_of_0_7_2_keeps_its_locks_and_learns_of_status_answers() {
-    let steps = schema::MIGRATIONS.len();
+    let steps = schema::STATUS_STEP + 1;
     let path = std::env::temp_dir().join(format!("walrust-072-{}.db", std::process::id()));
     let db = Connection::open(&path).unwrap();
     db.execute_batch(&schema::MIGRATIONS[..steps - 1].concat())
@@ -308,7 +310,7 @@ fn a_database_of_0_7_2_keeps_its_locks_and_learns_of_status_answers() {
 #[test]
 fn history_from_earlier_versions_is_kept() {
     // The last step is the Linux port's own, which has nothing to do with the phone.
-    for version in 1..schema::MIGRATIONS.len() - 1 {
+    for version in 1..schema::STATUS_STEP {
         let path = std::env::temp_dir().join(format!(
             "walrust-upgrade-{version}-{}.db",
             std::process::id()
