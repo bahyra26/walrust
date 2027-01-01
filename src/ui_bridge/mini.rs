@@ -185,6 +185,9 @@ impl State {
         let window = mini.as_weak();
         mini.on_minimize(move || {
             if let Some(w) = window.upgrade() {
+                // Without a button in the taskbar there would be no way back to the call.
+                #[cfg(windows)]
+                w.window().with_winit_window(|w| w.set_skip_taskbar(false));
                 w.window().set_minimized(true);
             }
         });
