@@ -665,6 +665,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     bridge.on_window_drag(move || {
         if let Some(w) = window.upgrade() {
             w.window().with_winit_window(|w| w.drag_window().ok());
+            super::mini::let_go(&w);
         }
     });
     let window = state.borrow().window.clone();
@@ -676,6 +677,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         if let (Some(w), Some(side)) = (window.upgrade(), sides.get(at(side))) {
             w.window()
                 .with_winit_window(|w| w.drag_resize_window(*side).ok());
+            super::mini::let_go(&w);
         }
     });
     let window = state.borrow().window.clone();
