@@ -679,6 +679,9 @@ msgstr "數字不同？查看另一版本的代碼"
 msgid "Pelajari cara kerjanya"
 msgstr "瞭解運作方式"
 
+msgid "Salin kode"
+msgstr "複製代碼"
+
 msgid "Enkripsi tidak bisa disiapkan ({code})."
 msgstr "無法設定加密（{code}）。"
 

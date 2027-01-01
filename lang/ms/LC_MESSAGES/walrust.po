@@ -679,6 +679,9 @@ msgstr "Nombor berbeza? Lihat versi kod yang lain"
 msgid "Pelajari cara kerjanya"
 msgstr "Ketahui cara ia berfungsi"
 
+msgid "Salin kode"
+msgstr "Salin kod"
+
 msgid "Enkripsi tidak bisa disiapkan ({code})."
 msgstr "Penyulitan tidak dapat disediakan ({code})."
 

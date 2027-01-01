@@ -679,6 +679,9 @@ msgstr "Numbers differ? See the other version of the code"
 msgid "Pelajari cara kerjanya"
 msgstr "Learn how this works"
 
+msgid "Salin kode"
+msgstr "Copy code"
+
 msgid "Enkripsi tidak bisa disiapkan ({code})."
 msgstr "Encryption could not be set up ({code})."
 
