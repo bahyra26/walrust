@@ -1789,6 +1789,8 @@ pub enum UiUpdate {
     Devices(Devices),
     /// Back from the small window of a call to this one.
     LeaveMini,
+    /// The small window was closed: back to the card.
+    CloseMini,
     /// The Walrust that opens another account has its window on the screen, or has failed.
     Moved(bool),
     /// This one has waited long enough to show its window.

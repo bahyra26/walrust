@@ -414,7 +414,7 @@ export component AppWindow inherits Window {
         if Bridge.link-sheet > 0: LinkSheet { copy-text(t) => { root.copy(t); } }
         if root.filmed && !Bridge.call.group: CallPage { }
         if root.filmed && Bridge.call.group: GroupPage { copy-text(t) => { root.copy(t); } }
-        if Bridge.calling && !root.filmed: CallCard { y: 12px; width: min(460px, root.width - 32px); }
+        if Bridge.calling && !root.filmed && !Bridge.call-popped: CallCard { y: 12px; width: min(520px, root.width - 32px); }
         // Others are added to the call from its page.
         if Bridge.pick-open && root.filmed: PickPage { }
         if Bridge.devices-open && Bridge.calling: DeviceSheet { }

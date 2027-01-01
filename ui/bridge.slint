@@ -669,6 +669,10 @@ export global Bridge {
     callback choose-device(kind: int, id: int);
     in-out property <bool> devices-open;
     callback open-mini();
+    // The call has a window of its own now.
+    in property <bool> call-popped;
+    // Back to the large window, to choose devices (0), what to share (1), or to be asked (2).
+    callback leave-mini-for(what: int);
     callback answer-call(camera: bool);
     // Also declines one that rings.
     callback end-call();

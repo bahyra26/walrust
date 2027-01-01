@@ -2467,6 +2467,15 @@ msgstr "日期格式如 31/12/2026，時間格式如 19.30。"
 msgid "Tutup"
 msgstr "關閉"
 
+msgid "Minimalkan"
+msgstr "最小化"
+
+msgid "Maksimalkan"
+msgstr "最大化"
+
+msgid "Pulihkan ukuran"
+msgstr "還原大小"
+
 msgid "Tutup chat"
 msgstr "關閉聊天"
 

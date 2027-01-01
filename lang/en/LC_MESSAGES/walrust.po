@@ -2467,6 +2467,15 @@ msgstr "Write dates like 31/12/2026 and times like 19.30."
 msgid "Tutup"
 msgstr "Close"
 
+msgid "Minimalkan"
+msgstr "Minimize"
+
+msgid "Maksimalkan"
+msgstr "Maximize"
+
+msgid "Pulihkan ukuran"
+msgstr "Restore size"
+
 msgid "Tutup chat"
 msgstr "Close chat"
 
