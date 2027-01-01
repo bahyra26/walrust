@@ -653,6 +653,13 @@ fn month_label(day: NaiveDate) -> String {
     format!("{} {}", t(MONTHS[day.month0() as usize]), day.year())
 }
 
+/// A security code as phones show it: groups of five digits, four to a row.
+pub fn code_rows(code: &str) -> Vec<String> {
+    let digits: Vec<char> = code.chars().collect();
+    let groups: Vec<String> = digits.chunks(5).map(|g| g.iter().collect()).collect();
+    groups.chunks(4).map(|row| row.join("   ")).collect()
+}
+
 /// The web addresses in a text.
 fn links(text: &str) -> impl Iterator<Item = &str> {
     text.split_whitespace().filter_map(|word| {
@@ -1804,6 +1811,14 @@ mod tests {
         assert_eq!(md(":vespa"), None);
         StyledText::from_markdown(&md("*a* :v").unwrap()).unwrap();
         StyledText::from_markdown(&md(":v").unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_security_code_stands_in_rows() {
+        let rows = code_rows(&"1234567890".repeat(6));
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0], "12345   67890   12345   67890");
+        assert!(code_rows("").is_empty());
     }
 
     #[test]

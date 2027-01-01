@@ -958,6 +958,12 @@ impl DemoBackend {
                 updates(UiUpdate::ContactSaved);
                 return Ok(());
             }
+            Command::SecurityCode(id) => {
+                // Made up, and plainly so.
+                let codes = ["1234567890".repeat(6), "0987654321".repeat(6)];
+                updates(UiUpdate::SecurityCode { id, codes });
+                return Ok(());
+            }
             Command::ForgetContact(id) => {
                 self.store.set_person(&id, "")?;
                 updates(UiUpdate::ContactSaved);

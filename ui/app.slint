@@ -16,7 +16,7 @@ import { Forward } from "forward.slint";
 import { Viewer } from "viewer.slint";
 import { SettingsPage, ShortcutsPage } from "settings.slint";
 import { Rail } from "rail.slint";
-import { InfoPage, SharedPage, ContactPage, MembersPage } from "info.slint";
+import { InfoPage, SharedPage, ContactPage, MembersPage, VerifyPage } from "info.slint";
 import { RulesPage } from "rules.slint";
 import { StartPage, PickPage, PollPage, DigestPage } from "pages.slint";
 import { PeekHint, PeekPage } from "peek.slint";
@@ -154,7 +154,7 @@ export component AppWindow inherits Window {
     property <bool> narrow: root.width < 720px || (root.width < root.height && root.width < 1100px);
     property <bool> chat-open: Bridge.current-id != "";
     // Something else lies over the chat, or takes its place.
-    property <bool> overlaid: Bridge.doubt != Doubt.none || Bridge.locked || !Bridge.lock-known || root.filmed || root.urged || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.community-sheet || Bridge.members-open || Bridge.rules-open || Bridge.making-event || Bridge.asking > 0 || Bridge.folder-asks || Bridge.devices-open || Bridge.screens-open || Bridge.link-sheet > 0 || Bridge.linked-url != "" || Bridge.lock-form > 0 || Bridge.sticker-open;
+    property <bool> overlaid: Bridge.doubt != Doubt.none || Bridge.locked || !Bridge.lock-known || root.filmed || root.urged || Bridge.peek-pinned || (Bridge.info-open && !root.beside) || Bridge.shared-open || Bridge.pick-open || Bridge.viewing || Bridge.paper-open || Bridge.film-open || Bridge.forwarding || Bridge.settings-open || Bridge.start-open || Bridge.digest-open || Bridge.votes-open || Bridge.making-poll || Bridge.making-sticker || Bridge.placing || Bridge.camera-open || Bridge.making-community || Bridge.contact-open || Bridge.code-id != "" || Bridge.community-sheet || Bridge.members-open || Bridge.rules-open || Bridge.making-event || Bridge.asking > 0 || Bridge.folder-asks || Bridge.devices-open || Bridge.screens-open || Bridge.link-sheet > 0 || Bridge.linked-url != "" || Bridge.lock-form > 0 || Bridge.sticker-open;
     property <bool> confirm-revoke;
     property <bool> revoke-all;
     property <string> confirm-delete;
@@ -375,6 +375,7 @@ export component AppWindow inherits Window {
         if Bridge.shared-open: SharedPage { }
         if Bridge.pick-open && !root.filmed: PickPage { }
         if Bridge.contact-open: ContactPage { }
+        if Bridge.code-id != "": VerifyPage { copy-text(t) => { root.copy(t); } }
         if Bridge.making-poll: PollPage { }
         if Bridge.votes-open: VotesPage { }
         if Bridge.making-sticker: MakerPage { }

@@ -655,6 +655,30 @@ msgstr "Emoji yang anda gunakan dipaparkan di sini."
 msgid "Enkripsi"
 msgstr "Penyulitan"
 
+msgid "Verifikasi enkripsi"
+msgstr "Sahkan penyulitan"
+
+msgid "Klik untuk verifikasi"
+msgstr "Klik untuk mengesahkan"
+
+msgid "Mengambil kode…"
+msgstr "Mendapatkan kod…"
+
+msgid "Kodenya belum bisa diambil. Cek koneksimu, lalu coba lagi."
+msgstr "Kod belum dapat diperoleh. Semak sambungan anda, kemudian cuba lagi."
+
+msgid "Bandingkan angka ini dengan yang ada di HP orang tersebut. Kalau sama, tidak ada pihak lain di antara kalian."
+msgstr "Bandingkan nombor ini dengan yang ada di telefon mereka. Jika sama, tiada pihak lain di antara anda."
+
+msgid "Kembali ke kode pertama"
+msgstr "Kembali ke kod pertama"
+
+msgid "Angkanya beda? Lihat kode versi lain"
+msgstr "Nombor berbeza? Lihat versi kod yang lain"
+
+msgid "Pelajari cara kerjanya"
+msgstr "Ketahui cara ia berfungsi"
+
 msgid "Enkripsi tidak bisa disiapkan ({code})."
 msgstr "Penyulitan tidak dapat disediakan ({code})."
 

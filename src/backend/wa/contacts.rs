@@ -1,5 +1,6 @@
 //! Sending contacts, and messages that WhatsApp accepted before they were stored here.
 use super::*;
+use whatsapp_rust::SecurityCodeVersion;
 use whatsapp_rust::waproto::protobuf::MessageField;
 
 /// A contact as phones write it into messages.
@@ -108,6 +109,24 @@ impl Engine<'_> {
             })
         });
         Ok(())
+    }
+
+    /// Asks for the numbers to compare. WhatsApp's library computes them from the keys of
+    /// every device of both; nothing is marked as verified.
+    pub(super) fn security_code(&mut self, id: String) {
+        let jid = id.parse::<Jid>().ok().filter(|_| self.connected_or_error());
+        let Some(jid) = jid else {
+            let codes = Default::default();
+            return (self.updates)(UiUpdate::SecurityCode { id, codes });
+        };
+        self.ask(move |client| async move {
+            let signal = client.signal();
+            // By phone number first, then by the id that hides it.
+            let by_number = signal.security_code(&jid, SecurityCodeVersion::V3).await;
+            let by_id = signal.security_code(&jid, SecurityCodeVersion::V4).await;
+            let codes = [by_number, by_id].map(Result::unwrap_or_default);
+            Some(From::SecurityCode(id, codes))
+        });
     }
 
     /// WhatsApp says which of its bots an account gets, if any.

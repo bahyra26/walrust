@@ -572,6 +572,7 @@ impl State {
             UiUpdate::Seen => self.show_faces(),
             UiUpdate::Speaking(who) => self.speaking(who),
             UiUpdate::CallLink(url) => self.call_link_made(url),
+            UiUpdate::SecurityCode { id, codes } => self.show_code(&id, &codes),
             UiUpdate::LinkedCall(link) => self.ask_to_join(link),
             UiUpdate::Screens(found) => self.show_screens(found),
             UiUpdate::Call(call) => self.call_changed(call),

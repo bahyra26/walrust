@@ -435,6 +435,29 @@ impl State {
         self.send(Command::SaveSettings(new));
     }
 
+    /// Not for a page that was left since.
+    pub(super) fn show_code(&self, id: &str, codes: &[String; 2]) {
+        self.bridge(|b| {
+            if b.get_code_id() != id {
+                return;
+            }
+            let rows = |code: &String| {
+                let rows = view::code_rows(code)
+                    .into_iter()
+                    .map(slint::SharedString::from);
+                ModelRc::new(VecModel::from_iter(rows))
+            };
+            // The second only stands in where the first is missing.
+            let [first, other] = match codes[0].is_empty() {
+                true => [&codes[1], &codes[0]],
+                false => [&codes[0], &codes[1]],
+            };
+            b.set_code_rows(rows(first));
+            b.set_code_other(rows(other));
+            b.set_code_state(if first.is_empty() { 2 } else { 1 });
+        });
+    }
+
     /// What is new in every version so far.
     pub(super) fn show_changes(&self) {
         let rows = crate::changelog::all().into_iter().map(|v| ui::ChangeRow {

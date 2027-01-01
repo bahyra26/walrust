@@ -420,6 +420,7 @@ pub(crate) enum From {
     Found(Jid, Option<Jid>),
     /// The phone took over a new name; empty if it was removed.
     ContactKept(String, String),
+    SecurityCode(String, [String; 2]),
     /// Or why there is no call.
     CallUp(
         u64,
@@ -1378,6 +1379,7 @@ impl<'a> Engine<'a> {
                 creator,
                 link,
             } => self.link_seen(url, video, &creator, link)?,
+            From::SecurityCode(id, codes) => (self.updates)(UiUpdate::SecurityCode { id, codes }),
             From::ContactKept(id, name) => {
                 self.store.set_person(&id, &name)?;
                 self.changed.insert(id);
@@ -2524,6 +2526,7 @@ impl<'a> Engine<'a> {
                 on_phone,
             } => self.save_contact(&who, name, on_phone)?,
             Command::ForgetContact(id) => self.forget_contact(&id)?,
+            Command::SecurityCode(id) => self.security_code(id),
             Command::StartMeta => self.start_meta(),
             Command::StartCall { chat, video } => self.start_call(&chat, video)?,
             Command::StartGroupCall {

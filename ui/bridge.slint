@@ -666,6 +666,15 @@ export global Bridge {
     callback look-for-devices();
     callback choose-device(kind: int, id: int);
     in-out property <bool> devices-open;
+    // Verifying the encryption with one person: closed while `code-id` is empty.
+    in-out property <string> code-id;
+    in-out property <string> code-name;
+    // 0 being asked for, 1 shown, 2 there is none.
+    in-out property <int> code-state;
+    in property <[string]> code-rows;
+    in property <[string]> code-other;
+    callback open-code(id: string, name: string);
+    callback close-code();
     callback open-mini();
     callback answer-call(camera: bool);
     // Also declines one that rings.
