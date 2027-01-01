@@ -2467,6 +2467,15 @@ msgstr "Tulis tarikh seperti 31/12/2026 dan masa seperti 19.30."
 msgid "Tutup"
 msgstr "Tutup"
 
+msgid "Minimalkan"
+msgstr "Minimumkan"
+
+msgid "Maksimalkan"
+msgstr "Maksimumkan"
+
+msgid "Pulihkan ukuran"
+msgstr "Pulihkan saiz"
+
 msgid "Tutup chat"
 msgstr "Tutup sembang"
 

@@ -1,0 +1,54 @@
+import { Theme, Logo } from "theme.slint";
+import { Bridge } from "bridge.slint";
+import { Key } from "window_keys.slint";
+
+// The bar at the top of the window, drawn here where the desktop's own is not wanted.
+export component TitleBar inherits Rectangle {
+    height: 32px;
+    background: Theme.panel;
+    // Held beside the buttons, the window goes along.
+    TouchArea {
+        pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { Bridge.window-drag(); } }
+        double-clicked => { Bridge.window-maximize(); }
+    }
+    Logo { x: 10px; y: (parent.height - self.height) / 2; width: 18px; height: 18px; }
+    Text {
+        width: parent.width - 2 * 148px;
+        height: 100%;
+        x: 148px;
+        // No name of a chat here: it would show on the lock screen and past the privacy blur.
+        text: "Walrust";
+        color: Theme.muted;
+        font-size: 12.5px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    HorizontalLayout {
+        x: parent.width - self.width;
+        width: 138px;
+        Key { label: @tr("Minimalkan"); icon: "M 0 5 H 10"; clicked => { Bridge.window-minimize(); } }
+        Key { label: Bridge.window-large ? @tr("Pulihkan ukuran") : @tr("Maksimalkan"); icon: Bridge.window-large ? "M 0 2.5 H 7.5 V 10 H 0 Z M 2.5 2.5 V 0 H 10 V 7.5 H 7.5" : "M 0.5 0.5 H 9.5 V 9.5 H 0.5 Z"; clicked => { Bridge.window-maximize(); } }
+        Key { closes: true; label: @tr("Tutup"); icon: "M 0 0 L 10 10 M 10 0 L 0 10"; clicked => { Bridge.window-close(); } }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+}
+
+// The edges of a window without a frame, by which its size is changed. `side` counts the
+// eight directions clockwise from the top.
+component Edge inherits TouchArea {
+    in property <int> side;
+    pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { Bridge.window-resize(root.side); } }
+}
+
+export component Edges inherits Rectangle {
+    property <length> thick: 5px;
+    Edge { side: 0; x: root.thick; y: 0px; width: parent.width - 2 * root.thick; height: root.thick; mouse-cursor: ns-resize; }
+    Edge { side: 1; x: parent.width - root.thick; y: 0px; width: root.thick; height: root.thick; mouse-cursor: nesw-resize; }
+    Edge { side: 2; x: parent.width - root.thick; y: root.thick; width: root.thick; height: parent.height - 2 * root.thick; mouse-cursor: ew-resize; }
+    Edge { side: 3; x: parent.width - root.thick; y: parent.height - root.thick; width: root.thick; height: root.thick; mouse-cursor: nwse-resize; }
+    Edge { side: 4; x: root.thick; y: parent.height - root.thick; width: parent.width - 2 * root.thick; height: root.thick; mouse-cursor: ns-resize; }
+    Edge { side: 5; x: 0px; y: parent.height - root.thick; width: root.thick; height: root.thick; mouse-cursor: nesw-resize; }
+    Edge { side: 6; x: 0px; y: root.thick; width: root.thick; height: parent.height - 2 * root.thick; mouse-cursor: ew-resize; }
+    Edge { side: 7; x: 0px; y: 0px; width: root.thick; height: root.thick; mouse-cursor: nwse-resize; }
+}

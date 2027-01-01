@@ -666,6 +666,14 @@ export global Bridge {
     callback look-for-devices();
     callback choose-device(kind: int, id: int);
     in-out property <bool> devices-open;
+    // The window draws its own bar and edges instead of those of the desktop.
+    in property <bool> own-frame;
+    in-out property <bool> window-large;
+    callback window-drag();
+    callback window-minimize();
+    callback window-maximize();
+    callback window-close();
+    callback window-resize(side: int);
     callback open-mini();
     callback answer-call(camera: bool);
     // Also declines one that rings.

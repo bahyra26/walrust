@@ -619,6 +619,45 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_look_for_devices, |s| s.look_for_devices());
     on!(on_choose_device, |s, kind, id| s.choose_device(kind, id));
     on!(on_open_mini, |s| s.ask_for_mini());
+    let window = state.borrow().window.clone();
+    bridge.on_window_drag(move || {
+        if let Some(w) = window.upgrade() {
+            w.window().with_winit_window(|w| w.drag_window().ok());
+        }
+    });
+    let window = state.borrow().window.clone();
+    bridge.on_window_resize(move |side| {
+        use slint::winit_030::winit::window::ResizeDirection::*;
+        let sides = [
+            North, NorthEast, East, SouthEast, South, SouthWest, West, NorthWest,
+        ];
+        if let (Some(w), Some(side)) = (window.upgrade(), sides.get(at(side))) {
+            w.window()
+                .with_winit_window(|w| w.drag_resize_window(*side).ok());
+        }
+    });
+    let window = state.borrow().window.clone();
+    bridge.on_window_minimize(move || {
+        if let Some(w) = window.upgrade() {
+            w.window().set_minimized(true);
+        }
+    });
+    let window = state.borrow().window.clone();
+    bridge.on_window_maximize(move || {
+        if let Some(w) = window.upgrade() {
+            let large = !w.window().is_maximized();
+            w.window().set_maximized(large);
+            w.global::<Bridge>().set_window_large(large);
+        }
+    });
+    let window = state.borrow().window.clone();
+    bridge.on_window_close(move || {
+        // As if the desktop had closed it: it may stay in the tray.
+        if let Some(w) = window.upgrade() {
+            w.window()
+                .dispatch_event(slint::platform::WindowEvent::CloseRequested);
+        }
+    });
     on!(on_answer_call, |s, camera| {
         if let Some((call, _)) = s.rings.last().cloned() {
             s.with_permission(Ask::Answer(call, camera));
