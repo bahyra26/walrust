@@ -37,6 +37,16 @@ pub(super) fn may_tell<'a>(
     }
 }
 
+/// The lines of a change log or of release notes, for the window.
+pub(super) fn drawn(blocks: Vec<(crate::changelog::Kind, String)>) -> ModelRc<ui::ChangeBlock> {
+    let blocks = blocks.into_iter().map(|(kind, line)| ui::ChangeBlock {
+        kind: kind as i32,
+        text: slint::StyledText::from_markdown(&line)
+            .unwrap_or_else(|_| slint::StyledText::from_plain_text(&line)),
+    });
+    ModelRc::new(VecModel::from_iter(blocks))
+}
+
 impl State {
     /// Changes something about the open chat.
     pub(super) fn act(&self, action: model::ChatAction) {
@@ -440,15 +450,7 @@ impl State {
         let rows = crate::changelog::all().into_iter().map(|v| ui::ChangeRow {
             version: v.version.into(),
             date: v.date.into(),
-            blocks: ModelRc::new(VecModel::from_iter(v.blocks.into_iter().map(
-                |(kind, line)| {
-                    ui::ChangeBlock {
-                        kind: kind as i32,
-                        text: slint::StyledText::from_markdown(&line)
-                            .unwrap_or_else(|_| slint::StyledText::from_plain_text(&line)),
-                    }
-                },
-            ))),
+            blocks: drawn(v.blocks),
         });
         let rows: Vec<_> = rows.collect();
         self.bridge(|b| b.set_changes(ModelRc::new(VecModel::from(rows))));

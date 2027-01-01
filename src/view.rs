@@ -293,19 +293,6 @@ pub fn one_line(kind: Kind, body: &str) -> String {
     }
 }
 
-/// Release notes without the marks of their headings and lists.
-pub fn one_text(notes: &str) -> String {
-    let line = |l: &str| {
-        let l = l.trim_start_matches('#').trim();
-        match l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")) {
-            Some(point) => format!("• {point}"),
-            None => l.to_string(),
-        }
-    };
-    let lines: Vec<_> = notes.lines().map(line).collect();
-    lines.join("\n").replace("**", "").replace('`', "")
-}
-
 /// The text below a file. A document's body starts with its name, so it can be found.
 pub fn caption<'a>(body: &'a str, name: &str) -> &'a str {
     match body.strip_prefix(name) {

@@ -345,7 +345,7 @@ export global Bridge {
     // 4 installing, 5 installed, 6 failed
     in property <int> update-state;
     in property <string> update-version;
-    in property <string> update-notes;
+    in property <[ChangeBlock]> update-notes;
     in property <string> update-problem;
     // Asks in the middle of the window, until it is put off.
     in-out property <bool> update-popup;

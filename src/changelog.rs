@@ -31,6 +31,39 @@ fn block(line: &str) -> (Kind, String) {
     }
 }
 
+/// The notes of a release on GitHub, as [`Version::blocks`]. A table becomes a list, since
+/// the window cannot draw one: the first cell of a row, then the others.
+pub fn notes(text: &str) -> Vec<(Kind, String)> {
+    let mut found = vec![];
+    let mut lines = text.lines().map(str::trim).peekable();
+    while let Some(line) = lines.next() {
+        // The row above the dashes only names the columns.
+        let names = lines.peek().is_some_and(|next| rule(next));
+        if line.is_empty() || rule(line) || (line.starts_with('|') && names) {
+            continue;
+        }
+        if let Some(row) = line.strip_prefix('|') {
+            let mut cells = row.trim_end_matches('|').split('|').map(str::trim);
+            let first = cells.next().unwrap_or_default();
+            let others = cells.collect::<Vec<_>>().join(", ");
+            found.push((Kind::Point, format!("{first}: {others}")));
+        } else if line.starts_with('#') {
+            let heading = line.trim_start_matches('#').trim();
+            found.push((Kind::Heading, format!("**{heading}**")));
+        } else if let Some(point) = line.strip_prefix("* ") {
+            found.push((Kind::Point, point.into()));
+        } else {
+            found.push(block(line));
+        }
+    }
+    found
+}
+
+/// The line of dashes below the head of a table.
+fn rule(line: &str) -> bool {
+    line.starts_with('|') && line.chars().all(|c| "|-: ".contains(c))
+}
+
 /// The newest one first.
 pub fn all() -> Vec<Version> {
     let parts = ALL
@@ -55,6 +88,25 @@ pub fn all() -> Vec<Version> {
 mod tests {
     use super::*;
     use slint::StyledText;
+
+    #[test]
+    fn release_notes_show_no_marks_of_their_tables() {
+        let found = notes(
+            "## New\r\n- A [site](https://example.org).\n\n| File | For |\n|---|---|\n| `a.deb` | Debian |\n* Last",
+        );
+        assert_eq!(
+            found,
+            [
+                (Kind::Heading, "**New**".into()),
+                (Kind::Point, "A [site](https://example.org).".into()),
+                (Kind::Point, "`a.deb`: Debian".into()),
+                (Kind::Point, "Last".into()),
+            ]
+        );
+        for (_, line) in found {
+            assert!(StyledText::from_markdown(&line).is_ok(), "{line}");
+        }
+    }
 
     #[test]
     fn every_version_is_told_in_words_the_window_can_draw() {

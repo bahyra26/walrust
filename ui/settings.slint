@@ -1,3 +1,4 @@
+import { Blocks } from "blocks.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Icon, IconButton, TextButton, Avatar, Field, Logo, Fine } from "theme.slint";
 import { Bridge, Doubt, Settings, ChangeRow } from "bridge.slint";
@@ -71,31 +72,7 @@ component Version inherits VerticalLayout {
         padding-top: 4px;
         padding-bottom: 14px;
         spacing: 10px;
-        for block in root.change.blocks: VerticalLayout {
-            // A part stands apart from the one before it.
-            padding-top: block.kind == 1 ? 8px : 0px;
-            if block.kind == 1: HorizontalLayout {
-                alignment: start;
-                StyledText { text: block.text; default-color: Theme.muted; default-font-size: 14px; }
-            }
-            if block.kind != 1: HorizontalLayout {
-                spacing: 10px;
-                if block.kind == 2: VerticalLayout {
-                    alignment: start;
-                    padding-top: 7px;
-                    padding-left: 4px;
-                    Rectangle { width: 5px; height: 5px; border-radius: 2.5px; background: Theme.muted; }
-                }
-                StyledText {
-                    horizontal-stretch: 1;
-                    text: block.text;
-                    default-color: Theme.ink;
-                    default-font-size: 13.5px;
-                    link-color: Theme.link;
-                    link-clicked(url) => { Bridge.open-link(url); }
-                }
-            }
-        }
+        Blocks { blocks: root.change.blocks; }
     }
 }
 
@@ -1062,7 +1039,7 @@ export component SettingsPage inherits Rectangle {
                                     font-weight: 600;
                                     wrap: word-wrap;
                                 }
-                                if Bridge.update-state == 3 && Bridge.update-notes != "": Text { text: Bridge.update-notes; color: Theme.muted; font-size: 13.5px; wrap: word-wrap; }
+                                if Bridge.update-state == 3 && Bridge.update-notes.length > 0: Blocks { blocks: Bridge.update-notes; }
                                 if Bridge.update-state == 5: Note { text: @tr("Mulai ulang Walrust untuk memakainya. Chat dan akunmu tetap ada."); }
                                 if Bridge.update-state != 1 && Bridge.update-state != 4: HorizontalLayout {
                                     alignment: start;
