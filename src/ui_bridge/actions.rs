@@ -1230,6 +1230,7 @@ impl State {
             location: s.location,
             microphone: s.microphone,
             peek: s.peek,
+            private_view: s.private_view,
             sound: s.sound,
             mic: s.mic,
             speaker: s.speaker,
