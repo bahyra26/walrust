@@ -329,6 +329,7 @@ impl State {
             }),
             UiUpdate::Devices(found) => self.show_devices(found),
             UiUpdate::LeaveMini => self.leave_mini(),
+            UiUpdate::CloseMini => self.dismiss_mini(),
             UiUpdate::Moved(seen) => self.moved(seen),
             UiUpdate::Arrive => self.arrive(),
             UiUpdate::Beside { at, photos } => self.beside_loaded(at, photos),

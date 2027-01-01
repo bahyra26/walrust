@@ -619,6 +619,14 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_look_for_devices, |s| s.look_for_devices());
     on!(on_choose_device, |s, kind, id| s.choose_device(kind, id));
     on!(on_open_mini, |s| s.ask_for_mini());
+    on!(on_leave_mini_for, |s, what| {
+        s.leave_mini();
+        s.bridge(|b| match what {
+            0 => b.set_devices_open(true),
+            1 => b.set_screens_open(true),
+            _ => {}
+        });
+    });
     on!(on_answer_call, |s, camera| {
         if let Some((call, _)) = s.rings.last().cloned() {
             s.with_permission(Ask::Answer(call, camera));

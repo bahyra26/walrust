@@ -2467,6 +2467,15 @@ msgstr "Escribe las fechas como 31/12/2026 y las horas como 19.30."
 msgid "Tutup"
 msgstr "Cerrar"
 
+msgid "Minimalkan"
+msgstr "Minimizar"
+
+msgid "Maksimalkan"
+msgstr "Maximizar"
+
+msgid "Pulihkan ukuran"
+msgstr "Restaurar tamaño"
+
 msgid "Tutup chat"
 msgstr "Cerrar chat"
 
