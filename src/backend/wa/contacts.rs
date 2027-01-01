@@ -1,5 +1,6 @@
 //! Sending contacts, and messages that WhatsApp accepted before they were stored here.
 use super::*;
+use whatsapp_rust::SecurityCodeVersion;
 use whatsapp_rust::waproto::protobuf::MessageField;
 
 /// A contact as phones write it into messages.
@@ -26,6 +27,16 @@ pub(super) fn message(person: &Mention) -> Option<wa::Message> {
     let mut message = wa::Message::default();
     message.contact_message = MessageField::some(contact);
     Some(message)
+}
+
+/// What the phone takes as the first name. A name saved before stands whole in the first
+/// field, and without a last name only its first word counts. With only a last name there is
+/// none.
+fn first_name(first: &str, last: &str) -> Option<String> {
+    match last.is_empty() {
+        true => first.split_whitespace().next().map(str::to_string),
+        false => Some(first.to_string()).filter(|f| !f.is_empty()),
+    }
 }
 
 impl Engine<'_> {
@@ -57,8 +68,16 @@ impl Engine<'_> {
     }
 
     /// `who` is an id, or a phone number as people write it.
-    pub(super) fn save_contact(&mut self, who: &str, name: String, on_phone: bool) -> Result<()> {
-        let name = name.trim().to_string();
+    pub(super) fn save_contact(
+        &mut self,
+        who: &str,
+        first: &str,
+        last: &str,
+        on_phone: bool,
+    ) -> Result<()> {
+        let (first, last) = (first.trim(), last.trim());
+        let name = format!("{first} {last}").trim().to_string();
+        let first = first_name(first, last);
         let id = match who.contains('@') {
             true => self.store.canonical(who)?,
             false => match full_number(who, &self.own_number()) {
@@ -84,7 +103,6 @@ impl Engine<'_> {
             return Ok(());
         }
         self.ask(move |client| async move {
-            let first = name.split_whitespace().next().map(str::to_string);
             let actions = client.chat_actions();
             let saved = actions.save_contact(&jid, Some(name.clone()), first, on_phone);
             Some(match saved.await {
@@ -108,6 +126,24 @@ impl Engine<'_> {
             })
         });
         Ok(())
+    }
+
+    /// Asks for the numbers to compare. WhatsApp's library computes them from the keys of
+    /// every device of both; nothing is marked as verified.
+    pub(super) fn security_code(&mut self, id: String) {
+        let jid = id.parse::<Jid>().ok().filter(|_| self.connected_or_error());
+        let Some(jid) = jid else {
+            let codes = Default::default();
+            return (self.updates)(UiUpdate::SecurityCode { id, codes });
+        };
+        self.ask(move |client| async move {
+            let signal = client.signal();
+            // By phone number first, then by the id that hides it.
+            let by_number = signal.security_code(&jid, SecurityCodeVersion::V3).await;
+            let by_id = signal.security_code(&jid, SecurityCodeVersion::V4).await;
+            let codes = [by_number, by_id].map(Result::unwrap_or_default);
+            Some(From::SecurityCode(id, codes))
+        });
     }
 
     /// WhatsApp says which of its bots an account gets, if any.
@@ -166,6 +202,17 @@ impl Engine<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_phone_gets_one_word_as_first_name_unless_told_more() {
+        assert_eq!(first_name("Budi Santoso", "").as_deref(), Some("Budi"));
+        assert_eq!(
+            first_name("Bu Ratna", "Wulandari").as_deref(),
+            Some("Bu Ratna")
+        );
+        assert_eq!(first_name("", "Santoso"), None);
+        assert_eq!(first_name("", ""), None);
+    }
 
     #[test]
     fn a_sent_contact_reads_like_a_received_one() {

@@ -940,6 +940,8 @@ pub struct Settings {
     pub microphone: bool,
     /// The last messages of a chat are shown while the pointer rests on it.
     pub peek: bool,
+    /// Names, photos and messages are covered until the pointer is on them.
+    pub private_view: bool,
     /// Walrust's own sound when a message comes in.
     pub sound: bool,
     /// What calls and recordings use, as [`Device::id`]; 0 for what Windows uses.
@@ -1062,6 +1064,7 @@ impl Default for Settings {
             location: false,
             microphone: false,
             peek: true,
+            private_view: false,
             sound: true,
             mic: 0,
             speaker: 0,
@@ -1230,11 +1233,15 @@ pub enum Command {
     /// Keeps a name for a number or id, here and on the phone.
     SaveContact {
         who: String,
-        name: String,
+        first: String,
+        /// May be empty.
+        last: String,
         /// Also in the address book of the phone.
         on_phone: bool,
     },
     ForgetContact(String),
+    /// The numbers two people compare to see that nobody sits between them.
+    SecurityCode(String),
     StartCall {
         chat: String,
         /// With our camera.
@@ -1786,6 +1793,8 @@ pub enum UiUpdate {
     Devices(Devices),
     /// Back from the small window of a call to this one.
     LeaveMini,
+    /// The small window was closed: back to the card.
+    CloseMini,
     /// The Walrust that opens another account has its window on the screen, or has failed.
     Moved(bool),
     /// This one has waited long enough to show its window.
@@ -1864,6 +1873,11 @@ pub enum UiUpdate {
     Speaking(Vec<String>),
     /// A link was made for a call.
     CallLink(String),
+    /// The 60 digits for a person, in both ways phones count them; empty where there is none.
+    SecurityCode {
+        id: String,
+        codes: [String; 2],
+    },
     /// What the link leads to that somebody opened.
     LinkedCall(LinkedCall),
     /// What of this PC can be shown in the call.

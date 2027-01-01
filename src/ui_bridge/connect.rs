@@ -85,6 +85,7 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
             location: new.location,
             microphone: new.microphone,
             peek: new.peek,
+            private_view: new.private_view,
             sound: new.sound,
             mic: new.mic,
             speaker: new.speaker,
@@ -414,6 +415,26 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let done = view::list_break(&text, at(cursor));
         done.map_or(-1, |(_, cursor)| cursor as i32)
     });
+    let own = state.clone();
+    bridge.on_highlight(move |text, color| {
+        let color = format!(
+            "#{:02x}{:02x}{:02x}",
+            color.red(),
+            color.green(),
+            color.blue()
+        );
+        // While the state is busy the names are left out for this once.
+        let state = own.try_borrow();
+        let names: Vec<&str> = state.as_ref().map_or_else(
+            |_| vec![],
+            |s| {
+                let members = s.members.iter().flatten();
+                let all = s.mentioned.iter().chain(members);
+                all.map(|m| m.name.trim_start_matches('~')).collect()
+            },
+        );
+        view::highlight(&text, &names, &color).unwrap_or_default()
+    });
     bridge.on_menu_step(|rows, from, delta| {
         let rows: Vec<_> = rows.iter().collect();
         let usable = |i: &i32| !rows[*i as usize].line && !rows[*i as usize].hidden;
@@ -565,15 +586,28 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         s.bridge(|b| b.set_contact_open(false));
         s.focus_back();
     });
-    on!(on_save_contact, |s, who, name, on_phone| {
+    on!(on_save_contact, |s, who, first, last, on_phone| {
         s.send(Command::SaveContact {
             who: who.into(),
-            name: name.into(),
+            first: first.into(),
+            last: last.into(),
             on_phone,
         });
     });
     on!(on_forget_contact, |s, id| s
         .send(Command::ForgetContact(id.into())));
+    on!(on_open_code, |s, id, name| {
+        s.bridge(|b| {
+            b.set_code_id(id.clone());
+            b.set_code_name(name);
+            b.set_code_state(0);
+        });
+        s.send(Command::SecurityCode(id.into()));
+    });
+    on!(on_close_code, |s| {
+        s.bridge(|b| b.set_code_id(Default::default()));
+        s.focus_back();
+    });
     on!(on_open_meta, |s| {
         s.start_for = 0;
         s.send(Command::StartMeta);
@@ -619,6 +653,59 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     on!(on_look_for_devices, |s| s.look_for_devices());
     on!(on_choose_device, |s, kind, id| s.choose_device(kind, id));
     on!(on_open_mini, |s| s.ask_for_mini());
+    on!(on_leave_mini_for, |s, what| {
+        s.leave_mini();
+        s.bridge(|b| match what {
+            0 => b.set_devices_open(true),
+            1 => b.set_screens_open(true),
+            _ => {}
+        });
+    });
+    let window = state.borrow().window.clone();
+    bridge.on_window_drag(move || {
+        if let Some(w) = window.upgrade() {
+            w.window().with_winit_window(|w| w.drag_window().ok());
+            super::mini::let_go(&w);
+        }
+    });
+    let window = state.borrow().window.clone();
+    bridge.on_window_resize(move |side| {
+        use slint::winit_030::winit::window::ResizeDirection::*;
+        let sides = [
+            North, NorthEast, East, SouthEast, South, SouthWest, West, NorthWest,
+        ];
+        if let (Some(w), Some(side)) = (window.upgrade(), sides.get(at(side))) {
+            w.window()
+                .with_winit_window(|w| w.drag_resize_window(*side).ok());
+            super::mini::let_go(&w);
+        }
+    });
+    let window = state.borrow().window.clone();
+    bridge.on_window_minimize(move || {
+        if let Some(w) = window.upgrade() {
+            w.window().set_minimized(true);
+        }
+    });
+    let window = state.borrow().window.clone();
+    bridge.on_window_maximize(move || {
+        if let Some(w) = window.upgrade() {
+            // The window itself is asked: the desktop may have maximised it.
+            let large = w.window().with_winit_window(|w| !w.is_maximized());
+            let large = large.unwrap_or_else(|| !w.window().is_maximized());
+            // Told to both, so that neither keeps what was before.
+            w.window().set_maximized(large);
+            w.window().with_winit_window(|w| w.set_maximized(large));
+            w.global::<Bridge>().set_window_large(large);
+        }
+    });
+    let window = state.borrow().window.clone();
+    bridge.on_window_close(move || {
+        // As if the desktop had closed it: it may stay in the tray.
+        if let Some(w) = window.upgrade() {
+            w.window()
+                .dispatch_event(slint::platform::WindowEvent::CloseRequested);
+        }
+    });
     on!(on_answer_call, |s, camera| {
         if let Some((call, _)) = s.rings.last().cloned() {
             s.with_permission(Ask::Answer(call, camera));

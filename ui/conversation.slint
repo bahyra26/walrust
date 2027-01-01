@@ -1,5 +1,5 @@
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Theme, Icon, IconButton, TextButton, Avatar, Check, Field, Fine } from "theme.slint";
+import { Theme, Icon, IconButton, TextButton, Avatar, Check, Field, Fine, Veil } from "theme.slint";
 import { StatusMark } from "status_mark.slint";
 import { EmojiPanel, StickerView } from "emoji.slint";
 import { ActionMenu, Glyphs, Signs } from "menu.slint";
@@ -723,7 +723,7 @@ component Typing inherits VerticalLayout {
         alignment: start;
         accessible-role: text;
         accessible-label: who.name + " " + typed.text;
-        VerticalLayout { alignment: end; Avatar { width: 30px; height: 30px; chat: who.id; initials: who.initials; tint: who.tint; } }
+        VerticalLayout { alignment: end; Avatar { width: 30px; height: 30px; chat: who.id; initials: who.initials; tint: who.tint; if Bridge.settings.private-view: Rectangle { border-radius: self.width / 2; background: Theme.muted.mix(Theme.panel, 35%); } } }
         Rectangle {
             border-radius: 14px;
             background: Theme.theirs;
@@ -734,7 +734,7 @@ component Typing inherits VerticalLayout {
                 padding-left: 12px;
                 padding-right: 12px;
                 spacing: 2px;
-                if who.name != "": Text { text: who.name; color: Theme.name-color(who.tint); font-size: 12.5px; font-weight: 600; }
+                if who.name != "": Text { text: who.name; color: Theme.name-color(who.tint); font-size: 12.5px; font-weight: 600; if Bridge.settings.private-view: Veil { under: Theme.theirs; } }
                 HorizontalLayout {
                     spacing: 8px;
                     typed := Text { text: @tr("Sedang mengetik…"); color: Theme.muted; font-size: 13.5px; font-italic: true; vertical-alignment: center; }
@@ -846,6 +846,7 @@ component MessageItem inherits Rectangle {
         initials: m.author-initials;
         tint: m.author-tint;
         TouchArea { mouse-cursor: pointer; clicked => { Bridge.open-person(m.author-id, ""); } }
+        if Bridge.settings.private-view && !row.has-hover: Rectangle { border-radius: self.width / 2; background: Theme.muted.mix(Theme.panel, 35%); }
     }
     // Of an album, the clipboard takes the one photo that was clicked.
     property <int> photo;
@@ -906,6 +907,14 @@ component MessageItem inherits Rectangle {
             available: root.width - (m.in-group ? 28px : 0px) - root.shift;
             x: m.mine ? root.width - self.width - 28px : (m.in-group ? 56px : 28px) + root.shift;
             y: m.starts-run ? 10px : 3px;
+        }
+        if Bridge.settings.private-view && !row.has-hover: Rectangle {
+            x: bubble.x;
+            y: bubble.y;
+            width: bubble.width;
+            height: bubble.height;
+            border-radius: 12px;
+            background: Theme.muted.mix(Theme.panel, 30%);
         }
         if m.reactions != "": Rectangle {
             x: m.mine ? bubble.x + bubble.width - self.width - 8px : bubble.x + 8px;
@@ -1111,9 +1120,10 @@ export component Conversation inherits Rectangle {
                     accessible-role: button;
                     accessible-label: @tr("Lihat foto profil");
                     accessible-action-default => { Bridge.view-avatar(); }
-                    TouchArea { mouse-cursor: pointer; clicked => { Bridge.view-avatar(); } }
+                    face := TouchArea { mouse-cursor: pointer; clicked => { Bridge.view-avatar(); } }
+                    if Bridge.settings.private-view && !face.has-hover: Rectangle { border-radius: self.width / 2; background: Theme.muted.mix(Theme.panel, 35%); }
                 }
-                TouchArea {
+                title := TouchArea {
                     horizontal-stretch: 1;
                     mouse-cursor: pointer;
                     accessible-role: button;
@@ -1122,8 +1132,8 @@ export component Conversation inherits Rectangle {
                     clicked => { Bridge.open-info(); }
                     VerticalLayout {
                         alignment: center;
-                        Text { text: Bridge.current-name; color: Theme.ink; font-size: 16px; font-weight: 600; overflow: elide; }
-                        Text { text: Bridge.current-kind; color: Bridge.typing ? Theme.accent : Theme.muted; overflow: elide; font-size: 12.5px; }
+                        Text { text: Bridge.current-name; color: Theme.ink; font-size: 16px; font-weight: 600; overflow: elide; if Bridge.settings.private-view && !title.has-hover: Veil { } }
+                        Text { text: Bridge.current-kind; color: Bridge.typing ? Theme.accent : Theme.muted; overflow: elide; font-size: 12.5px; if Bridge.settings.private-view && !title.has-hover: Veil { } }
                     }
                 }
                 if Bridge.current-community != "": VerticalLayout {
@@ -1207,7 +1217,7 @@ export component Conversation inherits Rectangle {
                 padding-right: 10px;
                 spacing: 10px;
                 VerticalLayout { alignment: center; Icon { width: 16px; height: 16px; commands: "M 9 4 H 15 L 14.5 10 L 17.5 13.5 H 6.5 L 9.5 10 Z M 12 13.5 V 20"; } }
-                Text { horizontal-stretch: 1; text: Bridge.pinned-text; color: Theme.ink; font-size: 13.5px; overflow: elide; vertical-alignment: center; }
+                Text { horizontal-stretch: 1; text: Bridge.pinned-text; color: Theme.ink; font-size: 13.5px; overflow: elide; vertical-alignment: center; if Bridge.settings.private-view && !pinned.has-hover: Veil { } }
                 VerticalLayout { alignment: center; IconButton { width: 30px; height: 30px; label: @tr("Lepas sematan"); icon: "M 7 7 L 17 17 M 17 7 L 7 17"; clicked => { Bridge.unpin(); } } }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }

@@ -329,6 +329,7 @@ impl State {
             }),
             UiUpdate::Devices(found) => self.show_devices(found),
             UiUpdate::LeaveMini => self.leave_mini(),
+            UiUpdate::CloseMini => self.dismiss_mini(),
             UiUpdate::Moved(seen) => self.moved(seen),
             UiUpdate::Arrive => self.arrive(),
             UiUpdate::Beside { at, photos } => self.beside_loaded(at, photos),
@@ -418,6 +419,7 @@ impl State {
             UiUpdate::Settings(settings) => {
                 self.settings = settings;
                 self.follow_settings();
+                self.follow_ring();
                 // Without the icon there would be no way to the window.
                 if !settings.tray && std::mem::take(&mut self.hidden) {
                     self.show_window();
@@ -572,6 +574,7 @@ impl State {
             UiUpdate::Seen => self.show_faces(),
             UiUpdate::Speaking(who) => self.speaking(who),
             UiUpdate::CallLink(url) => self.call_link_made(url),
+            UiUpdate::SecurityCode { id, codes } => self.show_code(&id, &codes),
             UiUpdate::LinkedCall(link) => self.ask_to_join(link),
             UiUpdate::Screens(found) => self.show_screens(found),
             UiUpdate::Call(call) => self.call_changed(call),
