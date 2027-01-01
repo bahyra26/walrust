@@ -551,7 +551,6 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
         .open_shared_media(i as usize, in_chat));
     on!(on_open_person, |s, id, name| s.open_person(&id, &name));
     on!(on_story_react, |s, emoji| s.react_story(&emoji));
-    on!(on_info_back, |s| s.info_back());
     on!(on_toggle_favorite, |s, id| s.toggle_favorite(&id));
     on!(on_export_chat, |s, id| s.export_chat(id.into()));
     on!(on_view_photo_of, |s, id, name| s

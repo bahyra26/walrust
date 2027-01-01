@@ -162,7 +162,6 @@ export component InfoPage inherits Rectangle {
     // Another person starts at the top.
     property <string> shown: Bridge.info-id;
     changed shown => { scroll.content-y = 0px; root.whole-about = false; root.editing = false; }
-    function leave() { if Bridge.info-from-group { Bridge.info-back(); } else { Bridge.close-info(); } }
     property <string> title: root.group ? @tr("Info grup") : root.person ? @tr("Info kontak") : @tr("Info saluran");
     background: Theme.panel;
     accessible-role: groupbox;
@@ -171,7 +170,7 @@ export component InfoPage inherits Rectangle {
     TouchArea { }
     FocusScope {
         capture-key-pressed(e) => {
-            if e.text == Key.Escape { root.leave(); return accept; }
+            if e.text == Key.Escape { Bridge.close-info(); return accept; }
             return reject;
         }
         VerticalLayout {
@@ -179,7 +178,7 @@ export component InfoPage inherits Rectangle {
                 height: 60px;
                 padding: 12px;
                 spacing: 14px;
-                close := IconButton { label: root.own ? @tr("Tutup") : @tr("Kembali"); tint: Theme.ink; icon: root.own ? Glyphs.close : Glyphs.back; clicked => { root.leave(); } init => { self.focus(); } }
+                close := IconButton { label: @tr("Tutup"); tint: Theme.ink; icon: Glyphs.close; clicked => { Bridge.close-info(); } init => { self.focus(); } }
                 Text { horizontal-stretch: 1; text: root.title; color: Theme.ink; font-size: 16px; vertical-alignment: center; overflow: elide; }
                 if root.person && Bridge.info-number != "": IconButton { label: Bridge.info-saved ? @tr("Edit nama") : @tr("Simpan kontak"); tint: Theme.ink; icon: Glyphs.edit; clicked => { Bridge.open-contact-form(Bridge.info-id, Bridge.info-saved ? Bridge.info-name : ""); } }
                 if root.group && Bridge.info-can-edit: IconButton { label: @tr("Edit nama dan deskripsi"); tint: Theme.ink; icon: Glyphs.edit; clicked => { root.editing = !root.editing; } }

@@ -627,7 +627,6 @@ export global Bridge {
     in property <bool> info-saved;
     // Someone in the group that is open, whose page comes back after this one.
     in property <bool> info-from-group;
-    callback info-back();
     callback open-person(id: string, name: string);
     // A reaction to the update on screen; the same one again takes it back.
     callback story-react(emoji: string);
