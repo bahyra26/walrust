@@ -1240,6 +1240,8 @@ pub enum Command {
         on_phone: bool,
     },
     ForgetContact(String),
+    /// The numbers two people compare to see that nobody sits between them.
+    SecurityCode(String),
     StartCall {
         chat: String,
         /// With our camera.
@@ -1871,6 +1873,11 @@ pub enum UiUpdate {
     Speaking(Vec<String>),
     /// A link was made for a call.
     CallLink(String),
+    /// The 60 digits for a person, in both ways phones count them; empty where there is none.
+    SecurityCode {
+        id: String,
+        codes: [String; 2],
+    },
     /// What the link leads to that somebody opened.
     LinkedCall(LinkedCall),
     /// What of this PC can be shown in the call.

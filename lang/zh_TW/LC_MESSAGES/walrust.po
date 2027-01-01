@@ -655,6 +655,30 @@ msgstr "您使用過的表情符號會顯示在這裡。"
 msgid "Enkripsi"
 msgstr "加密"
 
+msgid "Verifikasi enkripsi"
+msgstr "驗證加密"
+
+msgid "Klik untuk verifikasi"
+msgstr "點擊以驗證"
+
+msgid "Mengambil kode…"
+msgstr "正在取得代碼…"
+
+msgid "Kodenya belum bisa diambil. Cek koneksimu, lalu coba lagi."
+msgstr "暫時無法取得代碼。請檢查連線後再試一次。"
+
+msgid "Bandingkan angka ini dengan yang ada di HP orang tersebut. Kalau sama, tidak ada pihak lain di antara kalian."
+msgstr "將這些數字與對方手機上的數字比對。如果相同，代表你們之間沒有其他人。"
+
+msgid "Kembali ke kode pertama"
+msgstr "回到第一組代碼"
+
+msgid "Angkanya beda? Lihat kode versi lain"
+msgstr "數字不同？查看另一版本的代碼"
+
+msgid "Pelajari cara kerjanya"
+msgstr "瞭解運作方式"
+
 msgid "Enkripsi tidak bisa disiapkan ({code})."
 msgstr "無法設定加密（{code}）。"
 

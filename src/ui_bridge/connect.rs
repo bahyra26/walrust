@@ -596,6 +596,18 @@ pub(super) fn connect(window: &AppWindow, state: &Rc<RefCell<State>>) {
     });
     on!(on_forget_contact, |s, id| s
         .send(Command::ForgetContact(id.into())));
+    on!(on_open_code, |s, id, name| {
+        s.bridge(|b| {
+            b.set_code_id(id.clone());
+            b.set_code_name(name);
+            b.set_code_state(0);
+        });
+        s.send(Command::SecurityCode(id.into()));
+    });
+    on!(on_close_code, |s| {
+        s.bridge(|b| b.set_code_id(Default::default()));
+        s.focus_back();
+    });
     on!(on_open_meta, |s| {
         s.start_for = 0;
         s.send(Command::StartMeta);
