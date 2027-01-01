@@ -14,8 +14,8 @@ for process in /proc/[0-9]*; do
         *) continue ;;
     esac
     # Read while it lives, as lines for a shell. Not handed on as arguments, which everybody
-    # on the computer can see: there may be passwords in it. Some shells
-    # do not let these five be set.
+    # on the computer can see: there may be passwords in it. Some shells do not let the first
+    # five be set.
     session=$(mktemp) || continue
     sed -z -n "/^\(UID\|EUID\|PPID\|SHELLOPTS\|BASHOPTS\)=/d; s/'/'\\\\''/g; s/^\([A-Za-z_][A-Za-z0-9_]*\)=\(.*\)\$/export \1='\2'/p" \
         "$process/environ" 2>/dev/null | tr '\0' '\n' > "$session" || true
