@@ -2089,9 +2089,6 @@ msgstr "Save and send"
 msgid "Simpan info"
 msgstr "Save about"
 
-msgid "Simpan juga ke buku telepon HP"
-msgstr "Also save to the phone's address book"
-
 msgid "Simpan ke Unduhan"
 msgstr "Save to Downloads"
 
@@ -3540,3 +3537,12 @@ msgstr "Remove option {}"
 
 msgid "+ Tambah pilihan"
 msgstr "+ Add option"
+
+msgid "Nama depan"
+msgstr "First name"
+
+msgid "Nama belakang"
+msgstr "Last name"
+
+msgid "Sinkronkan nomor ke HP"
+msgstr "Sync number to phone"

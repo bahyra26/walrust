@@ -1233,7 +1233,9 @@ pub enum Command {
     /// Keeps a name for a number or id, here and on the phone.
     SaveContact {
         who: String,
-        name: String,
+        first: String,
+        /// May be empty.
+        last: String,
         /// Also in the address book of the phone.
         on_phone: bool,
     },

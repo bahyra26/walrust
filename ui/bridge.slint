@@ -662,7 +662,7 @@ export global Bridge {
     in property <string> contact-name;
     callback open-contact-form(id: string, name: string);
     callback close-contact-form();
-    callback save-contact(who: string, name: string, on-phone: bool);
+    callback save-contact(who: string, first: string, last: string, on-phone: bool);
     callback forget-contact(id: string);
     callback open-meta();
     callback start-call(id: string, video: bool);

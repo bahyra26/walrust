@@ -2089,9 +2089,6 @@ msgstr "儲存並傳送"
 msgid "Simpan info"
 msgstr "儲存「關於」"
 
-msgid "Simpan juga ke buku telepon HP"
-msgstr "一併儲存至手機通訊錄"
-
 msgid "Simpan ke Unduhan"
 msgstr "儲存至「下載」"
 
@@ -3540,3 +3537,12 @@ msgstr "移除選項 {}"
 
 msgid "+ Tambah pilihan"
 msgstr "+ 新增選項"
+
+msgid "Nama depan"
+msgstr "名字"
+
+msgid "Nama belakang"
+msgstr "姓氏"
+
+msgid "Sinkronkan nomor ke HP"
+msgstr "將號碼同步到手機"
